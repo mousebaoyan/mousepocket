@@ -3,8 +3,11 @@ package cn.mousebaoyan.mousepocket.core
 // 学校 is what the app is arranged around (docs/design.md §5): 鼠钟's schools, the forum's tags for
 // them and the main site's experiences, matched by name.
 
-/** [school] is 鼠钟's, null while it hasn't taken it in; [tags] are the forum's, the school's own first. */
-data class Place(val name: String, val school: School?, val tags: List<Tag>) {
+/**
+ * [school] is 鼠钟's, null while it hasn't taken it in; [tags] are the forum's, the school's own first.
+ * [own] are the names that mean this school and no other: 东大 is two schools'.
+ */
+data class Place(val name: String, val school: School?, val tags: List<Tag>, val own: List<String> = listOf(name)) {
     /** The tag for the school as a whole, which new questions about it get. */
     val tag: Tag? get() = tags.firstOrNull { it.name == name }
     val threads: Int get() = tags.sumOf { it.thread_count }
@@ -20,9 +23,10 @@ fun places(schools: List<School>, tags: List<Tag>): List<Place> {
     val byName = schools.associateBy { base(it.name) }
     val names = byName.keys.sortedByDescending { it.length }
     val mine = tags.filter { it.kind == "school" }.groupBy { tag -> names.find { tag.name.startsWith(it) } }
+    val shared = schools.flatMap { it.short_names }.groupingBy { it }.eachCount().filterValues { it > 1 }
     val both = schools.map { school ->
         val found = mine[base(school.name)].orEmpty()
-        Place(school.name, school, found.sortedWith(compareBy({ it.name != school.name }, { -it.thread_count })))
+        Place(school.name, school, found.sortedWith(compareBy({ it.name != school.name }, { -it.thread_count })), listOf(school.name) + (school.short_names - shared.keys))
     }
     val rest = mine[null].orEmpty().map { Place(it.name, null, listOf(it)) }
     return both + rest
@@ -31,9 +35,36 @@ fun places(schools: List<School>, tags: List<Tag>): List<Place> {
 /** The names someone may write a school by. */
 val Place.names: List<String> get() = listOf(name) + school?.short_names.orEmpty()
 
+/** What to call a school where there is little room: 国科大, or 东北 where its short name is another's too. */
+fun List<Place>.brief(school: String): String =
+    find { it.name == school }?.own.orEmpty().drop(1).firstOrNull { it.first() > '\u2E80' } ?: school.removeSuffix("大学")
+
 /** Experiences of those who ended up here: 去向 is written freely, 国科大信工所. */
 fun Place.experiences(all: List<Experience>): List<Experience> =
-    all.filter { experience -> names.any { it.length > 1 && experience.target.startsWith(it) } }
+    all.filter { experience -> own.any { it.length > 1 && experience.target.startsWith(it) } }
+
+/**
+ * The schools a text speaks of, by any of their names, in its order. The longest names are looked for
+ * first and what they took is left out for the rest, as 山东大学 has 东大 in it; one in Latin letters
+ * is a word by itself, or 「neural」 would be NEU.
+ */
+fun List<Place>.mentioned(text: String): List<Place> {
+    val rest = StringBuilder(text.lowercase())
+    val called = flatMap { place -> place.names.filter { it.length > 1 }.map { it.lowercase() to place } }.groupBy({ it.first }, { it.second })
+    val found = mutableMapOf<Place, Int>()
+    for ((name, places) in called.entries.sortedByDescending { it.key.length }) {
+        var at = rest.indexOf(name)
+        while (at >= 0) {
+            val end = at + name.length
+            if (name.last() !in 'a'..'z' || rest.getOrNull(at - 1) !in 'a'..'z' && rest.getOrNull(end) !in 'a'..'z') {
+                for (place in places) found.merge(place, at, ::minOf)
+                rest.replace(at, end, "\u0000".repeat(name.length))
+            }
+            at = rest.indexOf(name, end)
+        }
+    }
+    return found.entries.sortedBy { it.value }.map { it.key }
+}
 
 data class Hits(
     val places: List<Place>,

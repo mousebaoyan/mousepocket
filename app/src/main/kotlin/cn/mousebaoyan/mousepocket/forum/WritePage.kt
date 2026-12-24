@@ -45,6 +45,7 @@ import cn.mousebaoyan.mousepocket.core.SimilarThread
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
@@ -274,7 +275,7 @@ fun DraftPositioning?.orDefault() = this ?: DraftPositioning()
 /** Schools by any name they go by, and directions, that a title mentions. */
 private fun recognise(title: String, places: List<Place>, tags: List<Tag>): List<String> {
     if (title.length < 2) return emptyList()
-    val schools = places.filter { place -> title.contains(place.name) || place.school?.short_names.orEmpty().any { it.length > 1 && title.contains(it) } }.mapNotNull { it.tag?.name }
+    val schools = places.mentioned(title).mapNotNull { it.tag?.name }
     val majors = tags.filter { it.kind == "major" && it.name.length > 1 && title.contains(it.name, ignoreCase = true) }.sortedByDescending { it.name.length }.map { it.name }
     return (schools.take(3) + majors.take(1)).distinct()
 }

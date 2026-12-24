@@ -42,11 +42,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.Clash
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.core.beijingDay
+import cn.mousebaoyan.mousepocket.core.brief
 import cn.mousebaoyan.mousepocket.core.clashes
 import cn.mousebaoyan.mousepocket.core.daysAway
 import cn.mousebaoyan.mousepocket.core.firstDay
@@ -182,6 +184,7 @@ private class Bar(val planned: Planned, val first: LocalDate, val last: LocalDat
 /** The events ahead across three weeks, so that two on the same days are seen to be. */
 @Composable
 private fun Events(plan: List<Planned>, now: Long) {
+    val places by LocalContext.current.pocket.schools.places.collectAsStateWithLifecycle()
     val today = now.beijingDay()
     val navigator = LocalNavigator.current
     val clashing = remember(plan) { clashes(plan) }
@@ -226,7 +229,7 @@ private fun Events(plan: List<Planned>, now: Long) {
                         val from = ChronoUnit.DAYS.between(start, maxOf(bar.first, start)).toInt()
                         val length = (ChronoUnit.DAYS.between(maxOf(bar.first, start), bar.last).toInt() + 1).coerceAtMost(days.toInt() - from)
                         val school = bar.planned.program.school
-                        val name = school.short_names.firstOrNull { it.any { c -> c > '\u2E80' } } ?: school.name.removeSuffix("大学")
+                        val name = places.brief(school.name)
                         val color = if (bar.clashes) colors.clay else colors.teal
                         // One too short for its name has it beside, before where that would leave the page.
                         val wide = letter * (name.length + 0.3f)

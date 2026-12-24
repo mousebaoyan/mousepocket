@@ -45,6 +45,30 @@ class PlacesTest {
     }
 
     @Test
+    fun `a short name two schools have is neither's own, though either may be meant by it`() {
+        val east = school("东岭大学", "岭大", "ELU")
+        val west = school("西岭大学", "岭大", "西大", "WLU")
+        val both = places(listOf(east, west), emptyList())
+        assertEquals(listOf("东岭", "西大"), both.map { both.brief(it.name) })
+        assertEquals(emptyList<Experience>(), both[0].experiences(listOf(Experience("/a", "a", "", "", target = "岭大软件学院"))))
+        assertEquals(both, both.mentioned("岭大夏令营"))
+    }
+
+    @Test
+    fun `a school is told from another whose name has its own inside`() {
+        val hill = school("山岭大学", "山大")
+        val ridge = school("岭南理工大学", "岭大", "NEU")
+        val tech = school("理工大学", "理工")
+        val some = places(listOf(ridge, tech, hill), emptyList())
+        fun named(title: String) = some.mentioned(title).map { it.name }
+        assertEquals(listOf("山岭大学"), named("山岭大学软件学院夏令营"))
+        assertEquals(listOf("岭南理工大学"), named("岭南理工大学怎么样"))
+        assertEquals(listOf("山岭大学", "理工大学", "岭南理工大学"), named("山大、理工和岭大怎么选"))
+        assertEquals(listOf("岭南理工大学"), named("想去 neu 做 neural network"))
+        assertEquals(emptyList<String>(), named("Neural network 方向"))
+    }
+
+    @Test
     fun `every word is found somewhere, the closest first and what is over last`() {
         val over = program(river, "summer_camp", 10)
         val open = program(river, "summer_camp", 200)

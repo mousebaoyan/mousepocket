@@ -59,6 +59,7 @@ import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.find
+import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.core.reads
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
@@ -227,7 +228,7 @@ fun SearchPage(start: String) {
                     Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", style = Type.small, color = colors.soft)
                     TextAction("发帖提问", {
                         // Schools and directions recognised become the question's tags.
-                        val about = places.filter { p -> query.contains(p.name) || p.school?.short_names.orEmpty().any { it.length > 1 && query.contains(it, ignoreCase = true) } }.mapNotNull { it.tag?.name }.take(3)
+                        val about = places.mentioned(query).mapNotNull { it.tag?.name }.take(3)
                         signIn.then { go(Screen.Write(tags = about, title = query)) }
                     })
                 }
