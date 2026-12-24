@@ -1,0 +1,131 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+    namespace = "cn.mousebaoyan.mousepocket"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+
+    defaultConfig {
+        applicationId = "cn.mousebaoyan.mousepocket"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+        androidResources { localeFilters += "zh-rCN" }
+    }
+
+    signingConfigs {
+        // The key and its password stay outside the repository; without them release builds are unsigned.
+        System.getenv("MOUSEPOCKET_KEYSTORE")?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = System.getenv("MOUSEPOCKET_KEYSTORE_PASSWORD")
+                keyAlias = "mousepocket"
+                keyPassword = System.getenv("MOUSEPOCKET_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            local()
+        }
+        release {
+            origins("https://bbs.mousebaoyan.cn", "https://ddl.mousebaoyan.cn", "https://mousebaoyan.cn")
+            releases(
+                "https://github.com/mousebaoyan/mousepocket/releases", "https://atomgit.com/mousebaoyan/mousepocket/releases",
+                "https://api.atomgit.com/api/v5/repos/mousebaoyan/mousepocket/releases",
+            )
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
+        // Built like a release, for the sites on this computer: what size and speed are measured on.
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".trial"
+            local()
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+
+    sourceSets.getByName("trial").res.directories += "src/debug/res"
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // One language, all of it in one package.
+    bundle { language { enableSplit = false } }
+
+    lint {
+        warningsAsErrors = true
+        // A library's new version is news, not a fault in the code.
+        informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+    }
+
+    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1,versions/**,*.version}" } }
+}
+
+/** Never the live sites: all of them run on this computer, reached through `adb reverse`. */
+fun com.android.build.api.dsl.ApplicationBuildType.local() {
+    origins("http://localhost:5183", "http://localhost:5184", "http://localhost:4321")
+    releases("http://localhost:4322/github", "http://localhost:4322/atomgit", "http://localhost:4322/atomgit-api")
+}
+
+fun com.android.build.api.dsl.ApplicationBuildType.origins(forum: String, clock: String, home: String) {
+    buildConfigField("String", "FORUM", "\"$forum\"")
+    buildConfigField("String", "CLOCK", "\"$clock\"")
+    buildConfigField("String", "HOME", "\"$home\"")
+}
+
+/** Where new versions come from. AtomGit has no address for the latest, so its API is asked. */
+fun com.android.build.api.dsl.ApplicationBuildType.releases(github: String, atomgit: String, atomgitApi: String) {
+    buildConfigField("String", "GITHUB", "\"$github\"")
+    buildConfigField("String", "ATOMGIT", "\"$atomgit\"")
+    buildConfigField("String", "ATOMGIT_API", "\"$atomgitApi\"")
+}
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        allWarningsAsErrors = true
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.foundation.ExperimentalFoundationApi",
+            "androidx.compose.foundation.layout.ExperimentalLayoutApi",
+            "kotlinx.coroutines.ExperimentalCoroutinesApi",
+        )
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.core.ktx)
+    implementation(libs.activity.compose)
+    implementation(libs.navigation3.ui)
+    implementation(libs.lifecycle.navigation3)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.okhttp)
+    implementation(libs.coil.gif)
+    implementation(libs.coil.svg)
+    implementation(libs.zxing)
+}

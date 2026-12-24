@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_paper">#FEFDFB</color>
+    <color name="widget_ink">#1F2A28</color>
+    <color name="widget_soft">#686D66</color>
+    <color name="widget_clay">#A64E2A</color>
+    <color name="widget_teal">#2B7A6B</color>
+    <color name="widget_wash">#FCEFE6</color>
+    <string name="widget_countdown">倒计时</string>
+    <string name="widget_countdown_about">显示距最近一项截止的天数</string>
+    <string name="widget_today">今天</string>
+    <string name="widget_today_about">显示最近的三项安排</string>
+    <string name="widget_month">月历</string>
+    <string name="widget_month_about">显示本月有截止和活动的日期</string>
+</resources>

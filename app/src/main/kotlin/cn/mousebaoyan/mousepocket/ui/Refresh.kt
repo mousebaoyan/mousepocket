@@ -1,0 +1,133 @@
+package cn.mousebaoyan.mousepocket.ui
+
+import android.system.ErrnoException
+import android.system.OsConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import cn.mousebaoyan.mousepocket.Pocket
+import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.Forbidden
+import cn.mousebaoyan.mousepocket.core.Unreachable
+import cn.mousebaoyan.mousepocket.core.ago
+import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.pocket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+/** Fetching what a page shows. What is kept shows meanwhile, and stays when this fails. */
+@Stable
+class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, private val block: suspend () -> Unit) {
+    var busy by mutableStateOf(false)
+        private set
+    /** Why the last one failed, for people. */
+    var error by mutableStateOf<String?>(null)
+        private set
+    /** There is no such thing, so asking again is no use. */
+    var gone by mutableStateOf(false)
+        private set
+
+    fun go() {
+        if (busy) return
+        busy = true
+        gone = false
+        scope.launch {
+            try {
+                block()
+                error = null
+            } catch (e: Unreachable) {
+                error = if (pocket.listener.barred.value || e.forbidden) "手机设置禁止鼠兜联网" else if (pocket.listener.network.value != null) "${e.site.holds}暂时无法更新" else "网络未连接"
+            } catch (e: ApiException) {
+                error = e.message
+                gone = e.status == 404
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+/** Some makers' switches for each app's network are none of the system's, which says nothing of them. */
+private val Unreachable.forbidden get() = generateSequence<Throwable>(this) { it.cause }.any { it is Forbidden || it is ErrnoException && (it.errno == OsConstants.EACCES || it.errno == OsConstants.EPERM) }
+
+/** Runs [block] when the page opens, when [key] or who is signed in changes, and when asked again; what failed, also with another network or once someone is back. */
+@Composable
+fun rememberRefresh(key: Any?, block: suspend () -> Unit): Refresh {
+    val pocket = LocalContext.current.pocket
+    val scope = rememberCoroutineScope()
+    val refresh = remember(key, rememberSignIn().who) { Refresh(pocket, scope, block) }
+    LaunchedEffect(refresh) {
+        refresh.go()
+        combine(pocket.listener.network, pocket.context.visible) { network, seen -> network.takeIf { seen } }.distinctUntilChanged().drop(1)
+            .collect { if (it != null && refresh.error != null && !refresh.gone) refresh.go() }
+    }
+    return refresh
+}
+
+/** In place of what a page shows while nothing of it is kept: grey shapes, or why there is nothing. */
+@Composable
+fun Unfetched(refresh: Refresh) {
+    val error = refresh.error
+    if (error == null || refresh.busy) Loading() else Blank(error, action = if (refresh.gone) null else "重试", onAction = refresh::go)
+}
+
+/** The mouse looks out of its hole as a list is pulled down, and stays out until it is fetched. */
+@Composable
+fun Pullable(refresh: Refresh, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val state = rememberPullToRefreshState()
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh.busy) { if (!refresh.busy) pulled = false }
+    PullToRefreshBox(
+        // Fetching by itself, as when a page opens, isn't announced.
+        isRefreshing = pulled && refresh.busy,
+        onRefresh = { pulled = true; refresh.go() },
+        modifier = modifier,
+        state = state,
+        indicator = {
+            val out by animateFloatAsState(if (pulled) 1f else state.distanceFraction.coerceIn(0f, 1f), label = "mouse")
+            if (out > 0f) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).offset { IntOffset(0, ((out * 64 - 64).dp).roundToPx()) }
+                        .fillMaxWidth().background(colors.paper).padding(bottom = 6.dp),
+                    Alignment.TopCenter,
+                ) { Mouse(size = 54.dp, out = out, asleep = false) }
+            }
+        },
+        content = content,
+    )
+}
+
+/** Says that what shows is from earlier, and why. Of what was never fetched the page itself says so, but for one that has [other] things to show. */
+@Composable
+fun Stale(refresh: Refresh, keptAt: Long?, other: Boolean = false) {
+    val error = refresh.error ?: return
+    if (keptAt == null && !other) return
+    Box(Modifier.fillMaxWidth().background(colors.bubble).clickable(onClickLabel = "重试", onClick = refresh::go).padding(horizontal = EDGE, vertical = 5.dp)) {
+        // A space goes between a number and the characters around it.
+        val time = keptAt?.let { ago(it, now()) }?.let { (if (it.first().isDigit()) " $it" else it) + if (it.last().isDigit()) " " else "" }
+        Words(error + time?.let { "，当前显示${it}的内容" }.orEmpty(), style = Type.tiny, color = colors.soft)
+    }
+}

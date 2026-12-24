@@ -1,0 +1,116 @@
+package cn.mousebaoyan.mousepocket.forum
+
+import android.content.ContentResolver
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import cn.mousebaoyan.mousepocket.BuildConfig
+import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.ApiJson
+import cn.mousebaoyan.mousepocket.core.HERE
+import cn.mousebaoyan.mousepocket.core.Site
+import cn.mousebaoyan.mousepocket.core.Upload
+import cn.mousebaoyan.mousepocket.core.status
+import cn.mousebaoyan.mousepocket.data.Store
+import cn.mousebaoyan.mousepocket.data.Write
+import cn.mousebaoyan.mousepocket.ui.siteUrl
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+
+private val ADDRESS = Regex("$HERE([0-9a-f-]+)")
+
+/**
+ * Pictures on their way to the forum. The app keeps a copy of each until it is there, as the right to
+ * read what was picked ends with the app, and there may be no network (docs/experience.md §8.1).
+ */
+class Pictures(private val context: Context, private val store: Store, private val forum: Site, private val scope: CoroutineScope) {
+    private val folder get() = File(context.filesDir, "pictures").apply { mkdirs() }
+    private val uploads = ConcurrentHashMap<String, Deferred<String>>()
+
+    /** Takes a copy, and gives how a text has it until it is there; null for one larger than the forum takes. */
+    suspend fun take(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val picture = context.contentResolver.picture(uri)
+        if (picture.size > MOST_THERE) return@withContext null
+        val name = UUID.randomUUID().toString()
+        File(folder, name).writeBytes(picture)
+        HERE + name
+    }
+
+    /** Where to see one, by how a text has it. */
+    fun source(address: String): Any = if (address.startsWith(HERE)) File(folder, address.removePrefix(HERE)) else siteUrl(BuildConfig.FORUM, address)
+
+    /** Its address on the forum, which takes it now if it hasn't yet; that goes on when whoever asked has left the page. */
+    suspend fun upload(address: String): String = uploads.compute(address) { _, last ->
+        // One the forum won't have stays refused; whatever else went wrong is tried again.
+        if (last != null && (!last.isCompleted || last.getCompletionExceptionOrNull().let { it == null || it is ApiException && !it.passes })) last
+        else scope.async(Dispatchers.IO) {
+            val file = File(folder, address.removePrefix(HERE)).asRequestBody()
+            val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", "picture", file).build()
+            ApiJson.decodeFromString<Upload>(forum.write("POST", "/uploads", form)).url
+        }
+    }!!.await()
+
+    private val ApiException.passes get() = status == 401 || status == 429 || status >= 500
+
+    /** A text as the forum takes it, with all of its pictures there. */
+    suspend fun settle(markdown: String): String =
+        ADDRESS.findAll(markdown).map { it.value }.distinct().toList().fold(markdown) { text, address -> text.replace(address, upload(address)) }
+
+    /** The same for a reply or a draft that is to be sent. */
+    suspend fun settle(write: Write): Write {
+        var body = write.body?.toString()?.takeIf { HERE in it } ?: return write
+        for (address in ADDRESS.findAll(body).map { it.value }.distinct().toList()) try {
+            body = body.replace(address, upload(address))
+        } catch (e: ApiException) {
+            // A reply is turned down for a picture the forum won't have; a draft goes without it.
+            if (write.slot == null || e.passes) throw e
+            body = body.replace(Regex("(?:\\\\n)*!\\[]\\($address\\)"), "")
+        }
+        return write.copy(body = ApiJson.parseToJsonElement(body))
+    }
+
+    /** Leaves only those that something written and not sent yet still has. */
+    suspend fun tidy() = withContext(Dispatchers.IO) {
+        val named = store.written().flatMapTo(HashSet()) { text -> ADDRESS.findAll(text).map { it.groupValues[1] } }
+        // One just taken may not be in its draft yet.
+        val old = System.currentTimeMillis() - 3600_000
+        for (file in folder.listFiles().orEmpty()) if (file.name !in named && file.lastModified() < old) file.delete()
+    }
+
+    /** Whoever wrote with them has signed out. */
+    fun forget() {
+        folder.deleteRecursively()
+    }
+}
+
+/** What the forum reads and how large, and the longest side it keeps (its server/platform/images.ts). */
+private val READ_THERE = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")
+private const val MOST_THERE = 20 * 1024 * 1024
+private const val KEPT_THERE = 2048
+
+/** As the phone has it, or drawn anew where its camera made it in a format of its own or many times larger than the forum keeps. */
+private fun ContentResolver.picture(uri: Uri): ByteArray {
+    val bytes = openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Can't read $uri")
+    val type = getType(uri)
+    // One that moves would be left standing still.
+    if (type in READ_THERE && (type == "image/gif" || bytes.size < 3_000_000)) return bytes
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        val scale = KEPT_THERE / maxOf(info.size.width, info.size.height).toFloat()
+        if (scale < 1) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+}

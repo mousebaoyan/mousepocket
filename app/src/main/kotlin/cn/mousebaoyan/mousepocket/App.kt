@@ -1,0 +1,292 @@
+package cn.mousebaoyan.mousepocket
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.Site
+import cn.mousebaoyan.mousepocket.core.Unreachable
+import cn.mousebaoyan.mousepocket.data.ChoiceStore
+import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.PhoneDb
+import cn.mousebaoyan.mousepocket.data.Sessions
+import cn.mousebaoyan.mousepocket.data.Stay
+import cn.mousebaoyan.mousepocket.data.Store
+import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.httpClient
+import cn.mousebaoyan.mousepocket.forum.Drafts
+import cn.mousebaoyan.mousepocket.forum.Papers
+import cn.mousebaoyan.mousepocket.forum.Pictures
+import cn.mousebaoyan.mousepocket.forum.Threads
+import cn.mousebaoyan.mousepocket.forum.repliesTo
+import cn.mousebaoyan.mousepocket.inbox.Messages
+import cn.mousebaoyan.mousepocket.login.Account
+import cn.mousebaoyan.mousepocket.me.People
+import cn.mousebaoyan.mousepocket.plan.Plans
+import cn.mousebaoyan.mousepocket.remind.Alarms
+import cn.mousebaoyan.mousepocket.remind.DeviceCalendar
+import cn.mousebaoyan.mousepocket.remind.Kind
+import cn.mousebaoyan.mousepocket.remind.Listener
+import cn.mousebaoyan.mousepocket.remind.Notices
+import cn.mousebaoyan.mousepocket.remind.SyncJob
+import cn.mousebaoyan.mousepocket.remind.openNotificationSettings
+import cn.mousebaoyan.mousepocket.schools.Schools
+import cn.mousebaoyan.mousepocket.today.UNANSWERED
+import cn.mousebaoyan.mousepocket.today.UNREAD
+import cn.mousebaoyan.mousepocket.today.mySchools
+import cn.mousebaoyan.mousepocket.today.topicsOf
+import cn.mousebaoyan.mousepocket.ui.SignIn
+import cn.mousebaoyan.mousepocket.ui.arrive
+import cn.mousebaoyan.mousepocket.update.Updates
+import cn.mousebaoyan.mousepocket.web.forgetLent
+import cn.mousebaoyan.mousepocket.widgets.PlanWidget
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.gif.AnimatedImageDecoder
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.svg.SvgDecoder
+import java.io.IOException
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
+import okio.Path.Companion.toOkioPath
+
+class App : Application(), SingletonImageLoader.Factory {
+    val pocket by lazy { Pocket(this) }
+    /** Whether any of it is on the screen. */
+    val visible = MutableStateFlow(false)
+    private lateinit var warming: Thread
+
+    override fun onCreate() {
+        super.onCreate()
+        keepCrashes()
+        warming = thread { pocket.warm() }
+        // For the pages after the first, which doesn't wait for it.
+        thread {
+            warmed()
+            pocket.schools.places.value
+        }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var shown = 0
+            override fun onActivityStarted(activity: Activity) { visible.value = ++shown > 0 }
+            override fun onActivityStopped(activity: Activity) { visible.value = --shown > 0 }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+
+    /** What 今天 showed last is read while the system gets the window ready; the first frame has it. */
+    fun warmed() = warming.join()
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components {
+            add(OkHttpNetworkFetcherFactory(callFactory = { pocket.client }))
+            add(AnimatedImageDecoder.Factory())
+            add(SvgDecoder.Factory())
+        }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images").toOkioPath()).maxSizeBytes(200L * 1024 * 1024).build() }
+        .build()
+}
+
+val Context.pocket: Pocket get() = (applicationContext as App).pocket
+
+/** A word in passing at the foot of the screen, and what can be done about it. */
+class Said(val words: String, val action: String?, val act: () -> Unit)
+
+/** Everything the app is made of, put together by hand. */
+class Pocket(val context: App) {
+    /** For whichever page is open to show. */
+    val said = MutableSharedFlow<Said>(extraBufferCapacity = 8)
+
+    fun say(words: String, action: String? = null, act: () -> Unit = {}) {
+        said.tryEmit(Said(words, action, act))
+    }
+
+    /** For what goes on whoever is here, such as watching the network. */
+    val always = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
+            when (e) {
+                // Pages say they show what was kept; there is nothing else to do about it.
+                is IOException -> Unit
+                is ApiException -> say(e.message)
+                else -> {
+                    Log.e("Mousepocket", "Background work failed", e)
+                    throw e
+                }
+            }
+        },
+    )
+
+    /** Work that outlives the page that asked for it. */
+    val scope = Stay(always)
+
+    /** What someone may hear of from now on by what they just did: the first time, whether to tell them is asked. */
+    val asking = MutableStateFlow<Kind?>(null)
+
+    /** Whether the phone's switches are listed, for someone to turn on what holds reminders back. */
+    val guide = MutableStateFlow(false)
+
+    /** Does what someone asked for even when they leave the page, and says so when it couldn't be done. */
+    fun act(work: suspend () -> Unit): Job = scope.launch {
+        try {
+            work()
+        } catch (_: Unreachable) {
+            say("网络未连接，操作未完成")
+        }
+    }
+
+    val choices = ChoiceStore(context)
+    val store = Store(PhoneDb(context), always)
+    val sessions = Sessions(context)
+    val client = httpClient(sessions)
+    val forum = Site(BuildConfig.FORUM, "讨论", client)
+    val clock = Site(BuildConfig.CLOCK, "院校", client)
+    val home = Site(BuildConfig.HOME, "经验和资源", client)
+
+    /** Who is signed in, and what waits for someone to be. */
+    val signIn = SignIn()
+    val account = Account(store, sessions::clear, forum, clock, scope, always)
+    val sync = Sync(store, forum, clock, scope, onClock = { account.onClock(it) }, later = { SyncJob.later(context, it) })
+    val threads = Threads(store, forum, sync, scope)
+    val drafts = Drafts(store, forum, sync)
+    val pictures = Pictures(context, store, forum, scope)
+    /** What is being written. */
+    val papers = Papers(this)
+    val people = People(store, forum, sync)
+    val schools = Schools(store, clock, home, account, sync)
+    val plans = Plans(store, clock, account, sync, scope)
+    val messages = Messages(store, forum, clock, account, sync, scope)
+    val notices = Notices(this)
+    val alarms = Alarms(this)
+    val listener by lazy { Listener(this) }
+    val calendar = DeviceCalendar(this)
+    val updates = Updates(this)
+
+    init {
+        threads.onRead = { id, floors -> with(messages) { readIn(id, floors) } }
+        combine(store.watch(Keys.notifications), store.watch(Keys.messages)) { forum, clock -> notices.settle(forum?.value.orEmpty(), clock?.value.orEmpty()) }.launchIn(always)
+        plans.onChanged = { plan ->
+            alarms.set()
+            calendar.write(plan)
+            PlanWidget.redraw(context)
+        }
+        plans.onMoved = notices::moved
+        messages.onNews = { news -> notices.forum(news, listener.openThread.takeIf { context.visible.value }) }
+        messages.onClockNews = { news ->
+            // The alarms move with the deadlines; should that fail, each asks once more before it rings.
+            if (news.any { it.kind == "deadline_changed" }) try {
+                plans.refresh()
+            } catch (_: IOException) {
+            } catch (_: ApiException) {
+            }
+            notices.clock(news, store.get(Keys.plan)?.value.orEmpty().associateBy { it.program.id })
+        }
+        always.launch(Dispatchers.Main) { store.watch(Keys.me).map { it?.value?.id }.distinctUntilChanged().collect { signIn.know(it) } }
+        account.onSignedIn = {
+            start()
+            // The plan brings its reminders, whichever page this was done on.
+            scope.launch { plans.refresh() }
+        }
+        account.onLeaving = { withContext(Dispatchers.Main) { papers.clear() } }
+        account.onLeft = {
+            always.launch(Dispatchers.Main) { signIn.leave() }
+            notices.clear()
+            start()
+            context.forgetLent()
+            pictures.forget()
+        }
+        account.onLapsed = {
+            start()
+            context.forgetLent()
+            say("登录已过期。草稿和计划均已保留，登录后可继续使用", "登录") { signIn.then {} }
+        }
+        sync.onStranger = account::refresh
+        // Its pictures may take long, and what another device wrote meanwhile is asked for after that.
+        sync.onSend = { write -> pictures.settle(write).also { drafts.ready(it) } }
+        sync.onSent = { write, answer, latest ->
+            with(threads) { sent(write, answer) }
+            with(drafts) { sent(write, latest) }
+        }
+        drafts.onLook = { withContext(Dispatchers.Main) { papers.draft(it)?.save() } }
+        drafts.onNews = { threadId, became -> withContext(Dispatchers.Main) { papers.draft(threadId)?.takeIn(became) } }
+        sync.elsewhere = { write, error ->
+            val into = error.details["thread_id"]?.jsonPrimitive?.int?.takeIf { error.code == "thread_merged" && write.repliesTo() != null }
+            if (into != null) say("原帖已合并，回复将发布到合并后的帖子", "查看") { context.arrive("${BuildConfig.FORUM}/t/$into") }
+            into?.let { "/threads/$it/posts" }
+        }
+        sync.onRefused = { write, error ->
+            val thread = write.repliesTo()
+            // Said from the shade, it is told of there.
+            if (thread != null && !context.visible.value) notices.refused(thread, error.message) else say(error.message)
+        }
+    }
+
+    /** Reads what the first page shows into memory. */
+    fun warm() {
+        store.warm(Keys.me, Keys.newThreads, Keys.plan, Keys.notifications, Keys.messages, Keys.follows, Keys.home, Keys.schools, Keys.tags, Keys.seen, Keys.threads(UNANSWERED), Keys.threads(UNREAD))
+        listOf(account.me, plans.plan, messages.entries, messages.unread, schools.content, schools.follows).forEach { it.value }
+        topicsOf(store.peek(Keys.newThreads)?.value, mySchools(schools.follows.value, choices.now)).firstOrNull()?.let { store.warm(Keys.posts(it.id)) }
+        signIn.know(store.peek(Keys.me)?.value?.id)
+    }
+
+    private var allowed: Boolean? = null
+
+    /** In front again, perhaps from the system's pages, where notifications may have been let through or held back. */
+    fun looked() {
+        val before = allowed
+        allowed = notices.allowed
+        if (before != null && before != allowed) hear()
+    }
+
+    /** Has the phone tell of things as far as it may now. */
+    fun hear() = scope.launch {
+        alarms.set()
+        listener.start()
+    }
+
+    /** Turns on what kept [kind] from being seen: the app's own switch at once, the phone's by showing where. */
+    fun letThrough(kind: Kind) {
+        choices.change { copy(muted = muted - kind) }
+        if (!notices.allowed) guide.value = true else if (notices.held(kind) != null) context.openNotificationSettings(kind)
+        hear()
+    }
+
+    /** On opening the app, whose alarms and service may have been stopped meanwhile, and as someone comes or goes. */
+    fun start() {
+        notices.cancel("updated")
+        scope.launch {
+            alarms.set()
+            listener.start()
+            calendar.write(store.get(Keys.plan)?.value.orEmpty())
+            PlanWidget.redraw(context)
+            // Schools picked in the welcome, before there was an account to follow them with.
+            val picked = choices.now.picked
+            if (picked.isNotEmpty() && account.signedIn()) {
+                schools.follow(picked, choices.now.directions)
+                choices.change { copy(picked = emptySet()) }
+            }
+            pictures.tidy()
+        }
+        sync.resume()
+    }
+}

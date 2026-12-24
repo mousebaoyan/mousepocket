@@ -1,0 +1,294 @@
+package cn.mousebaoyan.mousepocket.remind
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.PendingIntentCompat
+import androidx.core.app.ServiceCompat
+import cn.mousebaoyan.mousepocket.Pocket
+import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.data.Hearing
+import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.Write
+import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.widgets.PlanWidget
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The forum says something at least every four and a half minutes; past this the line is dead. */
+private const val SILENCE = 330L
+private const val WATCH_MS = 15 * 60_000L
+/** How old the plan may grow while the app isn't opened: 鼠钟 says what is new, but not of every deadline that moves. */
+private const val PLAN_FRESH = 6 * 3600L
+
+/**
+ * Hears of news from both sites over one line to the forum (docs/reminders.md §4). It only says where
+ * there is news; what it is comes from the site itself, so nothing is lost while the line is down.
+ */
+class Listener(private val pocket: Pocket) {
+    private val context = pocket.context
+    private val visible = context.visible
+    /**
+     * Whether the service is to stand, for it to end itself: ended from outside between being asked for and
+     * standing, it would take the app with it. True until known, as the system may bring it back first.
+     */
+    val wanted = MutableStateFlow(true)
+    /** While the service stands, the line stays up with the app out of sight. */
+    val standing = MutableStateFlow(false)
+    val connected = MutableStateFlow(false)
+    /** The thread on the screen, which needs no notification of its own. */
+    var openThread: Int? = null
+
+    /** The network there is, while the app may use it. */
+    val network = MutableStateFlow<Network?>(null)
+    /** There is a network and the phone keeps the app off it: by a switch someone set, or with the app out of sight, to save power. */
+    val barred = MutableStateFlow(false)
+    /** Has the line try again without waiting. */
+    private val woken = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        val phone = context.getSystemService(ConnectivityManager::class.java)
+        network.value = phone.activeNetwork
+        phone.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) = have(null, barred = false)
+
+            // Told of each network as it comes, too.
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = have(network.takeIf { !blocked }, blocked)
+        })
+        pocket.always.launch {
+            var line: Job? = null
+            combine(visible, standing, pocket.account.me) { seen, stands, me -> me != null && (seen || stands) }.distinctUntilChanged().collect { wanted ->
+                line?.cancel()
+                line = if (wanted) pocket.always.launch { listen() } else null
+                if (!wanted) connected.value = false
+            }
+        }
+    }
+
+    private fun have(network: Network?, barred: Boolean) {
+        this.barred.value = barred
+        this.network.value = network
+        if (network == null) return
+        woken.trySend(Unit)
+        pocket.scope.launch { pocket.sync.flush() }
+    }
+
+    private suspend fun listen() {
+        var failures = 0
+        while (true) {
+            try {
+                pocket.forum.stream("/stream", SILENCE, "app" to true).collect { (event, data) ->
+                    failures = 0
+                    connected.value = true
+                    // The phone may sleep again the moment this is handled.
+                    awake {
+                        when (event) {
+                            // Anything may have been missed while the line was down.
+                            "open" -> pocket.messages.refreshClock()
+                            "unread" -> pocket.messages.refreshForum()
+                            "site" -> if (data == pocket.clock.host) pocket.messages.refreshClock()
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+            } catch (e: ApiException) {
+                if (e.status == 401) return pocket.account.refresh()
+            }
+            connected.value = false
+            failures++
+            // Longer each time, never all phones at once; a network coming back doesn't wait.
+            val wait = minOf(5_000L shl minOf(failures, 7), 10 * 60_000L)
+            withTimeoutOrNull(wait / 2 + Random.nextLong(wait / 2)) { woken.receive() }
+        }
+    }
+
+    private suspend fun awake(work: suspend () -> Unit) {
+        val lock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mousepocket:news")
+        lock.acquire(20_000)
+        try {
+            work()
+        } catch (e: IOException) {
+            Log.i("Mousepocket", "News couldn't be fetched", e)
+        } catch (e: ApiException) {
+            Log.i("Mousepocket", "News was refused", e)
+        } finally {
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /** One look at both, for those who chose not to stay connected. */
+    suspend fun look() {
+        if (!pocket.account.signedIn()) return
+        awake { pocket.messages.refreshForum() }
+        awake { pocket.messages.refreshClock() }
+        awake { pocket.plans.refresh() }
+    }
+
+    private val starting = Mutex()
+
+    /** Has the phone hear as was chosen: on start, on a new choice, and after a restart. */
+    suspend fun start() = starting.withLock {
+        val how = if (pocket.account.signedIn() && pocket.notices.allowed) pocket.choices.now.hearing else Hearing.NEVER
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        if (how == Hearing.SOMETIMES) {
+            val job = JobInfo.Builder(SyncJob.LOOK, ComponentName(context, SyncJob::class.java)).setPeriodic(TimeUnit.MINUTES.toMillis(15))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build()
+            jobs.schedule(job)
+        } else jobs.cancel(SyncJob.LOOK)
+        watch(how == Hearing.LIVE)
+        wanted.value = how == Hearing.LIVE
+        if (how == Hearing.LIVE) try {
+            context.startForegroundService(Intent(context, LiveService::class.java))
+        } catch (e: IllegalStateException) {
+            // Not allowed from the background just now: the watch tries again.
+            Log.i("Mousepocket", "The service can't start now", e)
+        }
+        if (pocket.account.signedIn()) tellSites(notifies = how != Hearing.NEVER && !pocket.choices.now.mailToo)
+    }
+
+    /** Some phones end the service all the same. The alarm is an exact one, as no other lets it start again out of sight. */
+    private fun watch(on: Boolean) {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val intent = checkNotNull(PendingIntentCompat.getBroadcast(context, 3, Intent(WATCH, null, context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
+        if (!on) return manager.cancel(intent)
+        val at = SystemClock.elapsedRealtime() + WATCH_MS
+        if (pocket.alarms.exact) manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+        else manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+    }
+
+    /** The watch: brings the service back when it was ended, and sees what was missed meanwhile. */
+    suspend fun watched() {
+        val ended = !standing.value
+        if (ended) pocket.choices.change { copy(cutOff = cutOff + 1) }
+        start()
+        // The system gives a receiver a minute.
+        withTimeoutOrNull(30_000) {
+            if (ended) look() else if ((pocket.store.get(Keys.plan)?.at ?: 0) < now() - PLAN_FRESH) awake { pocket.plans.refresh() }
+        }
+    }
+
+    /** The sites hold an email back only for a phone that will really show it, and where that is enough. */
+    private suspend fun tellSites(notifies: Boolean) {
+        if (pocket.store.get(Keys.phoneTold)?.value == notifies) return
+        pocket.sync.act {
+            for (toClock in listOf(false, true)) send(Write(toClock, "PUT", "/me/phone", json("notifies" to notifies), slot = "phone $toClock"))
+            put(Keys.phoneTold, notifies)
+        }
+    }
+
+    companion object {
+        /** What the watch comes as. */
+        const val WATCH = "cn.mousebaoyan.mousepocket.WATCH"
+    }
+}
+
+/** Stands in the shade so that the system lets the line stay up. */
+class LiveService : Service() {
+    private var showing: Job? = null
+    private var shown: Notification? = null
+    private var last = 0
+    /** Goes up at each look, as what is a day away today is not tomorrow. */
+    private val looks = MutableStateFlow(0)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        last = startId
+        val pocket = pocket
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
+        try {
+            ServiceCompat.startForeground(this, 2, shown ?: pocket.notices.standing(emptyList(), connected = false), type)
+        } catch (e: IllegalStateException) {
+            // Brought back by the system when it may not stand: the watch starts it again.
+            Log.i("Mousepocket", "The service can't stand now", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        pocket.listener.standing.value = true
+        // One asked for since then keeps it up, and is asked the same.
+        if (!pocket.listener.wanted.value) stopSelf(startId)
+        // On the thread that ends the service, so nothing is shown after that.
+        if (showing == null) showing = pocket.always.launch(Dispatchers.Main) {
+            launch { pocket.listener.wanted.collect { if (!it) stopSelf(last) } }
+            combine(pocket.plans.plan, pocket.listener.connected, looks) { plan, connected, _ -> pocket.notices.standing(plan, connected) }.collect {
+                shown = it
+                if (pocket.notices.allowed) getSystemService(NotificationManager::class.java).notify(2, it)
+            }
+        }
+        looks.value++
+        pocket.scope.launch { PlanWidget.redraw(this@LiveService) }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        showing?.cancel()
+        pocket.listener.standing.value = false
+        super.onDestroy()
+    }
+}
+
+/** Work the system starts when it sees fit: a look now and then, or sending what waited for a network. */
+class SyncJob : JobService() {
+    private var work: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        work = pocket.scope.launch {
+            var again = false
+            try {
+                val sent = pocket.sync.flush()
+                if (params.jobId == LOOK) pocket.listener.look()
+                again = params.jobId == SEND && !sent
+            } finally {
+                jobFinished(params, again)
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        work?.cancel()
+        return true
+    }
+
+    companion object {
+        const val LOOK = 1
+        const val SEND = 2
+
+        /** Has the system send what waits once there is a network, even with the app gone; or, not [wanted] any more, leave it. */
+        fun later(context: Context, wanted: Boolean) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            if (!wanted) return jobs.cancel(SEND)
+            jobs.schedule(JobInfo.Builder(SEND, ComponentName(context, SyncJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(10_000).setPersisted(true).build())
+        }
+    }
+}

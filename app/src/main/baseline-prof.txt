@@ -1,0 +1,12 @@
+# What the system compiles ahead of the first quiet night: all of the app, which is small, and the
+# libraries on the way to the first page that bring no profile of their own.
+HSPLcn/mousebaoyan/mousepocket/**->**(**)**
+Lcn/mousebaoyan/mousepocket/**;
+HSPLkotlinx/serialization/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLandroidx/navigation3/**->**(**)**
+HSPLandroidx/navigationevent/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLcoil3/**->**(**)**
+HSPLorg/jsoup/**->**(**)**

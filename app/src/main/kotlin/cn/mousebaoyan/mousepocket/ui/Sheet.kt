@@ -1,0 +1,80 @@
+package cn.mousebaoyan.mousepocket.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsControllerCompat
+
+@Composable
+fun Sheet(onClose: () -> Unit, title: String? = null, full: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, if (full) setOf(SheetValue.Hidden, SheetValue.Expanded) else SheetValue.entries.toSet()), containerColor = colors.paper, contentColor = colors.ink) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            title?.let { Words(it, Modifier.padding(horizontal = 22.dp).padding(bottom = 6.dp), Type.title) }
+            content()
+        }
+    }
+}
+
+/** One of the things a sheet offers. */
+@Composable
+fun SheetItem(text: String, onClick: () -> Unit, icon: ImageVector? = null, note: String? = null, on: Boolean = false, danger: Boolean = false, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 22.dp, vertical = 8.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        val color = if (danger) colors.clay else if (enabled) colors.ink else colors.soft
+        icon?.let { Mark(it, 21.dp, color) }
+        Column(Modifier.weight(1f)) {
+            Words(text, color = color)
+            note?.let { Words(it, style = Type.small, color = colors.soft) }
+        }
+        if (on) Mark(Icons.Check, 20.dp, colors.teal, "已选")
+    }
+}
+
+/** Over the whole screen, with the phone's own bars still to be read on it. */
+@Composable
+fun Whole(onClose: () -> Unit, content: @Composable () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val window = (LocalView.current.parent as DialogWindowProvider).window
+    val light = !colors.dark
+    SideEffect {
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+    }
+    content()
+}
+
+/** Asks before something that can't be taken back. [onClose] is what passing it by does. */
+@Composable
+fun Ask(title: String, yes: String, onYes: () -> Unit, onClose: () -> Unit, text: String? = null, danger: Boolean = false, no: String = "取消", onNo: () -> Unit = onClose) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onYes) { Words(yes, style = Type.button, color = if (danger) colors.clay else colors.teal) } },
+        dismissButton = { TextButton(onNo) { Words(no, style = Type.button, color = colors.soft) } },
+        title = { Words(title, style = Type.title) },
+        text = text?.let { { Words(it, style = Type.small, color = colors.soft) } },
+        containerColor = colors.paper,
+    )
+}
