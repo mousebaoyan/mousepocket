@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.core
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,5 +68,14 @@ class ForumTest {
     fun `a background alone is something written`() {
         assertTrue(Draft(kind = "positioning", positioning = DraftPositioning(mapOf("school" to ""))).isEmpty)
         assertFalse(Draft(kind = "positioning", positioning = DraftPositioning(mapOf("school" to "北辰大学"))).isEmpty)
+    }
+
+    @Test
+    fun `a picture is sent no larger than the forum keeps it`() {
+        fun sent(width: Int, height: Int) = keptScale(width, height).let { listOf((width * it).roundToInt(), (height * it).roundToInt()) }
+        assertEquals(listOf(1080, 2400), sent(1080, 2400))
+        assertEquals(listOf(2048, 1536), sent(4000, 3000))
+        assertEquals(listOf(1080, 8000), sent(1440, 10667))
+        assertEquals(listOf(885, 16383), sent(1080, 20000))
     }
 }

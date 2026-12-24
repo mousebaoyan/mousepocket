@@ -60,6 +60,12 @@ class BodyTest {
     }
 
     @Test
+    fun `the top of a long screenshot is known for one`() {
+        val shown = """<p><a href="/uploads/a.webp" class="long"><img src="/uploads/a-960.webp" alt="" width="140" height="350"></a></p>"""
+        assertEquals(listOf(Block.Image("$SITE/uploads/a-960.webp", "$SITE/uploads/a.webp", "", 140, 350, long = true)), parse(shown))
+    }
+
+    @Test
     fun `lists nest, count from where they say and hold boxes`() {
         val list = parse("""<ol start="3"><li>报名<ul><li>成绩单</li></ul></li><li class="task"><input type="checkbox" checked disabled> 推荐信</li></ol>""").single() as Block.Items
         assertEquals(3, list.first)

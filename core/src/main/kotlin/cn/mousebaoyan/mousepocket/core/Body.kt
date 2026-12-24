@@ -40,7 +40,8 @@ sealed interface Block {
     data class Callout(val kind: String, val title: Rich, val blocks: List<Block>, val folds: Boolean, val open: Boolean) : Block
     data class Code(val language: String?, val text: Rich) : Block
     data class Table(val rows: List<List<Rich>>) : Block
-    data class Image(val src: String, val large: String, val alt: String, val width: Int, val height: Int) : Block
+    /** [long]: [src] is only the top of a long screenshot, [large] all of it. */
+    data class Image(val src: String, val large: String, val alt: String, val width: Int, val height: Int, val long: Boolean = false) : Block
     data object Rule : Block
     /** Formulas, which only a browser lays out. */
     data class Formula(val html: String, val text: String) : Block
@@ -138,6 +139,7 @@ private fun paragraphs(nodes: List<Node>): List<Block> {
                 alt = image.attr("alt"),
                 width = image.attr("width").toIntOrNull() ?: 0,
                 height = image.attr("height").toIntOrNull() ?: 0,
+                long = node.selectFirst("a.long") != null,
             )
         }
     }

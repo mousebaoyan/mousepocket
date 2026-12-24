@@ -11,6 +11,7 @@ import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.HERE
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Upload
+import cn.mousebaoyan.mousepocket.core.keptScale
 import cn.mousebaoyan.mousepocket.core.status
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Write
@@ -96,10 +97,9 @@ class Pictures(private val context: Context, private val store: Store, private v
     }
 }
 
-/** What the forum reads and how large, and the longest side it keeps (its server/platform/images.ts). */
+/** What the forum reads and how large. */
 private val READ_THERE = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")
 private const val MOST_THERE = 20 * 1024 * 1024
-private const val KEPT_THERE = 2048
 
 /** As the phone has it, or drawn anew where its camera made it in a format of its own or many times larger than the forum keeps. */
 private fun ContentResolver.picture(uri: Uri): ByteArray {
@@ -108,7 +108,7 @@ private fun ContentResolver.picture(uri: Uri): ByteArray {
     // One that moves would be left standing still.
     if (type in READ_THERE && (type == "image/gif" || bytes.size < 3_000_000)) return bytes
     val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-        val scale = KEPT_THERE / maxOf(info.size.width, info.size.height).toFloat()
+        val scale = keptScale(info.size.width, info.size.height)
         if (scale < 1) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }

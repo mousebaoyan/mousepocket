@@ -58,6 +58,7 @@ import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Palette
+import cn.mousebaoyan.mousepocket.ui.Photo
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.TextAction
@@ -240,14 +241,20 @@ private fun TableView(block: Block.Table, style: TextStyle) {
 @Composable
 private fun ImageView(block: Block.Image, all: List<Block>) {
     val navigator = LocalNavigator.current
-    val images = remember(all) { all.filterIsInstance<Block.Image>().map { it.large } }
+    val images = remember(all) { all.filterIsInstance<Block.Image>().map { Photo(it.src, it.large) } }
     val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else 4f / 3
-    AsyncImage(
-        block.src, block.alt.ifEmpty { "图片" },
-        // A screenshot of a whole chat is shown by its top; tapping shows it all.
-        Modifier.widthIn(max = if (block.width in 1..240) block.width.dp else 520.dp).fillMaxWidth().heightIn(max = 460.dp).aspectRatio(ratio.coerceIn(0.55f, 4f), matchHeightConstraintsFirst = false)
-            .clip(RoundedCornerShape(12.dp)).background(colors.bubble)
-            .clickable(onClickLabel = "查看大图") { navigator.open(Screen.Images(images, images.indexOf(block.large).coerceAtLeast(0))) },
-        contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-    )
+    Box {
+        AsyncImage(
+            block.src, block.alt.ifEmpty { if (block.long) "长图" else "图片" },
+            // A screenshot of a whole chat is shown by its top; tapping shows it all.
+            Modifier.widthIn(max = if (block.width in 1..240) block.width.dp else 520.dp).fillMaxWidth().heightIn(max = 460.dp).aspectRatio(ratio.coerceIn(0.55f, 4f), matchHeightConstraintsFirst = false)
+                .clip(RoundedCornerShape(12.dp)).background(colors.bubble)
+                .clickable(onClickLabel = "查看大图") { navigator.open(Screen.Images(images, images.indexOfFirst { it.large == block.large }.coerceAtLeast(0))) },
+            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+        )
+        if (block.long) Words(
+            "长图", Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 1.dp),
+            Type.tiny, Color.White,
+        )
+    }
 }

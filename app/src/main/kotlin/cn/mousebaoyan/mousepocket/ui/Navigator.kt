@@ -23,6 +23,9 @@ import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Notices
 import kotlinx.serialization.Serializable
 
+/** One in a post: what the page shows of it, and all of it. */
+@Serializable data class Photo(val src: String, val large: String)
+
 /** Every page there is, with what it needs to open. */
 @Serializable
 sealed interface Screen : NavKey {
@@ -53,7 +56,7 @@ sealed interface Screen : NavKey {
     @Serializable data object Follows : Screen
     @Serializable data object Friends : Screen
     @Serializable data class Settings(val page: String? = null) : Screen
-    @Serializable data class Images(val urls: List<String>, val at: Int) : Screen
+    @Serializable data class Images(val photos: List<Photo>, val at: Int) : Screen
     @Serializable data class Web(val url: String) : Screen
 }
 

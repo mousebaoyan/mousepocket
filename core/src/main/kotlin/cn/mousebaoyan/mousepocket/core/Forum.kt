@@ -337,6 +337,15 @@ data class SessionInfo(
 @Serializable
 data class Upload(val id: Int, val url: String, val width: Int, val height: Int)
 
+/**
+ * How far the forum shrinks a picture (its server/platform/images.ts), so sending it larger is no use:
+ * its long side to 2048, but its short one to no less than 1080, or a long screenshot couldn't be read.
+ */
+fun keptScale(width: Int, height: Int): Float {
+    val long = maxOf(width, height).toFloat()
+    return minOf(1f, maxOf(2048 / long, 1080f / minOf(width, height)), 16_383 / long)
+}
+
 @Serializable
 data class DraftReplyTo(val id: Int, val floor: Int, val name: String)
 
