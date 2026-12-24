@@ -90,6 +90,7 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.data.TodayBlock
 import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.forum.Starter
 import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.forum.bodyOf
 import cn.mousebaoyan.mousepocket.forum.isRead
@@ -513,8 +514,9 @@ private fun HotTopic(thread: Thread, now: Long, onOpen: (Int?) -> Unit) {
     val pocket = LocalContext.current.pocket
     val posts by rememberKept(Keys.posts(thread.id))
     LaunchedEffect(thread.id) { pocket.threads.prefetch(listOf(thread), part = 0) }
-    val quoted = remember(posts) {
-        val all = posts?.value.orEmpty().filter { it.floor > 1 && it.html != null && !it.deleted }
+    val quoted = remember(posts, thread.author == null) {
+        // Nor what was kept, for someone who can't open it any more.
+        val all = posts?.value.orEmpty().filter { thread.author != null && it.floor > 1 && it.html != null && !it.deleted }
         // Two that read on from each other: the best liked, and what was said to it, or next.
         val best = all.maxByOrNull { it.like_count * 1000 - it.floor } ?: return@remember emptyList()
         val after = all.find { it.reply_to?.floor == best.floor } ?: all.firstOrNull { it.floor > best.floor } ?: all.lastOrNull { it.floor < best.floor }
@@ -522,7 +524,7 @@ private fun HotTopic(thread: Thread, now: Long, onOpen: (Int?) -> Unit) {
     }
     Column(Modifier.fillMaxWidth().clickable { onOpen(null) }.padding(horizontal = EDGE, vertical = 16.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Avatar(thread.author, 40.dp, seed = thread.id)
+            Starter(thread)
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Words(thread.title, style = Type.title, lines = 3)
                 Words("${thread.board.name}，${thread.reply_count} 条回复，${ago(thread.created_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
@@ -556,7 +558,7 @@ private fun NewsRow(message: ClockMessage, plan: List<Planned>) {
 
 @Composable
 private fun AskedRow(thread: Thread, now: Long, onOpen: (reply: Boolean) -> Unit) {
-    Item(thread.title, onClick = { onOpen(false) }, about = "${thread.board.name}，${ago(thread.created_at, now)}", lead = { Avatar(thread.author, 40.dp, seed = thread.id) }, aboutLines = 1) {
+    Item(thread.title, onClick = { onOpen(false) }, about = "${thread.board.name}，${ago(thread.created_at, now)}", lead = { Starter(thread) }, aboutLines = 1) {
         Pill("回答", { onOpen(true) }, look = Look.TONAL)
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -116,6 +117,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /** What the page lists, in order. */
 sealed interface Piece {
@@ -220,9 +223,16 @@ fun ThreadPage(screen: Screen.Thread) {
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val unsent by remember(id) { pocket.threads.unsent(id) }.collectAsStateWithLifecycle(emptyList())
     val thread = detail?.value
+    // Before anything is asked for, which the effects below do.
+    SideEffect { screen.pass?.let { pocket.forum.passes[id] = it } }
+    var named by rememberSaveable(id) { mutableStateOf(screen.title) }
     val refresh = rememberRefresh(id) {
         try {
             pocket.threads.open(id)
+        } catch (e: ApiException) {
+            // Of one for members only, its title is told.
+            e.details["title"]?.jsonPrimitive?.contentOrNull?.let { named = it }
+            throw e
         } catch (e: Merged) {
             // What was being written goes along; should that fail, it does as this is opened next.
             if (signIn.signedIn) try {
@@ -261,7 +271,7 @@ fun ThreadPage(screen: Screen.Thread) {
             }
         }
     }
-    val title = thread?.title ?: screen.title
+    val title = thread?.title ?: named
     val before = remember(id) { HashMap<Int, Pair<List<Any?>, List<Floor>>>() }
     fun lay(all: Map<Int, List<Post>>): Laid {
         var last: Floor? = null
@@ -279,7 +289,7 @@ fun ThreadPage(screen: Screen.Thread) {
     }
     // Most are short enough to be there in the first frame; the long wait for a thread of their own.
     val laid by produceState(remember { parts.takeIf { all -> all.isNotEmpty() && all.values.sumOf { it.size } <= SHORT }?.let(::lay) }, parts, onlyAsker, title, thread?.summary) {
-        if (parts.isNotEmpty()) value = withContext(Dispatchers.Default) { lay(parts) }
+        value = if (parts.isEmpty()) null else withContext(Dispatchers.Default) { lay(parts) }
     }
     val floors = remember(laid) { laid?.parts?.values?.flatten().orEmpty() }
     val best = laid?.best
@@ -341,7 +351,7 @@ fun ThreadPage(screen: Screen.Thread) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val seenLast = remember(id) { mutableStateOf<Int?>(null) }
     val atEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
-    LaunchedEffect(id) {
+    LaunchedEffect(id, signIn.who) {
         var again = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // A burst is asked for at once.
@@ -357,8 +367,8 @@ fun ThreadPage(screen: Screen.Thread) {
                     }
                 } catch (_: IOException) {
                 } catch (e: ApiException) {
-                    if (e.status == 404) {
-                        // Merged into another or taken away since, which opening it anew tells.
+                    // Merged into another, taken away or closed to them since, which opening it anew tells.
+                    if (e.status in 401..404) {
                         if (again) refresh.go()
                         return@repeatOnLifecycle
                     }
@@ -413,7 +423,7 @@ fun ThreadPage(screen: Screen.Thread) {
     val blocked = when {
         thread == null || me == null -> null
         me?.restriction != null -> "你已被禁言" + (me?.restriction?.until?.let { "，${timeLeft(it, now)}后解除" } ?: "")
-        me?.member_status == "frozen" -> "账号已冻结，仅可浏览"
+        me?.member_status == "frozen" -> "账号已冻结，无法回复"
         "reply" !in thread.can -> if (thread.locked) "帖子已锁定，无法回复" else "本帖暂时无法回复"
         else -> null
     }
@@ -440,24 +450,24 @@ fun ThreadPage(screen: Screen.Thread) {
                 jump(floor, true)
             }
             override fun conversation(post: Post) { talk = post }
-            override fun card(writer: Writer) { if (!writer.anonymous) card = writer }
+            override fun card(writer: Writer) { if (!writer.anonymous) signIn.then { card = writer } }
             override fun accept(post: Post) { pocket.act { pocket.threads.accept(post, !post.accepted) } }
         }
     }
 
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     Column(Modifier.fillMaxSize()) {
-        TopBar(thread?.title ?: screen.title, titleShown = headGone) { if (thread != null) Tap(Icons.More, "更多", { more = true }) }
+        TopBar(title, titleShown = headGone) { if (thread != null) Tap(Icons.More, "更多", { more = true }) }
         Stale(refresh, kept.values.minOfOrNull { it.at })
         Box(Modifier.weight(1f)) {
             if (!ready) Column {
-                if (screen.title.isNotEmpty()) ThreadHead(screen.title, null, now)
+                if (title.isNotEmpty()) ThreadHead(title, null, now)
                 Unfetched(refresh)
             } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list), contentPadding = PaddingValues(bottom = 18.dp)) {
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         when (row) {
-                            Piece.Head -> ThreadHead(thread?.title ?: screen.title, thread, now) { navigator.open(it) }
+                            Piece.Head -> ThreadHead(title, thread, now) { navigator.open(it) }
                             Piece.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
                             Piece.Top -> best?.let { BestCard(it, actions::jump) }
                             is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }

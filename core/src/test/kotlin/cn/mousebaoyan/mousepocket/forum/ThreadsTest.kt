@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.forum
 
+import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.BoardRef
 import cn.mousebaoyan.mousepocket.core.Items
@@ -14,6 +15,7 @@ import cn.mousebaoyan.mousepocket.data.MemoryDb
 import cn.mousebaoyan.mousepocket.data.Stay
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.quiet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,8 +39,10 @@ class ThreadsTest {
     private var meanwhile: (() -> Unit)? = null
     private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, Writer(1, "阿岚"), html = "<p>$floor$body</p>", created_at = floor.toLong())
     private val detail get() = ThreadDetail(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), url = "/t/5", floor_count = floors, reply_count = floors - 1)
+    private var closed = false
     private val forum = FakeSite("讨论") { what, _ ->
         when {
+            closed -> 401 to """{"error":{"code":"login_required","message":"仅成员可查看，请先登录"}}"""
             what == "GET /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail)
             what.startsWith("GET /threads/$THREAD/posts") -> {
                 meanwhile?.also { meanwhile = null }?.invoke()
@@ -76,6 +80,18 @@ class ThreadsTest {
         threads.refreshFloors(THREAD, 2)
         assertEquals((201..250).toList(), kept(2))
         assertNull(kept(1))
+    }
+
+    @Test
+    fun `what the forum gives this person no more isn't kept either`() = test {
+        threads.open(THREAD)
+        threads.refreshFloors(THREAD, 2)
+        closed = true
+        for (ask in listOf<suspend () -> Unit>({ threads.open(THREAD) }, { threads.refreshFloors(THREAD, 2) })) {
+            assertEquals(401, (runCatching { ask() }.exceptionOrNull() as ApiException).status)
+        }
+        assertNull(store.get(Keys.thread(THREAD)))
+        assertEquals(listOf(null, null), listOf(kept(0), kept(2)))
     }
 
     @Test
@@ -128,9 +144,10 @@ class ThreadsTest {
         assertEquals((201..252).toList(), kept(2))
     }
 
+    private val thread = Thread(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), floor_count = floors, last_post_at = now())
+
     @Test
     fun `ahead of being opened comes the part it will open at`() = test {
-        val thread = Thread(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), floor_count = floors, last_post_at = 1)
         threads.prefetch(listOf(thread.copy(last_read_floor = 130)))
         stay.quiet()
         assertEquals((101..200).toList(), kept(1))
@@ -138,5 +155,16 @@ class ThreadsTest {
         threads.prefetch(listOf(thread.copy(last_read_floor = 250)))
         stay.quiet()
         assertEquals((1..100) - hidden, kept(0))
+    }
+
+    @Test
+    fun `what someone signed out can't open, and what has been quiet for a week, isn't fetched ahead`() = test {
+        val quiet = thread.copy(last_post_at = now() - 8 * 86_400)
+        threads.prefetch(listOf(thread.copy(author = null), quiet))
+        stay.quiet()
+        assertEquals(emptyList<String>(), asked)
+        threads.look(quiet)
+        stay.quiet()
+        assertEquals(1, asked.size)
     }
 }

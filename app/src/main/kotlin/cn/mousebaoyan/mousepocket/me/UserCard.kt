@@ -117,7 +117,6 @@ fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: Stri
 @Composable
 private fun About(user: User?) {
     if (user == null) return
-    if (user.members_only) return Said("TA 的内容仅成员可见，登录后可查看", Type.small, color = colors.soft)
     user.user_status?.let { Said("${it.emoji} ${it.text}", Type.small) }
     if (user.bio.isNotBlank()) Said(user.bio, Type.small, color = colors.soft)
     if (user.badges.isNotEmpty()) {

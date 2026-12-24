@@ -228,7 +228,7 @@ fun ThreadPreview(thread: Thread, onClose: () -> Unit) {
     val signIn = rememberSignIn()
     val posts by rememberKept(Keys.posts(thread.id))
     val seen by rememberKept(Keys.seen)
-    LaunchedEffect(thread.id) { pocket.threads.prefetch(listOf(thread), part = 0) }
+    LaunchedEffect(thread.id) { pocket.threads.look(thread) }
     val floors = remember(posts) { posts?.value?.let { layOut(it.take(8)) } }
     Sheet(onClose, full = true) {
         Words(thread.title, Modifier.padding(horizontal = 22.dp), Type.title)

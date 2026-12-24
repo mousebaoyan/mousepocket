@@ -2,6 +2,7 @@ package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,8 +37,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
@@ -63,7 +66,9 @@ import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.Tab
 import cn.mousebaoyan.mousepocket.ui.Tabs
 import cn.mousebaoyan.mousepocket.ui.TopBar
+import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
+import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.rememberKept
@@ -222,6 +227,7 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
     }
 
     Column(modifier.fillMaxSize()) {
+        TitlesOnly()
         Stale(refresh, list?.at)
         Pullable(refresh, Modifier.weight(1f)) {
             val items = shown
@@ -235,7 +241,8 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
                         val open = { navigator.open(thread.screen()) }
                         Box(Modifier.animateItem().slice(i == 0, i == items.lastIndex)) {
                             if (brief && thread.pinned > 0) PinnedRow(thread, open)
-                            else TopicRow(thread, now, seen, open, onHold = { preview = thread }, created = created, pinned = query.board != null && thread.pinned > 0)
+                            // There is nothing to see ahead of what one can't open.
+                            else TopicRow(thread, now, seen, open, onHold = { if (thread.author == null) open() else preview = thread }, created = created, pinned = query.board != null && thread.pinned > 0)
                         }
                     }
                 }
@@ -243,4 +250,20 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
         }
     }
     preview?.let { ThreadPreview(it, onClose = { preview = null }) }
+}
+
+/** What someone signed out or frozen gets to see, and the way to the rest. */
+@Composable
+private fun TitlesOnly() {
+    val signIn = rememberSignIn()
+    val me by LocalContext.current.pocket.account.me.collectAsStateWithLifecycle()
+    val frozen = me?.member_status == "frozen"
+    if (signIn.signedIn && !frozen) return
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !frozen, onClickLabel = "登录") { signIn.then {} }.background(colors.bubble).padding(horizontal = EDGE, vertical = 10.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Words(if (frozen) "账号已冻结，仅可查看公告" else "访客仅可查看公告，登录后查看全部内容", Modifier.weight(1f), Type.small, colors.soft)
+        if (!frozen) Words("登录", style = Type.small, color = colors.teal, weight = FontWeight.SemiBold)
+    }
 }

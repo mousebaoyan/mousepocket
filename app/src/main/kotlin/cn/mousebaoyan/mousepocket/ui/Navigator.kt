@@ -35,8 +35,11 @@ sealed interface Screen : NavKey {
     @Serializable data object Schools : Screen
     @Serializable data object Me : Screen
 
-    /** [floor] is where to start; [reply] with the keyboard up; [title] and how many [floors] there are where it is known, to be there at once. */
-    @Serializable data class Thread(val id: Int, val floor: Int? = null, val reply: Boolean = false, val title: String = "", val floors: Int = 0) : Screen
+    /**
+     * [floor] is where to start; [reply] with the keyboard up; [title] and how many [floors] there are where it is
+     * known, to be there at once; [pass] the end of a link the bot sent, which opens it to someone signed out.
+     */
+    @Serializable data class Thread(val id: Int, val floor: Int? = null, val reply: Boolean = false, val title: String = "", val floors: Int = 0, val pass: String? = null) : Screen
     /** [cohort] is the one that was being looked at, where that isn't one's own. */
     @Serializable data class School(val name: String, val cohort: Int? = null) : Screen
     @Serializable data class College(val id: Int, val cohort: Int? = null) : Screen
@@ -183,6 +186,9 @@ private val HOME: Uri = BuildConfig.HOME.toUri()
 
 private infix fun Uri.isAt(site: Uri) = authority == site.authority
 
+/** The end of a link the bot sent in a group (鼠洞's docs/design.md §8.10). */
+private val PASS = Regex("[a-z0-9]{8}")
+
 private val SHELVES = mapOf("experiences" to Shelf.STORIES, "resources" to Shelf.TOOLS, "talks" to Shelf.TALKS)
 
 /** The app's own page for an address of the group's sites; their page for one it has none for; null elsewhere. */
@@ -193,7 +199,8 @@ fun screenFor(address: String): Screen? {
     return when {
         address == Notices.TODAY -> Screen.Today
         url isAt FORUM -> when (path.firstOrNull()) {
-            "t" if (id != null && path.size == 2) -> Screen.Thread(id, url.getQueryParameter("floor")?.toIntOrNull())
+            "t" if (id != null && (path.size == 2 || path.size == 3 && PASS.matches(path[2]))) ->
+                Screen.Thread(id, url.getQueryParameter("floor")?.toIntOrNull(), pass = path.getOrNull(2))
             "b" if (path.size == 2) -> Screen.Threads(path[1], board = path[1])
             "u" if (id != null) -> Screen.User(id)
             "notifications" -> Screen.Inbox

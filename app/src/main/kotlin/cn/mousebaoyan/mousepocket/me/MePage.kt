@@ -98,7 +98,7 @@ fun MePage() {
             if (mine == null) Card {
                 Cell(space = 12.dp) {
                     Mouse(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), 72.dp)
-                    Words("登录后可以回复、收藏和记录报名进度", Modifier.fillMaxWidth(), Type.small, colors.soft, align = TextAlign.Center)
+                    Words("登录后可以查看全部讨论、回复和记录报名进度", Modifier.fillMaxWidth(), Type.small, colors.soft, align = TextAlign.Center)
                     Pill("登录", { signIn.then {} }, Modifier.fillMaxWidth(), wide = true)
                 }
             } else {

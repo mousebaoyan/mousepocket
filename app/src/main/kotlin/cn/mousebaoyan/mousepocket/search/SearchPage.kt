@@ -66,6 +66,7 @@ import cn.mousebaoyan.mousepocket.core.find
 import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.core.reads
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.forum.Starter
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.schools.ProgramRow
 import cn.mousebaoyan.mousepocket.ui.Avatar
@@ -109,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-/** What the forum answers: threads, and to members, people. */
+/** What the forum answers. */
 private data class Found(val query: String, val threads: List<SearchHit>, val next: String?, val people: List<Writer>)
 
 /** The forum's part of a search, still there on coming back from what was found, for whoever was shown it. */
@@ -123,11 +124,12 @@ private class Searching(private val forum: Site, private val member: Boolean) : 
 
     suspend fun search(words: String) {
         error = null
-        if (words.isEmpty() || found?.query == words) return
+        // What members wrote is for members.
+        if (!member || words.isEmpty() || found?.query == words) return
         delay(300)
         trying {
             coroutineScope {
-                val people = async { if (member && words.length in 2..12) forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
+                val people = async { if (words.length in 2..12) forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
                 val page = threads(words)
                 found = Found(words, page.items, page.next_cursor, people.await())
             }
@@ -211,6 +213,12 @@ fun SearchPage(start: String) {
             top()
             mine(here, now, plan.associateBy { it.program.id }, ::go)
             error?.let { item("error") { Words(it, Modifier.padding(EDGE), Type.small, colors.soft) } }
+            if (!signIn.signedIn) item("members") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Words("登录后可搜索帖子和群友", style = Type.small, color = colors.soft)
+                    Pill("登录", { signIn.then {} }, look = Look.TONAL)
+                }
+            }
             val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.query) }.orEmpty()
             if (threads.isNotEmpty()) {
                 item("threads") { Heading("帖子", Modifier.padding(horizontal = 24.dp)) }
@@ -267,7 +275,7 @@ private fun Found(title: String, onClick: () -> Unit, of: Place, about: String) 
 @Composable
 private fun HitRow(hit: SearchHit, query: String, now: Long, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(14.dp)) {
-        Avatar(hit.thread.author, 40.dp, seed = hit.thread.id)
+        Starter(hit.thread)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Text(lit(hit.thread.title, query), style = Type.item, color = colors.ink, maxLines = 2)
             Text(lit(hit.snippet, query), style = Type.small, color = colors.soft, maxLines = 2)

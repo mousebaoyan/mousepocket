@@ -1049,7 +1049,7 @@
       "board": "BoardRef",
       "kind?": "string",
       "title": "string",
-      "author": "Writer",
+      "author?": "Writer",
       "tags?": [
         "string"
       ],
@@ -1135,7 +1135,6 @@
       "title?": "string",
       "user_status?": "UserStatus",
       "frame?": "Frame",
-      "members_only?": "boolean",
       "bio?": "string",
       "background?": "Background",
       "background_opacity?": "integer",

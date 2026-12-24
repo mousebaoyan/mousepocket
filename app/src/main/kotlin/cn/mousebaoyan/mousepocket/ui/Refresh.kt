@@ -56,14 +56,18 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
     /** Why the last one failed, for people. */
     var error by mutableStateOf<String?>(null)
         private set
-    /** There is no such thing, so asking again is no use. */
+    /** There is no such thing, or not for this person, so asking again is no use. */
     var gone by mutableStateOf(false)
+        private set
+    /** It is for members, and nobody is signed in. */
+    var closed by mutableStateOf(false)
         private set
 
     fun go() {
         if (busy) return
         busy = true
         gone = false
+        closed = false
         scope.launch {
             try {
                 block()
@@ -72,7 +76,10 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
                 error = if (pocket.listener.barred.value || e.forbidden) "手机设置禁止鼠兜联网" else if (pocket.listener.network.value != null) "${e.site.holds}暂时无法更新" else "网络未连接"
             } catch (e: ApiException) {
                 error = e.message
-                gone = e.status == 404
+                gone = e.status == 404 || e.status == 403
+                closed = e.status == 401
+                // The session has ended, then, or the account is frozen, which asking who this is finds out.
+                if ((closed || e.status == 403) && pocket.signIn.signedIn) pocket.scope.launch { pocket.account.refresh() }
             } finally {
                 busy = false
             }
@@ -95,16 +102,21 @@ fun rememberRefresh(key: Any?, block: suspend () -> Unit): Refresh {
         lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
         refresh.go()
         combine(pocket.listener.network, pocket.context.visible) { network, seen -> network.takeIf { seen } }.distinctUntilChanged().drop(1)
-            .collect { if (it != null && refresh.error != null && !refresh.gone) refresh.go() }
+            .collect { if (it != null && refresh.error != null && !refresh.gone && !refresh.closed) refresh.go() }
     }
     return refresh
 }
 
-/** In place of what a page shows while nothing of it is kept: grey shapes, or why there is nothing. */
+/** In place of what a page shows while nothing of it is kept: grey shapes, or why there is nothing. Signing in fetches it anew. */
 @Composable
 fun Unfetched(refresh: Refresh) {
     val error = refresh.error
-    if (error == null || refresh.busy) Loading() else Blank(error, action = if (refresh.gone) null else "重试", onAction = refresh::go)
+    val pocket = LocalContext.current.pocket
+    when {
+        error == null || refresh.busy -> Loading()
+        refresh.closed && !pocket.signIn.signedIn -> Blank(error, action = "登录", onAction = { pocket.signIn.then {} })
+        else -> Blank(error, action = if (refresh.gone) null else "重试", onAction = refresh::go)
+    }
 }
 
 private val GAP = 60.dp

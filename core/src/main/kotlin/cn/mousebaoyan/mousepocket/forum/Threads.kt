@@ -40,6 +40,7 @@ import kotlinx.serialization.json.jsonPrimitive
 /** Floors are fetched and kept so many at a time: few threads have more, and of one that has only what is looked at is asked for. */
 const val PART = 100
 private const val THREADS_KEPT = 500
+private const val WEEK = 7 * 86_400L
 
 /** Which part of its thread a floor is in, counting from 0. */
 fun partOf(floor: Int) = (floor - 1) / PART
@@ -88,7 +89,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     /** The thread and its first floors. Opening counts as a view, so [prefetch] only takes floors. */
     suspend fun open(id: Int) {
         try {
-            sync.fetch(false, Keys.thread(id), Keys.posts(id), ask = {
+            sync.fetchShared(Keys.thread(id), Keys.posts(id), ask = {
                 coroutineScope {
                     val detail = async { forum.get<ThreadDetail>("/threads/$id") }
                     floors(id, 0) to detail.await()
@@ -108,7 +109,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         }
     }
 
-    suspend fun refreshFloors(id: Int, part: Int) = sync.fetch(false, Keys.posts(id, part), ask = { floors(id, part) }) { posts ->
+    suspend fun refreshFloors(id: Int, part: Int, ahead: Boolean = false) = sync.fetchShared(Keys.posts(id, part), ask = { floors(id, part, ahead = ahead) }) { posts ->
         put(Keys.posts(id, part), posts.of(part))
         posts.lastOrNull()?.let { last -> update(Keys.thread(id)) { it.withFloor(last.floor) } }
     }
@@ -122,14 +123,14 @@ class Threads(private val store: Store, private val forum: Site, private val syn
             val last = kept.lastOrNull()?.floor ?: (part * PART)
             // What comes after all that is here is all there is to ask for.
             if (some.min() <= last) refreshFloors(id, part)
-            else sync.fetch(false, key, ask = { floors(id, part, last) }) { new -> update(key) { it.with(new.of(part)) } }
+            else sync.fetchShared(key, ask = { floors(id, part, last) }) { new -> update(key) { it.with(new.of(part)) } }
         }
         store.update(Keys.thread(id)) { it.withFloor(floors.max()) }
     }
 
     /** What the forum has of a part, [after] a floor of it; in place of those not to be seen come some of the next part's. */
-    private suspend fun floors(id: Int, part: Int, after: Int = part * PART): List<Post> =
-        forum.get<Items<Post>>("/threads/$id/posts", "after" to after, "limit" to PART).items
+    private suspend fun floors(id: Int, part: Int, after: Int = part * PART, ahead: Boolean = false): List<Post> =
+        forum.get<Items<Post>>("/threads/$id/posts", "after" to after, "limit" to PART, ahead = ahead).items
 
     private fun List<Post>.of(part: Int) = filter { partOf(it.floor) == part }
 
@@ -151,17 +152,26 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         }
     }
 
-    /** Those on the screen, so that opening one takes no time: the [part] each will open at, unless one is named. */
+    /**
+     * Those on the screen, so that opening one takes no time: the [part] each will open at, unless one is
+     * named. Not what someone signed out can't open, nor what has been quiet for a week: few open that,
+     * and the forum takes going through its old threads for crawling (its docs/design.md §10.2).
+     */
     fun prefetch(threads: List<Thread>, part: Int? = null) {
-        for (thread in threads) scope.launch {
-            once("floors ${thread.id}") {
-                try {
-                    val part = part ?: thread.last_read_floor?.takeIf { it in 1 until thread.floor_count }?.let { partOf(it + 1) } ?: 0
-                    val kept = store.get(Keys.posts(thread.id, part))
-                    if (kept == null || kept.at < thread.last_post_at) refreshFloors(thread.id, part)
-                } catch (_: IOException) {
-                } catch (_: ApiException) {
-                }
+        for (thread in threads) if (thread.author != null && thread.last_post_at > now() - WEEK) fetch(thread, part, ahead = true)
+    }
+
+    /** One looked at before it is opened. */
+    fun look(thread: Thread) = fetch(thread, 0, ahead = false)
+
+    private fun fetch(thread: Thread, part: Int?, ahead: Boolean) = scope.launch {
+        once("floors ${thread.id}") {
+            try {
+                val part = part ?: thread.last_read_floor?.takeIf { it in 1 until thread.floor_count }?.let { partOf(it + 1) } ?: 0
+                val kept = store.get(Keys.posts(thread.id, part))
+                if (kept == null || kept.at < thread.last_post_at) refreshFloors(thread.id, part, ahead)
+            } catch (_: IOException) {
+            } catch (_: ApiException) {
             }
         }
     }

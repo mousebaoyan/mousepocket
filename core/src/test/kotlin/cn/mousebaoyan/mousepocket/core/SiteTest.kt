@@ -46,6 +46,18 @@ class SiteTest {
     }
 
     @Test
+    fun `the end of a link the bot sent goes with what is asked of its thread, and what is fetched ahead says so`() = runTest {
+        site.passes[7] = "ab12cd34"
+        for (path in listOf("/threads/7", "/threads/7/posts", "/threads/70")) {
+            answer(200, """{"items":[]}""")
+            site.get<Items<Tag>>(path, ahead = path == "/threads/70")
+        }
+        val asked = List(3) { server.takeRequest().headers }
+        assertEquals(listOf("7.ab12cd34", "7.ab12cd34", null), asked.map { it["X-Pass"] })
+        assertEquals(listOf(null, null, "prefetch"), asked.map { it["Sec-Purpose"] })
+    }
+
+    @Test
     fun `an error says why in the site's words`() = runTest {
         answer(429, """{"error":{"code":"rate_limited","message":"慢一点"}}""", "Retry-After" to "30")
         val error = runCatching { site.get<Page<Tag>>("/tags") }.exceptionOrNull() as ApiException

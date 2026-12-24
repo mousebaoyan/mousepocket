@@ -28,6 +28,7 @@ import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Foot
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
@@ -41,6 +42,7 @@ import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
+import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,29 +56,33 @@ fun PreviewPage(screen: Screen.Preview) {
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val places by pocket.schools.places.collectAsStateWithLifecycle()
+    val signIn = rememberSignIn()
     val paper = rememberPaper(Papers.nameOf(null), ::NewPaper)
-    var looked by remember { mutableStateOf<Pair<ThreadDetail, List<Block>>?>(null) }
+    var looked by remember { mutableStateOf<Proof?>(null) }
     // Anew once what another device wrote was taken in, for that to be looked over as well.
     val refresh = rememberRefresh(paper.filled) {
         snapshotFlow { paper.ready }.first { it }
         val author = pocket.account.me.value
         if (author == null || paper.isBlank) return@rememberRefresh
+        val filled = paper.filled
         val sent = paper.toSend(screen.board.slug, screen.tags)
         val blocks = bodyOf(pocket.threads.preview(sent.getValue("content").jsonObject.getValue("markdown").jsonPrimitive.content))
-        looked = paper.rest.asThread(sent.getValue("title").jsonPrimitive.content, screen.board, screen.tags, author) to blocks
+        looked = Proof(filled, paper.rest.asThread(sent.getValue("title").jsonPrimitive.content, screen.board, screen.tags, author), blocks)
     }
+    // Not what it was before that came in; once published it stays while the page goes.
+    val shown = looked?.takeIf { it.filled == paper.filled || paper.isBlank }
     val anonymous = paper.rest.author_anonymous && paper.rest.kind != "lottery"
     Column(Modifier.fillMaxSize()) {
         TopBar("预览")
         CompositionLocalProvider(LocalTextScale provides choices.textScale) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) {
-                val post = looked
-                if (post == null) Unfetched(refresh)
+                if (shown == null && !signIn.signedIn) Blank("登录后可预览和发布，已写的内容会保留", action = "登录", onAction = { signIn.then {} })
+                else if (shown == null) Unfetched(refresh)
                 else {
-                    val (thread, blocks) = post
+                    val thread = shown.thread
                     ThreadHead(thread.title, thread, now)
                     Byline(thread.author, "刚刚", Modifier.padding(top = 12.dp))
-                    BodyView(blocks, Modifier.padding(horizontal = EDGE).padding(top = 11.dp, bottom = 8.dp))
+                    BodyView(shown.blocks, Modifier.padding(horizontal = EDGE).padding(top = 11.dp, bottom = 8.dp))
                     thread.poll?.let { PollCard(it, now, places, canVote = false, canClose = false, voting = false, onVote = {}, onClose = {}) }
                     thread.lottery?.let { LotteryCard(it, now, "发布后可以参与", onEnter = {}, onUser = {}, onDetails = null) }
                 }
@@ -86,12 +92,15 @@ fun PreviewPage(screen: Screen.Preview) {
         Foot {
             Pill("返回修改", { navigator.back() }, Modifier.weight(1f), Look.QUIET, wide = true)
             Pill(
-                if (paper.going) "正在发布" else if (anonymous) "匿名发布" else "发布", { paper.publish(screen.board.slug, screen.tags) },
-                Modifier.weight(1f), enabled = looked != null && !refresh.busy && !paper.going, wide = true,
+                if (paper.going) "正在发布" else if (anonymous) "匿名发布" else "发布", { signIn.then { paper.publish(screen.board.slug, screen.tags) } },
+                Modifier.weight(1f), enabled = shown != null && !paper.isBlank && !refresh.busy && !paper.going, wide = true,
             )
         }
     }
 }
+
+/** The paper as it was once [filled], laid out by the forum. */
+private class Proof(val filled: Int, val thread: ThreadDetail, val blocks: List<Block>)
 
 /** What it will be once it is there, but for its text. */
 private fun Draft.asThread(title: String, board: BoardRef, tags: List<String>, me: Me) = ThreadDetail(

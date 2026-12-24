@@ -9,7 +9,7 @@ import cn.mousebaoyan.mousepocket.data.switch
 
 class People(private val store: Store, private val forum: Site, private val sync: Sync) {
     suspend fun open(id: Int) {
-        sync.fetch(false, Keys.user(id), ask = { forum.get<User>("/users/$id") }) { put(Keys.user(id), it) }
+        sync.fetchShared(Keys.user(id), ask = { forum.get<User>("/users/$id") }) { put(Keys.user(id), it) }
         store.trim("user:", 100)
     }
 

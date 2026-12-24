@@ -10,15 +10,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadLine
 import cn.mousebaoyan.mousepocket.core.ago
@@ -33,6 +37,17 @@ import cn.mousebaoyan.mousepocket.ui.colors
 
 /** 一句话 as it reads in a list, where who said it would take the room of what was said. */
 fun ThreadLine.words(): String = text.replace('\n', ' ')
+
+/** Whoever began it; or its board, for someone signed out, who isn't told who did. */
+@Composable
+fun Starter(thread: Thread) {
+    val author = thread.author
+    if (author != null) return Avatar(author, 40.dp, seed = thread.id)
+    val color = Color(thread.board.color.toColorInt())
+    Box(Modifier.size(40.dp).background(color.copy(alpha = 0.16f), CircleShape), Alignment.Center) {
+        Words(thread.board.name.take(1), style = Type.item, color = lerp(color, colors.ink, 0.3f), weight = FontWeight.SemiBold)
+    }
+}
 
 /**
  * A thread in a list, like a chat in the list of chats: who began it, its title and when, then one line of
@@ -49,7 +64,7 @@ fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit,
             .semantics { if (state.isNotEmpty()) contentDescription = state.joinToString("，") }.padding(horizontal = EDGE, vertical = 13.dp),
         Arrangement.spacedBy(14.dp),
     ) {
-        Avatar(thread.author, 40.dp, seed = thread.id)
+        Starter(thread)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // What hasn't been opened stands out by its weight, what has been read through steps back.

@@ -31,6 +31,7 @@ import okhttp3.sse.EventSources
 import java.io.IOException
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** What a site says when it turns a request down: [message] is written for people. */
@@ -49,6 +50,7 @@ val ApiJson = Json {
     coerceInputValues = true
 }
 
+private val THREAD = Regex("""^/api/v1/threads/(\d+)(?:/|$)""")
 private val JSON = "application/json".toMediaType()
 private val EMPTY = ByteArray(0).toRequestBody()
 
@@ -76,19 +78,34 @@ class Site(val origin: String, val holds: String, private val client: OkHttpClie
     /** As sites are told apart in news, with its port when that isn't the usual one. */
     val host: String = origin.substringAfter("://")
 
+    /**
+     * Of threads opened by a link the bot sent in a group, the end of that link: with it 鼠洞 shows the
+     * thread to someone signed out (its docs/api.md §1).
+     */
+    val passes = ConcurrentHashMap<Int, String>()
+
+    private fun request(url: HttpUrl): Request.Builder {
+        val request = Request.Builder().url(url)
+        val thread = THREAD.find(url.encodedPath)?.groupValues?.get(1)?.toIntOrNull()
+        passes[thread ?: return request]?.let { request.header("X-Pass", "$thread.$it") }
+        return request
+    }
+
     fun url(path: String, vararg query: Pair<String, Any?>): HttpUrl =
         "$origin$path".toHttpUrl().newBuilder().apply {
             for ((name, value) in query) if (value != null) addQueryParameter(name, value.toString())
         }.build()
 
-    suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T =
-        ApiJson.decodeFromString(getText(url("/api/v1$path", *query)))
+    /** [ahead]: nobody has asked for it yet, which the site is told, as browsers do of a page they fetch ahead. */
+    suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>, ahead: Boolean = false): T =
+        ApiJson.decodeFromString(getText(url("/api/v1$path", *query), ahead))
 
-    suspend fun getText(url: HttpUrl): String = text(Request.Builder().url(url).build())
+    suspend fun getText(url: HttpUrl, ahead: Boolean = false): String =
+        text(request(url).apply { if (ahead) header("Sec-Purpose", "prefetch") }.build())
 
     /** The answer and its tag, or null while it is still what was tagged [etag]. */
     suspend fun getUnlessSame(path: String, etag: String?, vararg query: Pair<String, Any?>): Pair<String, String?>? {
-        val request = Request.Builder().url(url("/api/v1$path", *query))
+        val request = request(url("/api/v1$path", *query))
         if (etag != null) request.header("If-None-Match", etag)
         return answer(request.build()) { if (it.code == 304) null else it.checked() to it.header("ETag") }
     }
@@ -113,7 +130,7 @@ class Site(val origin: String, val holds: String, private val client: OkHttpClie
      */
     fun stream(path: String, silence: Long, vararg query: Pair<String, Any?>): Flow<Pair<String, String>> = callbackFlow {
         val patient = client.newBuilder().readTimeout(silence, TimeUnit.SECONDS).build()
-        val request = Request.Builder().url(url("/api/v1$path", *query)).header("Accept", "text/event-stream").build()
+        val request = request(url("/api/v1$path", *query)).header("Accept", "text/event-stream").build()
         val source = EventSources.createFactory(patient).newEventSource(
             request,
             object : EventSourceListener() {

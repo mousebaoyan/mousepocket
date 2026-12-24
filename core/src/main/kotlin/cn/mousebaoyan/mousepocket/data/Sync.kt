@@ -66,6 +66,14 @@ class Sync(
         } while (!store.take(*over, ask = ask, keep = keep))
     }
 
+    /** The same of what others wrote in the forum: once it isn't there any more, or not for this person, what was kept of it goes too. */
+    suspend fun <T> fetchShared(vararg over: Key<*>, ask: suspend () -> T, keep: Store.Turn.(T) -> Unit) = try {
+        fetch(false, *over, ask = ask, keep = keep)
+    } catch (e: ApiException) {
+        if (e.status == 401 || e.status == 403 || e.status == 404) store.turn { over.forEach(::remove) }
+        throw e
+    }
+
     /** Sends what waits for either site, neither held up by the other. False when some is left. */
     suspend fun flush(): Boolean = coroutineScope { listOf(false, true).map { async { flush(it) } }.awaitAll() }.all { it }.also { if (it) later(false) }
 

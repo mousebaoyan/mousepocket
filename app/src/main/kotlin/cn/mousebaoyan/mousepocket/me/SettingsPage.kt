@@ -420,7 +420,7 @@ private fun Privacy() {
     val refresh = rememberRefresh(Unit) { pocket.refreshSettings() }
     val mine = settings?.value ?: return Unfetched(refresh)
     Card {
-        Toggle("我的内容仅成员可见", "访客无法查看你发布的内容", mine.hide_from_guests) { on -> pocket.scope.launch { pocket.setForum(json("hide_from_guests" to on)) { copy(hide_from_guests = on) } } }
+        Toggle("我的内容仅成员可见", "访客将看不到你的帖子标题，以及你在公告中的回复", mine.hide_from_guests) { on -> pocket.scope.launch { pocket.setForum(json("hide_from_guests" to on)) { copy(hide_from_guests = on) } } }
         Toggle("公开我的点赞和关注列表", "其他成员可以查看你赞过的内容、关注和认可的人", mine.relations_public) { on -> pocket.scope.launch { pocket.setForum(json("relations_public" to on)) { copy(relations_public = on) } } }
         Toggle("允许把我在群里的提问和回答整理到论坛", "由鼬鼬bot 整理成帖子和回复，署你的名字，你可以随时编辑或删除", mine.allow_proxy) { on -> pocket.scope.launch { pocket.setForum(json("allow_proxy" to on)) { copy(allow_proxy = on) } } }
     }

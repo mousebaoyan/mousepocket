@@ -71,13 +71,14 @@ data class Tag(val id: Int, val name: String, val kind: String, val thread_count
 @Serializable
 data class ThreadLine(val kind: String, val text: String, val author: Writer? = null, val floor: Int = 0)
 
+/** Someone signed out isn't told the [author] of what only members may open. */
 @Serializable
 data class Thread(
     val id: Int,
     val board: BoardRef,
     val kind: String = "discussion",
     val title: String,
-    val author: Writer,
+    val author: Writer? = null,
     val tags: List<String> = emptyList(),
     val pinned: Int = 0,
     val locked: Boolean = false,
@@ -294,7 +295,6 @@ data class User(
     val title: String = "",
     val user_status: UserStatus? = null,
     val frame: Frame? = null,
-    val members_only: Boolean = false,
     val bio: String = "",
     val background: Background? = null,
     val background_opacity: Int = 100,
