@@ -119,7 +119,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
-    implementation(libs.navigation3.ui)
+    implementation(libs.navigation3)
     implementation(libs.lifecycle.navigation3)
     implementation(libs.lifecycle.compose)
     implementation(libs.lifecycle.viewmodel.compose)

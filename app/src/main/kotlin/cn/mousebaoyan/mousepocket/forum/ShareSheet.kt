@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +38,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
@@ -51,6 +51,7 @@ import cn.mousebaoyan.mousepocket.ui.Mouse
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.PocketTheme
 import cn.mousebaoyan.mousepocket.ui.Sheet
+import cn.mousebaoyan.mousepocket.ui.Tick
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
@@ -78,11 +79,11 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
                 items(shown, key = { it.post.floor }) { floor ->
                     val on = floor.post.floor in picked
                     Row(
-                        Modifier.fillMaxWidth().clickable { picked = if (on) picked - floor.post.floor else (picked + floor.post.floor).take(12).toSet() }.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { picked = if (on) picked - floor.post.floor else (picked + floor.post.floor).take(12).toSet() }.padding(horizontal = 22.dp, vertical = 9.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                     ) {
-                        Checkbox(on, null, Modifier.padding(8.dp), colors = CheckboxDefaults.colors(checkedColor = colors.teal))
-                        Words("${floor.post.author.display_name}：${floor.blocks.plain()}", Modifier.padding(vertical = 8.dp), Type.small, lines = 2)
+                        Tick(on)
+                        Words("${floor.post.author.display_name}：${floor.blocks.plain()}", Modifier.weight(1f), Type.small, lines = 2)
                     }
                 }
             }
@@ -125,8 +126,10 @@ private fun Picture(thread: ThreadDetail?, floors: List<Floor>, names: Boolean) 
             val who = people.indexOfFirst { same(it, floor.post.author) }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Words(if (names) floor.post.author.display_name else if (thread != null && same(floor.post.author, thread.author)) "楼主" else "群友 ${who + 1}", style = Type.tiny, color = colors.soft)
-                Box(Modifier.background(colors.bubble, RoundedCornerShape(5.dp, 16.dp, 16.dp, 16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    CompositionLocalProvider(LocalContentColor provides colors.ink) { BodyView(floor.blocks, spacing = 6) }
+                // As on the page: the post itself lies flat, and answers are in bubbles.
+                val first = floor.post.floor == 1
+                Box(if (first) Modifier else Modifier.background(colors.bubble, RoundedCornerShape(5.dp, 16.dp, 16.dp, 16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    CompositionLocalProvider(LocalContentColor provides colors.ink, LocalInset provides if (first) null else colors.paper) { BodyView(floor.blocks, spacing = 6) }
                 }
             }
         }

@@ -38,7 +38,7 @@ import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Sheet
-import cn.mousebaoyan.mousepocket.ui.SheetItem
+import cn.mousebaoyan.mousepocket.ui.SheetPick
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -190,7 +190,7 @@ fun CalendarChoice() {
     val here = synced.find { it.id == choices.calendarId }
     Pill(here?.let { "写入「${it.name}」" } ?: "写入「鼠兜」，仅保存在本机", { picking = true }, look = Look.QUIET)
     if (picking) Sheet({ picking = false }, "选择日历") {
-        SheetItem("鼠兜", { picking = false; set { copy(calendarId = null) } }, note = "单独的日历，仅保存在本机", on = here == null)
-        for (item in synced) SheetItem(item.name, { picking = false; set { copy(calendarId = item.id) } }, note = "${item.account}，会同步到该账号的其他设备", on = item == here)
+        SheetPick("鼠兜", here == null, { picking = false; set { copy(calendarId = null) } }, "单独的日历，仅保存在本机")
+        for (item in synced) SheetPick(item.name, item == here, { picking = false; set { copy(calendarId = item.id) } }, "${item.account}，会同步到该账号的其他设备")
     }
 }

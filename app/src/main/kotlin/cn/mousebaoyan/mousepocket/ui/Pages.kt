@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -70,7 +71,7 @@ fun <T> LazyListScope.paged(pages: Pages<T>, none: String, row: @Composable (T) 
     val items = pages.items
     itemsIndexed(items.orEmpty(), { _, item -> pages.key(item) }) { i, item ->
         if (i >= items!!.size - 5) LaunchedEffect(items.size) { pages.more() }
-        row(item)
+        Box(Modifier.slice(i == 0, i == items.lastIndex)) { row(item) }
     }
     when {
         pages.error != null -> item("error") { Blank(pages.error!!, action = "重试", onAction = pages::more, mouse = items == null) }

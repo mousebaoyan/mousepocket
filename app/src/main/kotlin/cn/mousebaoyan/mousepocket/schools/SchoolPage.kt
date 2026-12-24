@@ -3,26 +3,23 @@ package cn.mousebaoyan.mousepocket.schools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,16 +27,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.CollegePage
 import cn.mousebaoyan.mousepocket.core.CollegeProgram
+import cn.mousebaoyan.mousepocket.core.Expected
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Place
+import cn.mousebaoyan.mousepocket.core.Planned
+import cn.mousebaoyan.mousepocket.core.Program
 import cn.mousebaoyan.mousepocket.core.School
 import cn.mousebaoyan.mousepocket.core.Status
 import cn.mousebaoyan.mousepocket.core.TIERS
@@ -47,6 +46,7 @@ import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.deadline
 import cn.mousebaoyan.mousepocket.core.experiences
+import cn.mousebaoyan.mousepocket.core.firstDay
 import cn.mousebaoyan.mousepocket.core.heat
 import cn.mousebaoyan.mousepocket.core.partOf
 import cn.mousebaoyan.mousepocket.core.status
@@ -59,28 +59,40 @@ import cn.mousebaoyan.mousepocket.plan.WantButton
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Blank
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
-import cn.mousebaoyan.mousepocket.ui.Heading
+import cn.mousebaoyan.mousepocket.ui.Folds
+import cn.mousebaoyan.mousepocket.ui.Foot
+import cn.mousebaoyan.mousepocket.ui.Go
+import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
+import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.TickRow
+import cn.mousebaoyan.mousepocket.ui.To
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.flies
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.screen
 import kotlinx.coroutines.launch
 
 /** How many of a kind a school's page lists before the rest is asked for. */
@@ -101,7 +113,7 @@ fun SchoolPage(screen: Screen.School) {
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val place = remember(places, name) { places.find { it.name == name } } ?: Place(name, null, emptyList())
     val school = place.school
-    val content by pocket.schools.content.collectAsStateWithLifecycle()
+    val content by pocket.library.content.collectAsStateWithLifecycle()
     val table = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
     val expected by rememberKept(Keys.expectedAt(cohort, school?.id ?: 0))
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
@@ -109,16 +121,15 @@ fun SchoolPage(screen: Screen.School) {
     var tag by rememberSaveable { mutableStateOf(name) }
     val threads by rememberKept(Keys.threads(ThreadQuery(tag = tag)))
     val seen by rememberKept(Keys.seen)
-    val mine = plan.mapTo(HashSet()) { it.program.id }
+    val mine = remember(plan) { plan.associateBy { it.program.id } }
+    val following = rememberFollowing()
     val here = remember(table, name) { table.filter { it.school.name == name } }
     val going = here.filter { it.status(now) != Status.CLOSED }.sortedBy { it.closes_at }
     val over = here.filter { it.status(now) == Status.CLOSED }.sortedByDescending { it.closes_at }
     val reads = remember(place, content) { place.experiences(content.experiences) }
-    var following by remember { mutableStateOf(false) }
     // What a cohort that is over hasn't put out isn't to come any more.
     val next = if (past(cohort, now)) emptyList() else expected?.value.orEmpty()
-    var past by rememberSaveable { mutableStateOf(false) }
-    var further by rememberSaveable { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     val refresh = rememberRefresh(listOf(school?.id, tag, cohort)) {
         together(
             { if (school != null) pocket.schools.refreshPrograms(cohort) },
@@ -128,95 +139,101 @@ fun SchoolPage(screen: Screen.School) {
     }
     val list = rememberLazyListState()
     val gone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(name, titleShown = gone)
         Stale(refresh, threads?.at ?: expected?.at)
-        LazyColumn(state = list, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+        LazyColumn(state = list, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 14.dp)) {
             item("head") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    SchoolLogo(name, school?.logo, 58.dp, Modifier.flies("school $name"))
-                    Column(Modifier.weight(1f)) {
-                        Words(name, style = Type.page)
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = EDGE, top = 2.dp, bottom = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    SchoolLogo(name, school?.logo, 60.dp)
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                        Words(name, Modifier.semantics { heading() }, Type.page)
                         val about = listOfNotNull(TIERS[school?.tier], school?.colleges?.groupingBy { it.region }?.eachCount()?.maxByOrNull { it.value }?.key, screen.cohort?.let { "$it 届" })
                         if (about.isNotEmpty()) Words(about.joinToString("，"), style = Type.small, color = colors.soft)
                     }
                     if (school != null) {
                         val count = follows.count { it.school.name == name }
-                        Pill(if (count > 0) "已关注 $count 个" else "关注", { signIn.then { following = true } }, look = if (count > 0) Look.PICKED else Look.FILLED)
+                        Pill(if (count > 0) "已关注 $count 个" else "关注", { signIn.then { choosing = true } }, look = if (count > 0) Look.QUIET else Look.TONAL, icon = Icons.Check.takeIf { count > 0 })
                     }
                 }
             }
-            if (school == null) item("unknown") { Unknown(name) }
-            else {
-                if (going.isNotEmpty() || next.isNotEmpty()) item("now") { Heading("报名中", Modifier.padding(horizontal = EDGE)) }
-                items(going, key = { it.id }) { ProgramRow(it, now, it.id in mine, withSchool = false) { navigator.open(Screen.Program(it.id, it)) } }
-                if (going.isEmpty() && next.isNotEmpty()) item("none") { Words("暂无报名中的项目，根据上一届推算：", Modifier.padding(horizontal = EDGE), Type.small, colors.soft) }
-                for ((time, items) in (if (further) next else next.take(FEW)).groupBy { it.published }) {
-                    item("time $time") { Words("预计 ${time.text(now.beijingDay().year)}发布通知", Modifier.padding(horizontal = EDGE).padding(top = 10.dp), Type.section) }
-                    items(items, key = { "expected ${it.college.id} ${it.kind}" }) { ExpectedRow(it, screen.cohort, withSchool = false) }
+            if (school == null) item("unknown") {
+                Card {
+                    Item("暂未收录学院通知", about = "收录后有新通知时会提醒你", lead = { Lead(Icons.Bell, Tone.SUN) }) { Pill("求收录", { navigator.open(Screen.Requests(name)) }, look = Look.TONAL) }
                 }
-                if (next.size > FEW) item("further") { TextAction(if (further) "收起" else "后续预计发布的 ${next.size - FEW} 个", { further = !further }, Modifier.fillMaxWidth().padding(horizontal = EDGE)) }
-                val tags = school.colleges.flatMap { college -> college.tags.filter { it.count >= 3 }.map { college.name to it } }
-                if (tags.isNotEmpty()) item("tags") {
-                    Heading("学院标签", Modifier.padding(horizontal = EDGE))
-                    FlowRow(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-                        for ((college, tag) in tags) Words("$college：${tag.name} ${tag.count}", Modifier.background(colors.bubble, CircleShape).padding(horizontal = 11.dp, vertical = 5.dp), Type.tiny)
+            } else {
+                item("now") {
+                    Card(title = "报名中") {
+                        for (program in going) key(program.id) { ProgramRow(program, now, mine[program.id], withSchool = false) { navigator.open(Screen.Program(program.id, program)) } }
+                        if (going.isEmpty()) Nothing("暂无报名中的项目")
                     }
+                }
+                if (next.isNotEmpty()) item("next") { Next(next, screen.cohort, now, following) }
+            }
+            if (place.tags.isNotEmpty()) item("said") {
+                Card(title = "相关讨论", action = "全部", onAction = { navigator.open(Screen.Threads(tag, tag = tag)) }) {
+                    if (place.tags.size > 1) Cell { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (part in place.tags) Chip(if (part.name == name) "全校" else place.partOf(part), part.name == tag, { tag = part.name }) } }
+                    val topics = threads?.value?.items.orEmpty().filter { it.pinned == 0 }.sortedByDescending { it.heat }.take(FEW)
+                    for (thread in topics) key(thread.id) { TopicRow(thread, now, seen?.value.orEmpty(), { navigator.open(thread.screen()) }) }
+                    if (threads != null && topics.isEmpty()) Nothing("暂无讨论")
                 }
             }
-            val topics = threads?.value?.items.orEmpty().filter { it.pinned == 0 }.sortedByDescending { it.heat }
-            if (place.tags.isNotEmpty()) {
-                item("said") { Heading("相关讨论", Modifier.padding(horizontal = EDGE), "全部讨论", { navigator.open(Screen.Threads(tag, tag = tag)) }) }
-                if (place.tags.size > 1) item("parts") {
-                    FlowRow(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(8.dp)) {
-                        for (part in place.tags) Chip(if (part.name == name) "全校" else place.partOf(part), part.name == tag, { tag = part.name })
-                    }
-                }
-                items(topics.take(FEW), key = { "thread ${it.id}" }) { thread ->
-                    TopicRow(thread, now, seen?.value.orEmpty(), { navigator.open(Screen.Thread(thread.id, title = thread.title)) })
-                    Rule(Modifier.padding(horizontal = EDGE))
-                }
-                if (threads != null && topics.isEmpty()) item("silent") { Words("暂无讨论", Modifier.padding(EDGE), Type.small, colors.soft) }
-            }
-            if (reads.isNotEmpty()) {
-                item("reads") { Heading("往届经验", Modifier.padding(horizontal = EDGE)) }
-                items(reads, key = { it.url }) { read ->
-                    Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Web(BuildConfig.HOME + read.url)) }.padding(horizontal = EDGE, vertical = 10.dp)) {
-                        Words(read.title, style = Type.item, lines = 2)
-                        Words("${read.author}，${read.school}，去向 ${read.target}", style = Type.small, color = colors.soft, lines = 1)
-                    }
+            if (reads.isNotEmpty()) item("reads") {
+                Card(title = "往届经验") {
+                    for (read in reads) Go(read.title, { navigator.open(Screen.Read(read.url)) }, Icons.Book, Tone.SUN, about = "${read.author}，去向 ${read.target}")
                 }
             }
             if (school != null) {
-                item("colleges") { Heading("学院", Modifier.padding(horizontal = EDGE)) }
-                items(school.colleges.sortedBy { it.kind == "graduate_school" }, key = { "college ${it.id}" }) { college ->
-                    Row(Modifier.fillMaxWidth().clickable { navigator.open(Screen.College(college.id, screen.cohort)) }.padding(horizontal = EDGE, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Words(college.name, lines = 1)
-                            if (college.directions.isNotEmpty()) Words(college.directions.joinToString("、"), style = Type.small, color = colors.soft, lines = 1)
+                item("colleges") {
+                    Card(title = "学院") {
+                        for (college in school.colleges.sortedBy { it.kind == "graduate_school" }) key(college.id) {
+                            Row(Modifier.fillMaxWidth().cell().clickable { navigator.open(Screen.College(college.id, screen.cohort)) }.heightIn(min = 68.dp).padding(horizontal = EDGE, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                                    Words(college.name, style = Type.item, lines = 2)
+                                    if (college.directions.isNotEmpty()) Words(college.directions.joinToString("、"), style = Type.small, color = colors.soft, lines = 1)
+                                    // What three say of it holds.
+                                    val said = college.tags.filter { it.count >= 3 }
+                                    if (said.isNotEmpty()) Words(said.joinToString("，") { "${it.name} ${it.count}" }, style = Type.tiny, color = colors.teal, lines = 2)
+                                }
+                                FollowCollege(following, name, college.id)
+                            }
                         }
-                        FollowCollege(name, college.id)
                     }
                 }
-                if (over.isNotEmpty()) {
-                    item("past") { TextAction(if (past) "本届已截止的 ${over.size} 个，收起" else "本届已截止的 ${over.size} 个", { past = !past }, Modifier.fillMaxWidth().padding(horizontal = EDGE), colors.soft) }
-                    if (past) items(over, key = { it.id }) { ProgramRow(it, now, it.id in mine, withSchool = false) { navigator.open(Screen.Program(it.id, it)) } }
-                }
+                if (over.isNotEmpty()) item("past") { Past(over, now, mine) }
             }
         }
         AskThem(place)
     }
-    if (following && school != null) FollowSheet(school, choices.directions) { following = false }
+    if (choosing && school != null) FollowSheet(school, choices.directions) { choosing = false }
 }
 
-/** 鼠钟 doesn't watch this school yet. */
+/** In a card that would be empty. */
 @Composable
-private fun Unknown(name: String) {
+private fun Nothing(text: String) = Cell { Words(text, style = Type.small, color = colors.soft) }
+/** What a school's colleges are likely to put out, going by the cohort before. */
+@Composable
+private fun Next(next: List<Expected>, cohort: Int?, now: Long, following: Following) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    val year = now.beijingDay().year
     val navigator = LocalNavigator.current
-    Column(Modifier.fillMaxWidth().padding(EDGE).background(colors.bubble, RoundedCornerShape(16.dp)).padding(16.dp), Arrangement.spacedBy(4.dp)) {
-        Words("暂未收录${name}的学院通知", weight = FontWeight.Medium)
-        Words("可以申请收录，收录后有新通知时会提醒你", style = Type.small, color = colors.soft)
-        Pill("求收录", { navigator.open(Screen.Web("${BuildConfig.CLOCK}/requests")) }, look = Look.QUIET)
+    Card(title = "预计发布", note = "根据上一届推算") {
+        for (item in if (all) next else next.take(FEW)) key(item.college.id, item.kind) {
+            Item(
+                "${item.college.name} ${KINDS[item.kind].orEmpty()}", onClick = { navigator.open(Screen.College(item.college.id, cohort)) }, about = "预计 ${item.published.text(year)}", lead = { Lead(Icons.Calendar, Tone.SUN) },
+            ) { FollowCollege(following, item.college.school.name, item.college.id) }
+        }
+        if (next.size > FEW) Unfold(if (all) "收起" else "展开其余 ${next.size - FEW} 个", all, { all = !all })
+    }
+}
+
+@Composable
+private fun Past(over: List<Program>, now: Long, mine: Map<Int, Planned>) {
+    val navigator = LocalNavigator.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card {
+        Unfold("本届已截止的 ${over.size} 个", open, { open = !open }, color = colors.soft)
+        Folds(open) { for (program in over) key(program.id) { ProgramRow(program, now, mine[program.id], withSchool = false) { navigator.open(Screen.Program(program.id, program)) } } }
     }
 }
 
@@ -230,21 +247,12 @@ private fun FollowSheet(school: School, directions: Set<String>, onClose: () -> 
         mutableStateOf(before.ifEmpty { school.suiting(directions).mapTo(HashSet()) { it.id } }.toSet())
     }
     Sheet(onClose, "选择关注的学院", full = true) {
-        Words("学院发布报名、延期或名单通知时会提醒你", Modifier.padding(horizontal = 22.dp), Type.small, colors.soft)
+        Words("学院发布报名、延期或名单通知时会提醒你", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(school.colleges, key = { it.id }) { college ->
                 val on = college.id in picked
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { picked = if (on) picked - college.id else picked + college.id }.padding(horizontal = 14.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(on, null, Modifier.padding(10.dp), colors = CheckboxDefaults.colors(checkedColor = colors.teal, checkmarkColor = colors.onTeal))
-                    Column(Modifier.weight(1f)) {
-                        Words(college.name, lines = 1)
-                        val about = if (college.kind == "graduate_school") "全校通知" else college.directions.joinToString("、")
-                        if (about.isNotEmpty()) Words(about, style = Type.tiny, color = colors.soft, lines = 1)
-                    }
-                }
+                val about = if (college.kind == "graduate_school") "全校通知" else college.directions.joinToString("、")
+                TickRow(college.name, on, { picked = if (on) picked - college.id else picked + college.id }, note = about.ifEmpty { null })
             }
         }
         Pill(if (picked.isNotEmpty()) "关注所选的 ${picked.size} 个" else if (before.isEmpty()) "暂不关注" else "取消全部关注", {
@@ -263,6 +271,7 @@ fun CollegeScreen(screen: Screen.College) {
     val navigator = LocalNavigator.current
     val signIn = rememberSignIn()
     val now = rememberNow()
+    val today = now.beijingDay()
     val kept by rememberKept(Keys.college(id))
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val place = remember(places, id) { places.find { p -> p.school?.colleges?.any { it.id == id } == true } }
@@ -280,61 +289,66 @@ fun CollegeScreen(screen: Screen.College) {
             { if (!past(cohort, now)) place?.school?.let { pocket.schools.refreshExpectedAt(cohort, it.id) } },
         )
     }
+    var tagging by remember { mutableStateOf(false) }
     val page: CollegePage? = kept?.value
-    Column(Modifier.fillMaxSize()) {
-        TopBar(college?.name ?: page?.name.orEmpty())
+    val name = college?.name ?: page?.name.orEmpty()
+    val list = rememberLazyListState()
+    val gone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
+        TopBar(name, titleShown = gone)
         Stale(refresh, kept?.at)
         if (page == null) return@Column Unfetched(refresh)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 14.dp)) {
             item("head") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    SchoolLogo(place?.name.orEmpty(), place?.school?.logo, 46.dp)
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = EDGE, top = 2.dp, bottom = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    SchoolLogo(place?.name.orEmpty(), place?.school?.logo, 56.dp)
                     Column(Modifier.weight(1f)) {
-                        TextAction(place?.name.orEmpty(), { place?.let { navigator.open(Screen.School(it.name, screen.cohort)) } })
+                        Words(name, Modifier.semantics { heading() }, Type.page.copy(fontSize = 20.sp))
+                        place?.let { TextAction(it.name, { navigator.open(Screen.School(it.name, screen.cohort)) }, to = To.ON) }
                         val about = listOfNotNull(screen.cohort?.let { "$it 届" }, college?.region, college?.directions?.joinToString("、"), "${page.followers} 人关注".takeIf { page.followers > 0 })
-                        Words(about.filter { it.isNotEmpty() }.joinToString("，"), style = Type.small, color = colors.soft, lines = 1)
+                        Words(about.filter { it.isNotEmpty() }.joinToString("，"), style = Type.small, color = colors.soft)
                     }
-                    place?.let { FollowCollege(it.name, id) }
+                    place?.let { FollowCollege(rememberFollowing(), it.name, id, onCard = false) }
                 }
             }
-            item("tags") {
-                FlowRow(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    for (tag in college?.tags.orEmpty()) Words("${tag.name} ${tag.count}", Modifier.background(colors.bubble, CircleShape).padding(horizontal = 11.dp, vertical = 5.dp), Type.tiny)
-                    TextAction("贴标签", { signIn.then { navigator.open(Screen.Web("${BuildConfig.CLOCK}/colleges/$id")) } }, Modifier.padding(horizontal = 4.dp))
+            // Without any to choose from there is nothing to say either.
+            if (page.tag_counts.isNotEmpty()) item("tags") {
+                val said = page.tag_counts.filter { it.count > 0 }
+                Card(title = "学院标签", action = "贴标签", onAction = { signIn.then { tagging = true } }) {
+                    if (said.isEmpty()) Nothing("暂无标签")
+                    else Cell { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (tag in said) Words("${tag.name} ${tag.count}", Modifier.background(if (tag.mine) colors.tealWash else colors.bubble, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 5.dp), Type.small, if (tag.mine) colors.teal else colors.ink)
+                    } }
                 }
             }
-            if (going.isNotEmpty()) {
-                item("now") { Heading("报名中", Modifier.padding(horizontal = EDGE)) }
-                items(going, key = { "now ${it.id}" }) { program ->
-                    Row(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Program(program.id)) }.padding(horizontal = EDGE, vertical = 5.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Words(KINDS[program.kind].orEmpty())
-                            Words(program.closing(now, now.beijingDay().year), style = Type.small, color = colors.clay)
-                        }
-                        WantButton(program, plan.any { it.program.id == program.id })
+            if (going.isNotEmpty()) item("now") {
+                Card(title = "报名中") {
+                    for (program in going) key(program.id) {
+                        Item(KINDS[program.kind].orEmpty(), onClick = { navigator.open(Screen.Program(program.id, program)) }, about = program.closing(now, today.year), aboutColor = colors.clay) { WantButton(program, plan.find { it.program.id == program.id }) }
                     }
                 }
             }
             val next = if (past(cohort, now)) emptyList() else expected?.value.orEmpty().filter { it.college.id == id }
-            if (next.isNotEmpty()) {
-                item("expected") { Heading("预计通知", Modifier.padding(horizontal = EDGE)) }
-                items(next, key = { "expected ${it.kind}" }) { item ->
-                    val year = now.beijingDay().year
-                    Column(Modifier.padding(horizontal = EDGE, vertical = 6.dp)) {
-                        Words(KINDS[item.kind].orEmpty())
-                        Words("预计 ${item.published.text(year)}发布通知" + (item.deadline?.let { "，${it.text(year)}截止" } ?: ""), style = Type.small, color = colors.soft)
-                    }
+            if (next.isNotEmpty()) item("expected") {
+                Card(title = "预计发布") {
+                    for (item in next) Item(KINDS[item.kind].orEmpty(), about = "预计 ${item.published.text(today.year)}发布通知" + (item.deadline?.let { "，${it.text(item.published.firstDay.year)}截止" } ?: ""), lead = { Lead(Icons.Calendar, Tone.SUN) })
                 }
             }
             for (year in page.programs.sortedByDescending { it.cohort }) {
-                val past = year.programs.filter { program -> going.none { it.id == program.id } }
-                if (past.isEmpty()) continue
-                item("year ${year.cohort}") { Heading("${year.cohort} 届", Modifier.padding(horizontal = EDGE)) }
-                items(past, key = { it.id }) { program -> Taken(program, now, plan.any { it.program.id == program.id }) { navigator.open(Screen.Program(program.id)) } }
+                val taken = year.programs.filter { program -> going.none { it.id == program.id } }
+                if (taken.isNotEmpty()) item("year ${year.cohort}") {
+                    Card(title = "${year.cohort} 届") { for (program in taken) key(program.id) { Taken(program, now, plan.any { it.program.id == program.id }) { navigator.open(Screen.Program(program.id)) } } }
+                }
             }
             if (page.programs.isEmpty()) item("none") { Blank("暂无收录的项目") }
         }
         AskThem(place, "${place?.name.orEmpty()}${page.name}")
+    }
+    if (tagging && page != null) Sheet({ tagging = false }, "贴标签", full = true) {
+        Words("选择符合你印象的标签，3 人以上贴过的可用于筛选", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(page.tag_counts, key = { it.id }) { tag -> TickRow(tag.name, tag.mine, { pocket.scope.launch { pocket.schools.tag(id, tag, !tag.mine) } }, note = tag.description.ifEmpty { null }, about = tag.count.takeIf { it > 0 }?.let { "$it 人" }) }
+        }
     }
 }
 
@@ -343,24 +357,18 @@ fun CollegeScreen(screen: Screen.College) {
 private fun AskThem(place: Place?, title: String = "") {
     val navigator = LocalNavigator.current
     val signIn = rememberSignIn()
-    Rule()
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = EDGE, vertical = 6.dp)) {
-        Pill("向往届同学提问", { signIn.then { navigator.open(Screen.Write(tags = listOfNotNull(place?.tag?.name), title = title)) } }, Modifier.fillMaxWidth(), wide = true)
-    }
+    Foot { Pill("向往届同学提问", { signIn.then { navigator.open(Screen.Write(tags = listOfNotNull(place?.tag?.name), title = title)) } }, Modifier.weight(1f), wide = true) }
 }
 
 @Composable
 private fun Taken(program: CollegeProgram, now: Long, planned: Boolean, onOpen: () -> Unit) {
     val year = now.beijingDay().year
     val end = program.apply?.end
-    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 9.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Words(KINDS[program.kind].orEmpty(), Modifier.weight(1f))
-            if (planned) Words("已加入计划", style = Type.small, color = colors.teal)
-        }
-        Words(
-            listOfNotNull(program.apply?.start?.let { "${it.text(year)} 开始" }, end?.let { "${it.text(year)} 截止" }).joinToString("，").ifEmpty { "时间未注明" },
-            style = Type.small.copy(fontSize = 13.sp), color = if (program.closes_at > now) colors.clay else colors.soft,
-        )
+    Item(
+        KINDS[program.kind].orEmpty(), onClick = onOpen, about = listOfNotNull(program.apply?.start?.let { "${it.text(year)} 开始" }, end?.let { "${it.text(year)} 截止" }).joinToString("，").ifEmpty { "时间未注明" },
+        aboutColor = if (program.closes_at > now) colors.clay else colors.soft,
+    ) {
+        if (planned) Words("已加入计划", style = Type.small, color = colors.teal)
+        Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f))
     }
 }

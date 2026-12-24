@@ -1,6 +1,5 @@
 package cn.mousebaoyan.mousepocket.remind
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,8 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.EVENING
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
@@ -48,6 +46,7 @@ import cn.mousebaoyan.mousepocket.data.AlarmChoices
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Sheet
@@ -55,6 +54,7 @@ import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import java.time.LocalDate
@@ -76,7 +76,7 @@ fun AlarmSheet(planned: Planned, onClose: () -> Unit) {
             if (alarms.isEmpty() && added.isEmpty()) Words(if (planned.deadline == null) "通知未注明时间，注明后会提醒你。也可以自行添加提醒时间" else "暂无需要提醒的时间", style = Type.small, color = colors.soft)
             for (alarm in alarms) {
                 val on = alarm.key !in choices.off
-                Toggle(whenText(alarm.at), alarm.moment?.text(now().beijingDay().year), on) { pocket.scope.launch { pocket.alarms.turn(alarm.key, it) } }
+                Toggle(whenText(alarm.at), alarm.moment?.text(now().beijingDay().year), on, padding = 0.dp) { pocket.scope.launch { pocket.alarms.turn(alarm.key, it) } }
             }
             for (one in added) Added(one, planned)
             TextAction("添加提醒时间", { adding = true })
@@ -127,7 +127,7 @@ private fun Times(planned: Planned, moment: Moment) {
     for (at in (usual + own.map { it.at }).distinct().sorted()) if (at > now && at < moment.over) {
         val built = own.find { it.at == at }
         val mine = added.find { it.at == at }
-        Toggle(whenText(at), before(at, moment), mine != null || built != null && built.key !in choices.off) { on ->
+        Toggle(whenText(at), before(at, moment), mine != null || built != null && built.key !in choices.off, padding = 0.dp) { on ->
             pocket.scope.launch {
                 if (built != null) pocket.alarms.turn(built.key, on)
                 else if (mine != null) pocket.alarms.take(mine)
@@ -155,18 +155,20 @@ fun Planned.rung(choices: AlarmChoices, notices: Notices): Set<String> = now().l
 
 private fun whenText(at: Long): String = at.beijingDay().let { "${it.text(now().beijingDay().year)} ${it.weekday} ${clock(at)}" }
 
-/** A switch with what it is for, all of which turns it; or with [onMore], the words lead further. */
+/** A switch with what it is for, all of which turns it. */
 @Composable
-fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true, onMore: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
-    val whole = if (onMore == null) Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange) else Modifier
-    Row(Modifier.fillMaxWidth().then(whole).padding(vertical = 5.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).then(if (onMore != null) Modifier.clickable(role = Role.Button, onClick = onMore) else Modifier)) {
-            Words(title, color = if (enabled) colors.ink else colors.soft)
+fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true, padding: Dp = EDGE, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().cell().toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange).heightIn(min = 60.dp).padding(horizontal = padding, vertical = 6.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            Words(title, style = Type.item, color = if (enabled) colors.ink else colors.soft)
             note?.takeIf { it.isNotEmpty() }?.let { Words(it, style = Type.small, color = colors.soft) }
         }
         Switch(
-            on, if (onMore == null) null else onChange, if (onMore == null) Modifier.heightIn(min = 48.dp) else Modifier.semantics { contentDescription = title }, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = colors.teal, checkedThumbColor = colors.paper, uncheckedTrackColor = colors.bubble, uncheckedThumbColor = colors.soft, uncheckedBorderColor = colors.line),
+            on, null, Modifier.heightIn(min = 48.dp), enabled = enabled,
+            colors = SwitchDefaults.colors(checkedTrackColor = colors.teal, checkedThumbColor = colors.paper, uncheckedTrackColor = colors.bubble, uncheckedThumbColor = colors.soft, uncheckedBorderColor = colors.edge),
         )
     }
 }

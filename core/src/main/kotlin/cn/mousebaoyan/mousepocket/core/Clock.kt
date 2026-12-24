@@ -181,9 +181,6 @@ data class ExpectedSchool(val name: String, val logo: String? = null)
 @Serializable
 data class ExpectedCollege(val id: Int, val name: String, val school: ExpectedSchool)
 
-@Serializable
-data class ExpectedPrevious(val id: Int, val published_on: String, val deadline: TimeValue? = null)
-
 /** 预计什么时候发通知: a program not out yet, a year on from the cohort before's. */
 @Serializable
 data class Expected(
@@ -191,7 +188,6 @@ data class Expected(
     val kind: String,
     val published: TimeValue,
     val deadline: TimeValue? = null,
-    val previous: ExpectedPrevious,
 )
 
 @Serializable
@@ -237,13 +233,41 @@ data class CollegeProgram(
     val closes_at: Long,
 )
 
+/** What members can say of a college with a tap: how many do, and whether one does oneself. */
+@Serializable
+data class CollegeTag(val id: Int, val name: String, val description: String = "", val count: Int = 0, val mine: Boolean = false)
+
 @Serializable
 data class CollegePage(
     val id: Int,
     val name: String,
     val followers: Int = 0,
+    /** All there are to choose from. */
+    val tag_counts: List<CollegeTag> = emptyList(),
     val programs: List<CollegeCohort> = emptyList(),
 )
+
+/** A notice as 鼠钟 found it. */
+@Serializable
+data class Snapshot(val id: Int, val fetched_at: Long, val notice: NoticeRef, val html: String, val attachments: List<Attachment> = emptyList())
+
+@Serializable
+data class Asked(val id: Int? = null, val name: String)
+
+/** 求收录: a college members would like 鼠钟 to watch. [votes] counts whoever asked for it. */
+@Serializable
+data class InclusionRequest(
+    val id: Int,
+    val school: Asked,
+    val college: Asked,
+    val status: String,
+    val reason: String? = null,
+    val votes: Int = 0,
+    val mine: Boolean = false,
+)
+
+@Serializable
+data class InclusionRequests(val items: List<InclusionRequest>)
 
 @Serializable
 data class ClockMessage(

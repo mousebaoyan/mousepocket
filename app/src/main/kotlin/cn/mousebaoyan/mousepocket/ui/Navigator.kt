@@ -1,15 +1,14 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import cn.mousebaoyan.mousepocket.core.Thread
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -21,6 +20,7 @@ import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Notices
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.Serializable
 
 /** One in a post: what the page shows of it, and all of it. */
@@ -34,8 +34,8 @@ sealed interface Screen : NavKey {
     @Serializable data object Schools : Screen
     @Serializable data object Me : Screen
 
-    /** [floor] is where to start; [reply] with the keyboard up; [title] where it is known, to be there at once. */
-    @Serializable data class Thread(val id: Int, val floor: Int? = null, val reply: Boolean = false, val title: String = "") : Screen
+    /** [floor] is where to start; [reply] with the keyboard up; [title] and how many [floors] there are where it is known, to be there at once. */
+    @Serializable data class Thread(val id: Int, val floor: Int? = null, val reply: Boolean = false, val title: String = "", val floors: Int = 0) : Screen
     /** [cohort] is the one that was being looked at, where that isn't one's own. */
     @Serializable data class School(val name: String, val cohort: Int? = null) : Screen
     @Serializable data class College(val id: Int, val cohort: Int? = null) : Screen
@@ -57,8 +57,38 @@ sealed interface Screen : NavKey {
     @Serializable data object Friends : Screen
     @Serializable data class Settings(val page: String? = null) : Screen
     @Serializable data class Images(val photos: List<Photo>, val at: Int) : Screen
+    /** 保研资料 at one of its tabs; [question] is the one to open among 常见问题, by its address. */
+    @Serializable data class Library(val shelf: Shelf = Shelf.STORIES, val question: String? = null) : Screen
+
+    /** Something on the main site to read, by its address there; [at] is the slide that was asked for: xingkong-5. */
+    @Serializable data class Read(val path: String, val at: String? = null) : Screen
+    @Serializable data object Join : Screen
+
+    /** [id] is the one to open. */
+    @Serializable data class Badges(val id: Int? = null) : Screen
+
+    @Serializable data object Coins : Screen
+
+    /** Asking 鼠钟 to watch a college, of [school] where that is known. */
+    @Serializable data class Requests(val school: String = "") : Screen
+
+    /** A notice as 鼠钟 found it. */
+    @Serializable data class Snapshot(val id: Int) : Screen
+
+    /** A page of the sites' own, for an address the app has no page for. */
     @Serializable data class Web(val url: String) : Screen
 }
+
+/** What tells pages apart, whatever a list knew of what they show. */
+val Screen.page: Any get() = when (this) {
+    is Screen.Thread -> "thread $id $floor"
+    is Screen.Program -> "program $id"
+    else -> this
+}
+
+fun Thread.screen(floor: Int? = null, reply: Boolean = false) = Screen.Thread(id, floor, reply, title, floor_count)
+
+enum class Shelf(val label: String) { STORIES("经验"), TALKS("直播"), TOOLS("资源"), CALENDAR("日历"), QUESTIONS("问答") }
 
 enum class Tab(val label: String, val root: Screen) {
     TODAY("今天", Screen.Today),
@@ -72,24 +102,24 @@ enum class Tab(val label: String, val root: Screen) {
  * [beside] is for a list with what it opens beside it, where the next takes the place of the last.
  */
 class Navigator(
-    private val stacks: Map<Tab, NavBackStack<NavKey>>, private val tabState: MutableState<Tab>, private val times: MutableIntState = mutableIntStateOf(0), private val beside: Boolean = false,
+    private val stacks: Map<Tab, NavBackStack<NavKey>>, private val tabState: MutableState<Tab>,
+    /** The tab already open, picked once more: back to its top, or once there, fetched anew. */
+    val again: MutableSharedFlow<Tab> = MutableSharedFlow(extraBufferCapacity = 1), private val beside: Boolean = false,
 ) {
     var tab by tabState
         private set
 
-    /** Goes up each time the tab already open is picked again: back to its top, or once there, refreshed. */
-    var again by times
-        private set
-
-    fun besideWhatItOpens() = Navigator(stacks, tabState, times, beside = true)
+    fun besideWhatItOpens() = Navigator(stacks, tabState, again, beside = true)
 
     val stack get() = stacks.getValue(tab)
     fun stackOf(tab: Tab) = stacks.getValue(tab)
     val here get() = stack.last() as Screen
 
     fun open(screen: Screen) {
-        if (stack.last() == screen) return
+        if (here.page == screen.page) return
         if (beside && stack.size > 1) stack.removeRange(1, stack.size)
+        // One further down comes up, rather than being there twice.
+        else stack.indexOfLast { (it as Screen).page == screen.page }.takeIf { it > 0 }?.let(stack::removeAt)
         stack.add(screen)
     }
 
@@ -102,7 +132,7 @@ class Navigator(
         when {
             to != tab -> tab = to
             stack.size > 1 -> stack.removeRange(1, stack.size)
-            else -> again++
+            else -> again.tryEmit(tab)
         }
     }
 
@@ -117,8 +147,8 @@ class Navigator(
     /** From a notification, a widget or a link: over the tab it belongs to, so back stays in the app. */
     fun arrive(screen: Screen) {
         val home = when (screen) {
-            is Screen.School, is Screen.College, is Screen.Program, Screen.Schools -> Tab.SCHOOLS
-            is Screen.Settings, Screen.Drafts, Screen.Follows, Screen.Friends, Screen.Me -> Tab.ME
+            is Screen.School, is Screen.College, is Screen.Program, is Screen.Requests, is Screen.Snapshot, Screen.Schools -> Tab.SCHOOLS
+            is Screen.Settings, is Screen.Library, is Screen.Read, is Screen.Badges, Screen.Coins, Screen.Join, Screen.Drafts, Screen.Follows, Screen.Friends, Screen.Me -> Tab.ME
             Screen.Forum -> Tab.FORUM
             else -> Tab.TODAY
         }
@@ -144,6 +174,8 @@ private val HOME: Uri = BuildConfig.HOME.toUri()
 
 private infix fun Uri.isAt(site: Uri) = authority == site.authority
 
+private val SHELVES = mapOf("experiences" to Shelf.STORIES, "resources" to Shelf.TOOLS, "talks" to Shelf.TALKS)
+
 /** The app's own page for an address of the group's sites; their page for one it has none for; null elsewhere. */
 fun screenFor(address: String): Screen? {
     val url = address.toUri()
@@ -157,6 +189,8 @@ fun screenFor(address: String): Screen? {
             "u" if (id != null) -> Screen.User(id)
             "notifications" -> Screen.Inbox
             "drafts" -> Screen.Drafts
+            "badges" -> Screen.Badges(id)
+            "coins" -> Screen.Coins
             "search" -> Screen.Search(url.getQueryParameter("q").orEmpty())
             "login", "settings" -> Screen.Settings()
             null -> url.getQueryParameter("tag")?.let { Screen.Threads(it, tag = it) } ?: Screen.Forum
@@ -166,10 +200,19 @@ fun screenFor(address: String): Screen? {
             "programs" if (id != null && path.size == 2) -> Screen.Program(id)
             "colleges" -> if (id != null) Screen.College(id) else Screen.Schools
             "messages" -> Screen.Inbox
+            "requests" -> Screen.Requests()
+            "snapshots" if (id != null) -> Screen.Snapshot(id)
             null -> Screen.Schools
             else -> Screen.Web(address)
         }
-        url isAt HOME -> Screen.Web(address)
+        url isAt HOME -> when (val part = path.firstOrNull()) {
+            null -> Screen.Library(Shelf.CALENDAR)
+            in SHELVES if (path.size == 2) -> Screen.Read("/$part/${path[1]}/", url.fragment)
+            in SHELVES -> Screen.Library(SHELVES.getValue(part))
+            "faq" -> Screen.Library(Shelf.QUESTIONS, url.fragment?.let { "/faq/#$it" })
+            "join" -> Screen.Join
+            else -> Screen.Web(address)
+        }
         else -> null
     }
 }
@@ -178,9 +221,9 @@ fun screenFor(address: String): Screen? {
 fun Context.arrive(address: String) =
     startActivity(Intent(Intent.ACTION_VIEW, address.toUri(), this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-/** Opens an address wherever it belongs: here, or in the browser. */
+/** Opens an address wherever it belongs: here, or in the browser. One without a site is the main site's. */
 fun Navigator.openLink(context: Context, address: String) {
-    val screen = screenFor(address)
+    val screen = screenFor(siteUrl(BuildConfig.HOME, address))
     if (screen != null) open(screen) else context.leaveFor(address)
 }
 

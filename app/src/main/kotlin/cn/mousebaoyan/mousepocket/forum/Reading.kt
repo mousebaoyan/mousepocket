@@ -71,13 +71,14 @@ fun TrackReading(threadId: Int, list: LazyListState, known: Set<Int>, floorOf: (
     val pocket = LocalContext.current.pocket
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val before by rememberUpdatedState(known)
+    val floor by rememberUpdatedState(floorOf)
     LaunchedEffect(threadId) {
         val reader = Reader(pocket, threadId)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 while (true) {
                     delay(LOOK_MS)
-                    reader.look(list, floorOf, before)
+                    reader.look(list, floor, before)
                 }
             } finally {
                 reader.tell()

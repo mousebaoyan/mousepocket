@@ -33,7 +33,7 @@ data class Items<T>(val items: List<T>)
 data class Frame(val key: String, val moving: Boolean = false)
 
 @Serializable
-data class UserStatus(val emoji: String, val text: String = "")
+data class UserStatus(val emoji: String, val text: String = "", val until: Long? = null)
 
 /** Whoever wrote something: a user, or with [anonymous], only their [number] in the thread. */
 @Serializable
@@ -130,8 +130,13 @@ data class Lottery(
     val cancelled: Boolean = false,
     val entry_count: Int = 0,
     val entered: Boolean? = null,
+    val seed_hash: String = "",
+    val seed: String? = null,
 )
 
+/** Someone taking part; [prize] is the one they won, counting from 0. */
+@Serializable
+data class LotteryEntry(val user: Writer, val prize: Int? = null)
 @Serializable
 data class SummaryPoint(val text: String, val floors: List<Int> = emptyList())
 
@@ -245,9 +250,25 @@ data class Me(
 data class BadgeRef(val id: Int, val name: String, val tier: String)
 
 @Serializable
+data class BadgeProgress(val have: Double, val need: Double)
+
+/** [granted] is how often one was given it; [progress] how far one is where it can be counted. */
+@Serializable
+data class Badge(
+    val id: Int,
+    val name: String,
+    val description: String,
+    val tier: String,
+    val grouping: String,
+    val granted_count: Int = 0,
+    val granted: Int = 0,
+    val progress: BadgeProgress? = null,
+)
+
+@Serializable
 data class Background(
     val preset: String? = null,
-    val profile_url: String? = null,
+    val card_url: String? = null,
 )
 
 @Serializable
@@ -309,8 +330,25 @@ data class Relation(val user: Writer)
 @Serializable
 data class NotifyPref(val site: Boolean = true, val email: Boolean? = null)
 
+/** 鼠币 that came, or with a negative [amount] went. */
+@Serializable
+data class CoinEntry(val amount: Int, val reason: String, val day: String, val created_at: Long, val thread: ThreadRef? = null)
+
+@Serializable
+data class Unlocked(val backgrounds: List<String> = emptyList(), val frames: List<String> = emptyList())
+
+/** [custom_name] and [custom_bio] are null while they follow QQ. */
 @Serializable
 data class MySettings(
+    val custom_name: String? = null,
+    val custom_bio: String? = null,
+    val avatar_custom: Boolean = false,
+    val title_badge_id: Int? = null,
+    val title_badges: List<BadgeRef> = emptyList(),
+    val background: String? = null,
+    val frame: String? = null,
+    val unlocked: Unlocked = Unlocked(),
+    val user_status: UserStatus? = null,
     val hide_from_guests: Boolean = false,
     val relations_public: Boolean = true,
     val allow_proxy: Boolean = true,

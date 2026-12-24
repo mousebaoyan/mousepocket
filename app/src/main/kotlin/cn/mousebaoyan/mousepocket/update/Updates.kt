@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,16 +33,21 @@ import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.PhoneDns
 import cn.mousebaoyan.mousepocket.lastCrash
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.ui.EDGE
-import cn.mousebaoyan.mousepocket.ui.Heading
-import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.remind.Toggle
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
+import cn.mousebaoyan.mousepocket.ui.Go
+import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.Mouse
 import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.To
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.openLink
+import cn.mousebaoyan.mousepocket.ui.leaveFor
 import cn.mousebaoyan.mousepocket.ui.share
 import java.io.File
 import java.io.FileOutputStream
@@ -240,35 +247,39 @@ class InstallReceiver : BroadcastReceiver() {
 fun AboutBody() {
     val context = LocalContext.current
     val pocket = context.pocket
-    val navigator = LocalNavigator.current
+    val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val state by pocket.updates.state.collectAsStateWithLifecycle()
     val latest by pocket.updates.latest.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE), Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-            Mouse(size = 84.dp, asleep = false)
-            Words("鼠兜 ${BuildConfig.VERSION_NAME}", style = Type.title)
-            Words("鼠群的安卓应用", style = Type.small, color = colors.soft)
-        }
-        UpdateCard(state)
-        if (state is Update.None) Pill("检查更新", {
+    var checking by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+        Mouse(size = 84.dp, asleep = false)
+        Words("鼠兜", Modifier.padding(top = 6.dp), Type.page)
+        Words("版本 ${BuildConfig.VERSION_NAME}", style = Type.small, color = colors.soft)
+    }
+    Card {
+        if (state is Update.None) Item("检查更新", onClick = {
+            checking = true
             pocket.always.launch {
                 try {
                     pocket.updates.check(asked = true)
                     if (pocket.updates.state.value is Update.None) pocket.say("已是最新版本")
                 } catch (_: IOException) {
                     pocket.say("暂时无法检查更新，请稍后重试")
+                } finally {
+                    checking = false
                 }
             }
-        }, wide = true, modifier = Modifier.fillMaxWidth())
-        latest?.notes.orEmpty().filter { it.code <= BuildConfig.VERSION_CODE }.take(5).forEach { NotesView(it) }
-        val crash = remember { context.lastCrash() }
-        if (crash != null) {
-            Heading("意外退出记录")
-            Words("鼠兜曾意外退出。原因仅记录在本机，可以选择发送给维护者", style = Type.small, color = colors.soft)
-            TextAction("发送", { context.share(crash) })
-        }
-        Heading("开源")
-        TextAction("源代码和许可证（MIT）", { navigator.openLink(context, "https://github.com/mousebaoyan/mousepocket") })
+        }, lead = { Lead(Icons.Download) }) { if (checking) Words("正在检查", style = Type.small, color = colors.soft) }
+        else Cell { UpdateCard(state) }
+        Toggle("自动检查更新", "使用无线网络时自动下载，安装前由你确认", choices.looksForUpdates) { pocket.choices.change { copy(looksForUpdates = it) } }
+    }
+    val notes = latest?.notes.orEmpty().filter { it.code <= BuildConfig.VERSION_CODE }.take(5)
+    if (notes.isNotEmpty()) Card(title = "更新记录") { notes.forEach { Cell { NotesView(it) } } }
+    val crash = remember { context.lastCrash() }
+    if (crash != null) Card { Go("发送意外退出记录", { context.share(crash) }, Icons.Info, Tone.ROSE, about = "仅保存在本机，发送后便于维护者排查") }
+    Card(title = "开源") {
+        Go("鼠兜的源代码", { context.leaveFor("https://github.com/mousebaoyan/mousepocket") }, Icons.Code, about = "MIT 许可证", to = To.OUT)
+        Go("鼠群的 GitHub 组织", { context.leaveFor("https://github.com/mousebaoyan") }, Icons.Pack, Tone.PLUM, about = "官网、鼠洞、鼠钟等项目", to = To.OUT)
     }
 }
 

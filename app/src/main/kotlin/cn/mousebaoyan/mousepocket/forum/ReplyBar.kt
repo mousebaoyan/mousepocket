@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -63,6 +62,7 @@ import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
+import cn.mousebaoyan.mousepocket.ui.Press
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Still
 import cn.mousebaoyan.mousepocket.ui.Tap
@@ -122,7 +122,7 @@ fun Pictures(composer: Composer, modifier: Modifier = Modifier) {
                 if (image.going) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), colors.teal, 2.5.dp)
                 image.error?.let { Words(it, Modifier.fillMaxSize().background(colors.paper.copy(alpha = 0.85f)).padding(5.dp), Type.tiny, colors.clay) }
                 Box(
-                    Modifier.align(Alignment.TopEnd).size(28.dp).clickable(role = Role.Button, onClickLabel = "移除这张图片") { composer.images -= image }.padding(5.dp)
+                    Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "移除这张图片") { composer.images -= image }.padding(5.dp)
                         .background(colors.ink.copy(alpha = 0.7f), CircleShape),
                     Alignment.Center,
                 ) { Mark(Icons.Close, 11.dp, colors.paper, "移除这张图片") }
@@ -183,7 +183,7 @@ fun ReplyBar(
         }
         if (canChoose && !composer.isBlank) {
             Row(Modifier.padding(horizontal = 10.dp)) {
-                Pill(if (anonymous == true) "匿名回复" else "实名回复", { onAnonymous(anonymous != true) }, look = if (anonymous == true) Look.PICKED else Look.QUIET, icon = if (anonymous == true) Icons.EyeOff else Icons.Eye)
+                Pill(if (anonymous == true) "匿名回复" else "实名回复", { onAnonymous(anonymous != true) }, look = if (anonymous == true) Look.TONAL else Look.QUIET, icon = if (anonymous == true) Icons.EyeOff else Icons.Eye)
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
@@ -292,7 +292,7 @@ fun FormatBar(composer: Composer, modifier: Modifier = Modifier) {
             "代码" to { composer.wrap("```\n", "\n```") },
             "链接" to { composer.wrap("[", "](https://)") },
         )) {
-            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = act).padding(horizontal = 11.dp), Alignment.Center) { Words(label, style = Type.small) }
+            Press(act, RoundedCornerShape(10.dp), inside = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) { Words(label, style = Type.small) }
         }
     }
 }

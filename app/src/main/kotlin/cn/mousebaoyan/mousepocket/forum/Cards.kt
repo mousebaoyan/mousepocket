@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -26,28 +29,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Lottery
+import cn.mousebaoyan.mousepocket.core.LotteryEntry
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Poll
 import cn.mousebaoyan.mousepocket.core.PollOption
 import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.timeLeft
+import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
+import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Still
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.To
 import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.rememberCopy
+import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import kotlin.math.roundToInt
 
 private fun ends(at: Long?, closed: Boolean, now: Long) = when {
@@ -62,11 +77,11 @@ fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canCl
     val mine = poll.my_votes.orEmpty()
     var picked by remember(mine) { mutableStateOf(mine) }
     val open = canVote && !poll.closed
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp), Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Words(
                 (if (poll.preset == "positioning") "保研定位" else if (poll.multiple) "多选" + (poll.max_choices?.let { "，最多 $it 项" } ?: "") else "单选") + if (poll.anonymous) "，匿名" else "",
-                style = Type.section, color = colors.soft,
+                style = Type.section,
             )
             Words("${poll.voter_count} 人已投票，${ends(poll.closes_at, poll.closed, now)}", style = Type.tiny, color = colors.soft)
         }
@@ -104,7 +119,7 @@ private fun Choice(option: PollOption, share: Float?, on: Boolean, enabled: Bool
     val grown by animateFloatAsState(share ?: 0f, label = "share")
     val shape = RoundedCornerShape(14.dp)
     Box(
-        Modifier.fillMaxWidth().clip(shape).background(colors.bubble).then(if (on) Modifier.border(1.5.dp, colors.teal, shape) else Modifier)
+        Modifier.fillMaxWidth().clip(shape).background(colors.card).then(if (on) Modifier.border(1.5.dp, colors.teal, shape) else Modifier)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onTap),
     ) {
         if (share != null) Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxHeight().fillMaxWidth(grown).background(colors.tealWash)) }
@@ -148,7 +163,7 @@ private fun Answer(option: PollOption, color: Color?, mine: Boolean, open: Boole
     if (!open && !mine && (option.votes ?: 0) == 0) return
     Box(Modifier.heightIn(min = if (open) 48.dp else 28.dp).clickable(null, null, enabled = open, role = Role.RadioButton, onClick = onPick).semantics { selected = mine }, Alignment.Center) {
         Row(
-            Modifier.clip(CircleShape).background(if (mine) colors.tealWash else Color.Transparent).then(if (open && !mine) Modifier.border(1.dp, colors.line, CircleShape) else Modifier)
+            Modifier.clip(CircleShape).background(if (mine) colors.tealWash else Color.Transparent).then(if (open && !mine) Modifier.background(colors.card, CircleShape) else Modifier)
                 .padding(horizontal = if (open || mine) 12.dp else 0.dp, vertical = if (open) 6.dp else 2.dp),
             Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
         ) {
@@ -167,7 +182,7 @@ private fun scale(index: Int, of: Int): Color {
 
 /** [barred] is why this person can't take part. */
 @Composable
-fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onCheck: () -> Unit) {
+fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onDetails: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp),
         Arrangement.spacedBy(9.dp),
@@ -198,14 +213,58 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
                 }
             }
         }
-        if (lottery.drawn_at != null) TextAction("查看公平性说明", onCheck, color = colors.soft)
-        else if (!lottery.cancelled) {
+        TextAction("参与名单和公平性说明", onDetails, color = colors.soft, to = To.ON)
+        if (lottery.drawn_at == null && !lottery.cancelled) {
             if (lottery.entry == "reply") Words("开奖前回复本帖即可参与" + if (lottery.min_level > 0) "，需要 L${lottery.min_level}" else "", style = Type.small, color = colors.soft)
             else if (barred != null) Words(barred, style = Type.small, color = colors.soft)
             else Pill(
                 if (lottery.entered == true) "已参与，点击退出" else "参与抽奖",
-                { onEnter(lottery.entered != true) }, Modifier.fillMaxWidth(), if (lottery.entered == true) Look.PICKED else Look.FILLED, wide = true,
+                { onEnter(lottery.entered != true) }, Modifier.fillMaxWidth(), if (lottery.entered == true) Look.TONAL else Look.FILLED, wide = true,
             )
         }
+    }
+}
+
+/** Who takes part, and how anyone can see that the draw was fair (鼠洞's design §8.13). */
+@Composable
+fun DrawSheet(threadId: Int, lottery: Lottery, onUser: (Int) -> Unit, onClose: () -> Unit) {
+    val pocket = LocalContext.current.pocket
+    val copy = rememberCopy()
+    var entries by remember { mutableStateOf<List<LotteryEntry>?>(null) }
+    val refresh = rememberRefresh(threadId) { if (pocket.account.signedIn()) entries = pocket.forum.get<Items<LotteryEntry>>("/threads/$threadId/lottery/entries").items }
+    Sheet(onClose, "参与名单和公平性说明", full = true) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
+            item("how") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Words("到时间后由论坛自动开奖，发起人和管理员均无法干预。随机种子在发帖时已确定并公布其 SHA-256，开奖后公开种子，任何人都可以核对", style = Type.small, color = colors.soft)
+                    Hex("种子的 SHA-256", lottery.seed_hash, copy)
+                    lottery.seed?.let {
+                        Hex("种子", it, copy)
+                        Words("核对方法：确认种子的 SHA-256 与上方一致，再对每位参与者计算「种子:用户 ID」的 SHA-256，从小到大排序后依次分配奖项，与下方名单的顺序一致", style = Type.small, color = colors.soft)
+                    }
+                    Heading("${lottery.entry_count} 人参与", top = 8.dp)
+                }
+            }
+            val all = entries
+            if (all == null) item("loading") { if (pocket.signIn.signedIn) Unfetched(refresh) else Words("登录后可查看参与名单", style = Type.small, color = colors.soft) }
+            items(all.orEmpty(), { it.user.id }) { (user, prize) ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onUser(user.id) }.padding(vertical = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+                    Avatar(user, 32.dp)
+                    Column(Modifier.weight(1f)) {
+                        Words(user.display_name, lines = 1)
+                        Words("用户 ID ${user.id}", style = Type.tiny, color = colors.soft)
+                    }
+                    prize?.let { lottery.prizes.getOrNull(it) }?.let { Words(it.name, style = Type.small, color = colors.clay, weight = FontWeight.Medium, lines = 1) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hex(label: String, value: String, copy: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bubble).clickable(onClickLabel = "复制") { copy(value) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
+        Words(label, style = Type.tiny, color = colors.soft)
+        Words(value, style = Type.tiny.copy(fontFamily = FontFamily.Monospace))
     }
 }

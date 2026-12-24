@@ -14,17 +14,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,21 +27,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cn.mousebaoyan.mousepocket.data.Hearing
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Icons
-import cn.mousebaoyan.mousepocket.ui.Look
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Sheet
-import cn.mousebaoyan.mousepocket.ui.SheetItem
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
@@ -54,7 +50,7 @@ import cn.mousebaoyan.mousepocket.ui.rememberLook
 import kotlinx.coroutines.launch
 
 /** A switch of the phone's that reminders need. [on] is null where an app can't tell. */
-private class Step(val title: String, val why: String, val on: Boolean?, val open: () -> Unit)
+private class Step(val title: String, val why: String, val icon: ImageVector, val on: Boolean?, val open: () -> Unit)
 
 /** Where a phone keeps the switch for starting by itself; each maker has its own, and the manifest names them. */
 private val AUTOSTART = listOf(
@@ -86,11 +82,11 @@ private fun Context.go(intent: Intent) {
 }
 
 /** Where the system has the switches for the app's notifications, or only those for this [kind]. */
-fun Context.openNotificationSettings(kind: Kind? = null) = go(
-    (if (kind == null) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS) else Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id))
-        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
-)
+fun Context.openNotificationSettings(kind: Kind? = null) = go(settingsOf(kind))
 
+fun Context.settingsOf(kind: Kind?): Intent =
+    (if (kind == null) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS) else Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id))
+        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 /** Said where reminders are set while one of these [kinds] wouldn't be seen, with the way to change that. */
 @Composable
 fun Held(kinds: Set<Kind>) {
@@ -120,7 +116,7 @@ fun GuideSheet(onClose: () -> Unit) {
     val start = remember { context.autostart() }
     val steps = remember(look, choices.notify) {
         listOfNotNull(
-            Step("允许通知", "未开启时无法显示任何提醒", pocket.notices.allowed) {
+            Step("允许通知", "关闭时无法显示提醒", Icons.Bell, pocket.notices.allowed) {
                 // The system puts its question once; from then on there is its page.
                 val first = pocket.choices.now.notify != true
                 pocket.choices.change { copy(notify = true) }
@@ -128,36 +124,29 @@ fun GuideSheet(onClose: () -> Unit) {
                 else if (!pocket.notices.allowed) context.openNotificationSettings()
                 pocket.looked()
             },
-            if (Build.VERSION.SDK_INT in 31..32) Step("闹钟和提醒", "未开启时，提醒可能延迟几分钟到几十分钟", pocket.alarms.exact) {
+            if (Build.VERSION.SDK_INT in 31..32) Step("闹钟和提醒", "关闭时提醒可能延迟", Icons.Clock, pocket.alarms.exact) {
                 context.go(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
             } else null,
-            if (XIAOMI) Step("自启动和省电策略", "请允许「自启动」，并将「省电策略」设为「无限制」。否则离开鼠兜后，提醒会延迟到下次打开时", null) { context.openAppPage() } else null,
-            start?.let { Step("自启动", "重启手机后仍可提醒。请在打开的列表中允许鼠兜自启动", null) { context.go(it) } },
-            Step("不限制后台耗电", "省电功能可能会阻止后台提醒", battery.isIgnoringBatteryOptimizations(context.packageName)) {
+            if (XIAOMI) Step("自启动和省电策略", "允许「自启动」，「省电策略」选「无限制」", Icons.Refresh, null) { context.openAppPage() } else null,
+            start?.let { Step("自启动", "在打开的列表中允许鼠兜", Icons.Refresh, null) { context.go(it) } },
+            Step("不限制后台耗电", "避免提醒被省电功能阻止", Icons.Phone, battery.isIgnoringBatteryOptimizations(context.packageName)) {
                 context.go(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
             },
-            if (XIAOMI || start != null) Step("横幅通知", "部分手机默认关闭新应用的横幅通知，请在打开的页面中允许「悬浮通知」或「横幅」", null) { context.openNotificationSettings(Kind.DEADLINE) } else null,
+            if (XIAOMI || start != null) Step("横幅通知", "允许「悬浮通知」或「横幅」", Icons.Eye, null) { context.openNotificationSettings(Kind.DEADLINE) } else null,
         )
     }
     Sheet(onClose, "确保提醒准时", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), Arrangement.spacedBy(6.dp)) {
-            steps.forEachIndexed { index, step ->
-                Row(Modifier.fillMaxWidth().clickable(onClick = step.open).padding(vertical = 9.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).background(if (step.on == true) colors.tealWash else colors.clayWash, CircleShape), Alignment.Center) {
-                        if (step.on == true) Mark(Icons.Check, 16.dp, colors.teal, "已开启") else Words("${index + 1}", style = Type.small, color = colors.clay, weight = FontWeight.SemiBold)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Words(step.title)
-                        Words(step.why, style = Type.small, color = colors.soft)
-                    }
-                    if (step.on != true) Words(if (step.on == null) "前往确认" else "前往开启", style = Type.button, color = colors.teal)
-                }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            for (step in steps) Item(step.title, onClick = step.open, about = step.why, lead = { Lead(step.icon, if (step.on == true) Tone.TEAL else Tone.SUN) }) {
+                // The phone tells of some whether they are on, and of others not.
+                if (step.on == true) Mark(Icons.Check, 20.dp, colors.teal, "已开启") else Words(if (step.on == null) "前往确认" else "前往开启", style = Type.button, color = if (step.on == null) colors.teal else colors.red)
             }
-            if (steps.any { it.on == null }) Words("标有「前往确认」的设置，鼠兜无法检测是否已开启，请自行确认", Modifier.padding(top = 6.dp), Type.small, colors.soft)
-            Words("设置完成后可以测试：点击下方按钮并锁定屏幕，1 分钟后应收到提醒。如未收到，请检查以上设置", Modifier.padding(top = 6.dp), Type.small, colors.soft)
-            // Without any notifications the first step says so already.
-            if (pocket.notices.allowed) Held(setOf(Kind.DEADLINE))
-            Pill("1 分钟后发送测试提醒", { context.testAlarm(); pocket.say("请锁定屏幕并等待 1 分钟"); onClose() }, Modifier.fillMaxWidth(), wide = true, enabled = pocket.notices.held(Kind.DEADLINE) == null)
+            Column(Modifier.padding(horizontal = 22.dp).padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
+                // Without any notifications the first step says so already.
+                if (pocket.notices.allowed) Held(setOf(Kind.DEADLINE))
+                Words("发送测试提醒后请锁屏，1 分钟内应当收到", style = Type.small, color = colors.soft)
+                Pill("发送测试提醒", { context.testAlarm(); pocket.say("请锁定屏幕并等待 1 分钟"); onClose() }, Modifier.fillMaxWidth(), wide = true, enabled = pocket.notices.held(Kind.DEADLINE) == null)
+            }
         }
     }
 }
@@ -173,7 +162,7 @@ class TestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = context.pocket.notices.test()
 }
 
-/** The first time there may be something of this [kind]: whether to tell of it, and how to hear of the rest. */
+/** The first time there may be something of this [kind]: whether to tell of it. */
 @Composable
 fun AskToNotify(kind: Kind) {
     val context = LocalContext.current
@@ -187,18 +176,20 @@ fun AskToNotify(kind: Kind) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { done(true) }
     // Saying yes lets all kinds through, though only this one is what brought it up.
     val first = when (kind) {
-        Kind.DEADLINE -> "截止前 3 天、当天上午和截止前 3 小时各提醒一次，断网时也会提醒"
-        Kind.COLLEGE -> "学院发布新通知时会提醒你"
-        Kind.THREAD -> "关注的人发布新帖、关注的帖子有新回复时会提醒你"
-        Kind.WON -> "抽奖开奖后会提醒你"
-        else -> "收到回复时会提醒你"
+        Kind.DEADLINE -> "截止前 3 天、当天上午和前 3 小时提醒你"
+        Kind.COLLEGE -> "关注的学院发布通知时提醒你"
+        Kind.THREAD -> "关注的人和帖子有新内容时提醒你"
+        Kind.WON -> "开奖后提醒你"
+        else -> "收到回复时提醒你"
     }
-    Sheet({ done(false) }, "开启提醒？", full = true) {
-        Words("$first。其他提醒将一并开启，可在设置中分别关闭", Modifier.padding(horizontal = 22.dp), Type.small, colors.soft)
-        for (hearing in Hearing.entries) SheetItem(hearing.label, { pocket.choices.change { copy(hearing = hearing) } }, note = hearing.about, on = choices.hearing == hearing)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), Arrangement.spacedBy(10.dp)) {
-            Pill("暂不开启", { done(false) }, Modifier.weight(1f), Look.QUIET, wide = true)
-            Pill("开启提醒", { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else done(true) }, Modifier.weight(1f), wide = true)
+    Sheet({ done(false) }, full = true) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            Lead(Icons.Bell, Tone.SUN, 64.dp)
+            Words("开启提醒", Modifier.padding(top = 10.dp), Type.page)
+            Words(first, color = colors.soft, align = TextAlign.Center)
+            Words("可在设置中分别关闭各类提醒", style = Type.small, color = colors.soft, align = TextAlign.Center)
+            Pill("开启", { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else done(true) }, Modifier.fillMaxWidth().padding(top = 14.dp), wide = true)
+            TextAction("暂不开启", { done(false) }, color = colors.soft)
         }
     }
 }

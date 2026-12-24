@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,10 +29,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -49,12 +52,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Block
 import cn.mousebaoyan.mousepocket.core.DraftReplyTo
@@ -78,9 +81,11 @@ import cn.mousebaoyan.mousepocket.me.UserCard
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Mark
+import cn.mousebaoyan.mousepocket.ui.Press
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
@@ -89,11 +94,11 @@ import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.TopBar
+import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.flies
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
@@ -105,46 +110,81 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the page lists, in order. */
-private sealed interface Row {
+sealed interface Piece {
     val key: Any
 
-    data object Head : Row { override val key = "head" }
-    data object Strip : Row { override val key = "strip" }
-    data object Top : Row { override val key = "top" }
-    data object Card : Row { override val key = "card" }
-    data object New : Row { override val key = "new" }
-    data class Time(val at: Long, val floor: Int) : Row { override val key = "time $floor" }
-    data class Said(val floor: Floor) : Row { override val key = floor.post.floor }
-    data class Unsent(val waiting: Waiting) : Row { override val key = "unsent ${waiting.id}" }
+    data object Head : Piece { override val key = "head" }
+
+    data object Strip : Piece { override val key = "strip" }
+
+    data object Top : Piece { override val key = "top" }
+
+    data object Card : Piece { override val key = "card" }
+
+    data object New : Piece { override val key = "new" }
+
+    /** Of [only] the asker's, or of everyone's. */
+    data class Replies(val count: Int, val only: Boolean) : Piece { override val key = "replies" }
+
+    data class Time(val at: Long, val floor: Int) : Piece { override val key = "time $floor" }
+
+    data class Said(val floor: Floor) : Piece { override val key = floor.post.floor }
+
+    /** A floor that hasn't been fetched yet, in the place it will have. */
+    data class Missing(val floor: Int) : Piece { override val key = floor }
+
+    data class Unsent(val waiting: Waiting) : Piece { override val key = "unsent ${waiting.id}" }
 }
 
-private fun rowsOf(detail: ThreadDetail?, floors: List<Floor>, unsent: List<Waiting>, newFrom: Int?, byFloor: Boolean, strip: Boolean, top: Boolean): List<Row> = buildList {
-    add(Row.Head)
-    if (strip) add(Row.Strip)
-    if (top) add(Row.Top)
-    for (floor in floors) {
-        if (floor.post.floor == newFrom) add(Row.New)
-        if (!byFloor && floor.timed && floor.short) add(Row.Time(floor.post.created_at, floor.post.floor))
-        add(Row.Said(floor))
-        if (floor.post.floor == 1 && (detail?.poll != null || detail?.lottery != null)) add(Row.Card)
+/** The floor a row is or stands for. */
+private val Piece.floor get() = when (this) {
+    is Piece.Said -> floor.post.floor
+    is Piece.Missing -> floor
+    else -> null
+}
+
+/** [count] is how many floors there are; of those [laid] has the parts that are here. Of [only] the asker's, none is missing. */
+private fun rowsOf(detail: ThreadDetail?, count: Int, laid: Map<Int, List<Floor>>, unsent: List<Waiting>, newFrom: Int?, byFloor: Boolean, only: Boolean, strip: Boolean, top: Boolean): List<Piece> = buildList {
+    add(Piece.Head)
+    for (part in 0..partOf(count.coerceAtLeast(1))) {
+        val floors = laid[part]
+        if (floors == null) {
+            if (!only) for (floor in part * PART + 1..minOf((part + 1) * PART, count)) add(Piece.Missing(floor))
+            continue
+        }
+        for (floor in floors) {
+            val first = floor.post.floor == 1
+            if (floor.post.floor == newFrom) add(Piece.New)
+            if (!byFloor && !first && floor.timed && floor.blocks.isNotEmpty()) add(Piece.Time(floor.post.created_at, floor.post.floor))
+            add(Piece.Said(floor))
+            if (!first) continue
+            if (detail?.poll != null || detail?.lottery != null) add(Piece.Card)
+            if (strip) add(Piece.Strip)
+            if (top) add(Piece.Top)
+            add(Piece.Replies(if (only) laid.values.sumOf { it.size } - 1 else detail?.reply_count ?: (count - 1), only))
+        }
     }
-    unsent.forEach { add(Row.Unsent(it)) }
+    unsent.forEach { add(Piece.Unsent(it)) }
 }
 
 /** What stands at the top of a long thread, so the best of it isn't found last. */
 private sealed interface Best {
     data class Points(val summary: Summary) : Best
+
     data class Said(val post: Post, val accepted: Boolean) : Best
 }
 
-private fun bestOf(summary: Summary?, posts: List<Post>): Best? {
-    summary?.let { return Best.Points(it) }
+/** [posts] are all there are, or none where that is more than one part. */
+private fun bestOf(thread: ThreadDetail?, posts: List<Post>): Best? {
+    thread?.summary?.let { return Best.Points(it) }
     val asker = posts.firstOrNull()?.author ?: return null
     // What is right below needn't be said twice.
     val further = posts.filter { it.floor > 8 && it.html != null }
@@ -154,10 +194,13 @@ private fun bestOf(summary: Summary?, posts: List<Post>): Best? {
         .sortedByDescending { it.like_count }.find { post -> bodyOf(post.html!!).any { it !is Block.Image } }?.let { Best.Said(it, false) }
 }
 
-/** A thread's floors laid out, and the best of them. */
-private class Laid(val floors: List<Floor>, val best: Best?)
+/** A thread's floors laid out, a part at a time, and the best of them. */
+private class Laid(val parts: Map<Int, List<Floor>>, val best: Best?)
 
 private const val SHORT = 80
+
+/** How many floors ahead the next part is asked for. */
+private const val AHEAD = 30
 
 /** A thread (docs/experience.md §5). */
 @OptIn(FlowPreview::class)
@@ -171,15 +214,12 @@ fun ThreadPage(screen: Screen.Thread) {
     val keyboard = LocalSoftwareKeyboardController.current
     val id = screen.id
     val now = rememberNow()
-
     val detail by rememberKept(Keys.thread(id))
-    val posts by rememberKept(Keys.posts(id))
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val unsent by remember(id) { pocket.threads.unsent(id) }.collectAsStateWithLifecycle(emptyList())
     val thread = detail?.value
-
     val refresh = rememberRefresh(id) {
         try {
             pocket.threads.open(id)
@@ -194,41 +234,71 @@ fun ThreadPage(screen: Screen.Thread) {
             navigator.replace(Screen.Thread(e.threadId, e.floor))
         }
     }
-
-    var onlyAsker by rememberSaveable { mutableStateOf(false) }
-    val title = thread?.title ?: screen.title
-    val summary = thread?.summary
-    fun lay(all: List<Post>) = Laid(layOut(if (onlyAsker) all.filter { same(it.author, all[0].author) } else all, title), bestOf(summary, all))
-    // Most are short enough to be there in the first frame; the long wait for a thread of their own.
-    val laid by produceState(remember { posts?.value?.takeIf { it.size <= SHORT }?.let(::lay) }, posts, onlyAsker, title, summary) {
-        val all = posts?.value ?: return@produceState
-        value = withContext(Dispatchers.Default) { lay(all) }
-    }
-    val floors = laid?.floors.orEmpty()
-    val best = laid?.best
-
-    fun mine(writer: Writer) = if (writer.anonymous) writer.number == thread?.my_alias else writer.id == me?.id && me != null
-
     // What was unread when the page opened stays marked while it is read.
     val readBefore = remember(id, detail == null) { thread?.read_floors?.flatMapTo(HashSet()) { it[0]..it[1] } }
-    val newFrom = remember(id, readBefore, floors.isEmpty()) {
-        val read = readBefore?.takeIf { it.isNotEmpty() } ?: return@remember null
-        val last = read.max()
-        floors.firstOrNull { it.post.floor > last && !mine(it.post.author) }?.post?.floor
+    val lastRead = remember(readBefore) { readBefore?.maxOrNull()?.takeIf { it < maxOf(thread!!.floor_count, screen.floors) } }
+    // Where it opens. Of a long thread only the parts looked at are here, and those are watched.
+    val start = screen.floor ?: lastRead?.plus(1) ?: 1
+    var wanted by rememberSaveable(id) { mutableStateOf(setOf(0, partOf(start))) }
+    var onlyAsker by rememberSaveable { mutableStateOf(false) }
+    val kept = wanted.sorted().mapNotNull { part -> key(part) { rememberKept(Keys.posts(id, part)).value?.let { part to it } } }.toMap()
+    val parts = kept.mapValues { it.value.value }
+    val count = maxOf(thread?.floor_count ?: 0, parts.values.maxOfOrNull { it.lastOrNull()?.floor ?: 0 } ?: 0)
+    val counted by rememberUpdatedState(count)
+    LaunchedEffect(start, onlyAsker, partOf(count.coerceAtLeast(1))) { wanted += if (onlyAsker) (0..partOf(count.coerceAtLeast(1))).toSet() else setOf(partOf(start)) }
+    // Opening brings the first. Whatever came between two times of listening is fetched as the later one begins.
+    var missed by remember(id) { mutableIntStateOf(0) }
+    // Where the next would be written, which is a part of its own once the last is full.
+    LaunchedEffect(missed, count) { if (missed > 0) wanted += partOf(count + 1) }
+    for (part in wanted) if (part > 0 || missed > 0) key(part) {
+        LaunchedEffect(id, signIn.who, missed) {
+            while (true) try {
+                return@LaunchedEffect pocket.threads.refreshFloors(id, part)
+            } catch (_: IOException) {
+                delay(5000)
+            } catch (_: ApiException) {
+                return@LaunchedEffect
+            }
+        }
     }
+    val title = thread?.title ?: screen.title
+    val before = remember(id) { HashMap<Int, Pair<List<Any?>, List<Floor>>>() }
+    fun lay(all: Map<Int, List<Post>>): Laid {
+        var last: Floor? = null
+        val laid = all.mapValues { (part, posts) ->
+            // One nothing has changed in is as it was.
+            val from = last?.takeIf { it.post.floor == part * PART }
+            val of = listOf(posts, title, onlyAsker, from?.post?.id)
+            val same = synchronized(before) { before[part] }?.takeIf { it.first == of }
+            (same?.second ?: layOut(if (onlyAsker) posts.filter { same(it.author, thread?.author ?: posts[0].author) } else posts, title, from)).also {
+                synchronized(before) { before[part] = of to it }
+                last = it.lastOrNull()
+            }
+        }
+        return Laid(laid, bestOf(thread, all[0].orEmpty().takeIf { count <= PART }.orEmpty()))
+    }
+    // Most are short enough to be there in the first frame; the long wait for a thread of their own.
+    val laid by produceState(remember { parts.takeIf { all -> all.isNotEmpty() && all.values.sumOf { it.size } <= SHORT }?.let(::lay) }, parts, onlyAsker, title, thread?.summary) {
+        if (parts.isNotEmpty()) value = withContext(Dispatchers.Default) { lay(parts) }
+    }
+    val floors = remember(laid) { laid?.parts?.values?.flatten().orEmpty() }
+    val best = laid?.best
+    fun mine(writer: Writer) = if (writer.anonymous) writer.number == thread?.my_alias else writer.id == me?.id && me != null
+    val newFrom = remember(lastRead, laid?.parts?.containsKey(partOf(start))) { lastRead?.let { last -> floors.firstOrNull { it.post.floor > last && !mine(it.post.author) }?.post?.floor } }
     val school = remember(thread?.tags, places) { places.find { place -> place.school != null && place.tags.any { it.name in thread?.tags.orEmpty() } } }
     val cohort = choices.cohort ?: currentCohort(now)
     val programs = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
     val open = remember(programs, school, now / 3600) { programs.filter { it.school.name == school?.name && it.status(now) == Status.OPEN }.sortedBy { it.closes_at } }
-    val rows = remember(thread, floors, unsent, newFrom, choices.byFloor, open.isEmpty(), best) {
-        rowsOf(thread, floors, unsent, newFrom, choices.byFloor, open.isNotEmpty(), best != null)
+    val rows = remember(thread, count, laid, unsent, newFrom, choices.byFloor, open.isEmpty()) {
+        rowsOf(thread, count, laid?.parts.orEmpty(), unsent, newFrom, choices.byFloor, onlyAsker, open.isNotEmpty(), best != null)
     }
-
+    val ready = laid?.parts?.containsKey(partOf(start)) == true
     val list = rememberLazyListState()
     var placed by rememberSaveable(id) { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
     var lit by remember { mutableStateOf<Int?>(null) }
     var cameFrom by remember { mutableStateOf<Int?>(null) }
-    fun rowOf(floor: Int) = rows.indexOfFirst { it is Row.Said && it.floor.post.floor >= floor }
+    fun rowOf(floor: Int) = rows.indexOfFirst { row -> row.floor?.let { it >= floor } == true }
     fun jump(floor: Int, light: Boolean = true) {
         val to = rowOf(floor).takeIf { it >= 0 } ?: return
         scope.launch {
@@ -240,9 +310,17 @@ fun ThreadPage(screen: Screen.Thread) {
             }
         }
     }
+    // The parts around what is looked at; not each one the bar is dragged past.
+    LaunchedEffect(id) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Int }.let { if (it.isEmpty()) null else it.first() to it.last() } to held }.distinctUntilChanged().collectLatest { (seen, dragged) ->
+            val (first, last) = seen ?: return@collectLatest
+            if (dragged) delay(150)
+            wanted += (partOf((first - AHEAD).coerceAtLeast(1))..partOf(last + AHEAD)).filter { it * PART < counted }
+        }
+    }
     // Opens where it was asked to, or at the first floor not read yet.
-    LaunchedEffect(rows.size > 1, screen.floor) {
-        if (placed || floors.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(ready, screen.floor) {
+        if (placed || !ready) return@LaunchedEffect
         val target = screen.floor ?: newFrom ?: return@LaunchedEffect run { placed = true }
         val to = rowOf(target)
         if (to < 0) return@LaunchedEffect
@@ -254,33 +332,44 @@ fun ThreadPage(screen: Screen.Thread) {
             lit = null
         }
     }
-
-    if (signIn.signedIn && posts != null) TrackReading(id, list, readBefore.orEmpty()) { it as? Int }
+    if (signIn.signedIn && ready) TrackReading(id, list, readBefore.orEmpty()) { key -> (key as? Int)?.takeIf { laid?.parts?.containsKey(partOf(it)) == true } }
     LifecycleResumeEffect(id) {
         pocket.listener.openThread = id
         onPauseOrDispose { pocket.listener.openThread = null }
     }
-
     // Someone answering while it is open: at the end it comes in by itself, elsewhere it is said.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val seenLast = remember(id) { mutableStateOf<Int?>(null) }
     val atEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(id) {
+        var again = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // A burst is asked for at once.
+            val told = mutableSetOf<Int>()
             while (true) {
                 try {
-                    pocket.forum.stream("/threads/$id/stream", silence = 45).debounce(400).collect { (event, _) ->
-                        if (event.startsWith("post.")) pocket.threads.refreshFloors(id)
+                    pocket.forum.stream("/threads/$id/stream", silence = 45).onEach { (event, floor) ->
+                        if (event == "open" && again) missed++
+                        if (event.startsWith("post.")) told += floor.toInt()
+                    }.debounce(400).collect {
+                        val floors = told.toSet().also { told.clear() }
+                        if (floors.isNotEmpty()) pocket.threads.refreshThese(id, floors)
                     }
                 } catch (_: IOException) {
                 } catch (e: ApiException) {
-                    if (e.status == 404) return@repeatOnLifecycle
+                    if (e.status == 404) {
+                        // Merged into another or taken away since, which opening it anew tells.
+                        if (again) refresh.go()
+                        return@repeatOnLifecycle
+                    }
+                } finally {
+                    again = true
                 }
                 delay(15_000)
             }
         }
     }
-    val last = posts?.value?.lastOrNull()?.floor
+    val last = count.takeIf { ready }
     LaunchedEffect(last) {
         val before = seenLast.value
         if (before == null || atEnd) {
@@ -315,6 +404,7 @@ fun ThreadPage(screen: Screen.Thread) {
     var more by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var stuck by remember { mutableStateOf<Waiting?>(null) }
+    var drawing by remember { mutableStateOf(false) }
     var voting by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(voting) {
         voting?.join()
@@ -346,7 +436,7 @@ fun ThreadPage(screen: Screen.Thread) {
                 }
             }
             override fun jump(floor: Int) {
-                cameFrom = list.firstVisibleItemIndex.let { at -> (rows.getOrNull(at) as? Row.Said)?.floor?.post?.floor ?: (rows.getOrNull(at + 1) as? Row.Said)?.floor?.post?.floor }
+                cameFrom = list.firstVisibleItemIndex.let { at -> rows.getOrNull(at)?.floor ?: rows.getOrNull(at + 1)?.floor }
                 jump(floor, true)
             }
             override fun conversation(post: Post) { talk = post }
@@ -358,21 +448,22 @@ fun ThreadPage(screen: Screen.Thread) {
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     Column(Modifier.fillMaxSize()) {
         TopBar(thread?.title ?: screen.title, titleShown = headGone) { if (thread != null) Tap(Icons.More, "更多", { more = true }) }
-        Stale(refresh, posts?.at)
+        Stale(refresh, kept.values.minOfOrNull { it.at })
         Box(Modifier.weight(1f)) {
-            if (laid == null) Column {
+            if (!ready) Column {
                 if (screen.title.isNotEmpty()) ThreadHead(screen, null, now) {}
                 Unfetched(refresh)
             } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list), contentPadding = PaddingValues(bottom = 18.dp)) {
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         when (row) {
-                            Row.Head -> ThreadHead(screen, thread, now) { navigator.open(it) }
-                            Row.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
-                            Row.Top -> best?.let { BestCard(it, actions::jump) }
-                            Row.New -> NewLine()
-                            is Row.Time -> TimeLine(row.at, now)
-                            Row.Card -> {
+                            Piece.Head -> ThreadHead(screen, thread, now) { navigator.open(it) }
+                            Piece.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
+                            Piece.Top -> best?.let { BestCard(it, actions::jump) }
+                            is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }
+                            Piece.New -> NewLine()
+                            is Piece.Time -> TimeLine(row.at, now)
+                            Piece.Card -> {
                                 thread?.poll?.let { poll ->
                                     PollCard(
                                         poll, now, places, canVote = me == null || "vote" in thread.can, canClose = "close_poll" in thread.can,
@@ -397,29 +488,29 @@ fun ThreadPage(screen: Screen.Thread) {
                                             }
                                         },
                                         onUser = { navigator.open(Screen.User(it)) },
-                                        // The forum's own page has what it takes to draw again.
-                                        onCheck = { navigator.open(Screen.Web("${BuildConfig.FORUM}/t/$id")) },
+                                        onDetails = { drawing = true },
                                     )
                                 }
                             }
-                            is Row.Said -> {
+                            is Piece.Said -> {
                                 val post = row.floor.post
                                 val gone = post.gone()
                                 val standing = Standing(
-                                    asker = post.floor > 1 && floors.firstOrNull()?.let { same(it.post.author, post.author) } == true,
+                                    asker = post.floor > 1 && thread != null && same(thread.author, post.author),
                                     mine = mine(post.author), iAsked = thread != null && mine(thread.author),
                                 )
                                 when {
                                     gone != null -> GoneLine(gone)
-                                    choices.byFloor -> ArticleFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem(), numbered = true)
+                                    choices.byFloor || post.floor == 1 -> ArticleFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem(), numbered = choices.byFloor)
                                     else -> ChatFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem())
                                 }
                             }
-                            is Row.Unsent -> UnsentFloor(row.waiting, signIn.signedIn) { stuck = row.waiting }
+                            is Piece.Missing -> MissingFloor()
+                            is Piece.Unsent -> UnsentFloor(row.waiting, signIn.signedIn) { stuck = row.waiting }
                         }
                     }
                 }
-                FloorSlider(list, floors.size, { index -> (rows.getOrNull(index) as? Row.Said)?.floor?.post ?: (rows.getOrNull(index + 1) as? Row.Said)?.floor?.post }, now, Modifier.align(Alignment.CenterEnd))
+                FloorBar(list, rows, count, now, { held = it }, Modifier.align(Alignment.CenterEnd))
             }
             // Down where a thumb is: back to where one was, or on to what just came.
             Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
@@ -436,9 +527,9 @@ fun ThreadPage(screen: Screen.Thread) {
             }
         }
         // Nothing to answer where there is no such thread.
-        if (laid == null) return@Column
+        if (!ready) return@Column
         ReplyBar(
-            paper.composer, paper.to?.let { to -> "${to.name}：${bodyOf(posts?.value?.find { it.id == to.id }?.html.orEmpty()).plain().take(40)}" }, { paper.to = null }, ::send, focus,
+            paper.composer, paper.to?.let { to -> "${to.name}：${floors.find { it.post.id == to.id }?.blocks.orEmpty().plain().take(40)}" }, { paper.to = null }, ::send, focus,
             blocked, start = screen.reply,
             anonymous = when (thread?.my_anonymity) { "anonymous" -> true; "optional" -> paper.anonymous; else -> null },
             canChoose = mayHide, onAnonymous = { paper.anonymous = it },
@@ -450,7 +541,10 @@ fun ThreadPage(screen: Screen.Thread) {
     }
     talk?.let { from ->
         Sheet({ talk = null }, "对话", full = true) {
-            val part = remember(from) { layOut(conversation(posts?.value.orEmpty(), from)) }
+            val part = remember(from, floors) { layOut(conversation(floors.map { it.post }, from)) }
+            // What was answered may be in a part not here yet, and that may answer another.
+            val above = part.firstOrNull()?.post?.reply_to?.floor?.let(::partOf)
+            LaunchedEffect(above) { if (above != null) wanted += above }
             LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(part, key = { it.post.floor }) { floor ->
                     floor.post.gone()?.let { GoneLine(it) } ?: ChatFloor(
@@ -461,15 +555,16 @@ fun ThreadPage(screen: Screen.Thread) {
         }
     }
     card?.let { writer -> UserCard(writer, onClose = { card = null }) }
-    if (more) ThreadMenu(id, thread, onlyAsker, { onlyAsker = it }, onShare = { more = false; sharing = true }, onJump = { more = false; jump(it) }, last ?: 1, onClose = { more = false })
+    if (more) ThreadMenu(id, thread, onlyAsker, { onlyAsker = it }, onShare = { more = false; sharing = true }, onJump = { more = false; jump(it) }, count, onClose = { more = false })
     if (sharing) ShareSheet(thread, floors, onClose = { sharing = false })
+    thread?.lottery?.takeIf { drawing }?.let { DrawSheet(id, it, onUser = { user -> drawing = false; navigator.open(Screen.User(user)) }) { drawing = false } }
     stuck?.let { waiting ->
         Sheet({ stuck = null }, "发送失败") {
             Words(waiting.error.orEmpty(), Modifier.padding(horizontal = 22.dp), Type.small, colors.clay)
             SheetItem("重新发送", { stuck = null; pocket.scope.launch { pocket.sync.retry(waiting.id) } }, Icons.Refresh)
             SheetItem("重新编辑", {
                 stuck = null
-                paper.putBack(waiting.write, waiting.write.repliedTo?.let { to -> posts?.value?.find { it.id == to } }?.answered())
+                paper.putBack(waiting.write, waiting.write.repliedTo?.let { to -> floors.find { it.post.id == to } }?.post?.answered())
                 pocket.scope.launch(Dispatchers.Main) {
                     paper.save()
                     pocket.sync.drop(waiting.id)
@@ -508,20 +603,38 @@ private fun Bubble(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun ThreadHead(screen: Screen.Thread, thread: ThreadDetail?, now: Long, onOpen: (Screen) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 4.dp), Arrangement.spacedBy(6.dp)) {
-        Words(thread?.title ?: screen.title, Modifier.flies("title ${screen.id}", words = true).semantics { heading() }, Type.title.copy(fontSize = Type.page.fontSize * 0.92f, fontWeight = FontWeight.Bold))
+    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE)) {
+        Words(thread?.title ?: screen.title, Modifier.semantics { heading() }, Type.page.copy(fontSize = 20.sp))
         // Room for the board and tags until they come, so nothing moves when they do.
-        if (thread == null) return@Column Spacer(Modifier.height(48.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy((-14).dp)) {
-            TextAction(thread.board.name, { onOpen(Screen.Threads(thread.board.name, board = thread.board.slug)) })
-            for (tag in thread.tags) TextAction("#$tag", { onOpen(Screen.Threads(tag, tag = tag)) }, color = colors.soft)
+        if (thread == null) return@Column Spacer(Modifier.height(40.dp))
+        FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            val state = when {
+                thread.status == "pending" -> "待审核，通过后他人可见"
+                thread.status == "hidden" -> "已隐藏"
+                thread.solved -> "已解决"
+                else -> thread.bounty_until?.let { "悬赏中，${timeLeft(it, now)}后结束" }
+            }
+            state?.let { Words(it, Modifier.background(if (thread.solved) colors.tealWash else colors.clayWash, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), Type.tiny, if (thread.solved) colors.teal else colors.clay, weight = FontWeight.Medium) }
+            About(thread.board.name) { onOpen(Screen.Threads(thread.board.name, board = thread.board.slug)) }
+            for (tag in thread.tags) About("#$tag") { onOpen(Screen.Threads(tag, tag = tag)) }
         }
-        val notes = listOfNotNull(
-            thread.bounty_until?.let { "悬赏中：回答可获得鼠币奖励，${timeLeft(it, now)}后结束" },
-            if (thread.solved) "已解决" else null,
-            if (thread.status == "pending") "待审核，通过后他人可见" else if (thread.status == "hidden") "已隐藏" else null,
-        )
-        for (note in notes) Words(note, style = Type.small, color = colors.clay)
+    }
+}
+
+/** What a thread is about, which leads to more of it. */
+@Composable
+private fun About(text: String, onClick: () -> Unit) = Press(onClick, CircleShape, height = 38.dp, inside = Modifier.background(colors.bubble).padding(horizontal = 10.dp, vertical = 3.dp)) { Words(text, style = Type.tiny, color = colors.soft, lines = 1) }
+
+/** Where the post ends and what was answered begins. */
+@Composable
+private fun RepliesLine(count: Int, only: Boolean, onAll: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(8.dp).background(colors.ground))
+        Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(top = 5.dp).heightIn(min = 38.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            val whose = if (only) "楼主" else ""
+            Words(if (count == 0) "${whose}暂无回复" else if (only) "楼主的 $count 条回复" else "$count 条回复", Modifier.semantics { heading() }, Type.section)
+            if (only) TextAction("查看全部", onAll)
+        }
     }
 }
 
@@ -531,13 +644,14 @@ private fun SchoolStrip(place: Place?, open: List<Program>, now: Long, onOpen: (
     val next = open.firstOrNull() ?: return
     val end = next.apply?.end
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, colors.line, RoundedCornerShape(14.dp))
-            .clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 9.dp),
-        Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(colors.bubble).clickable(onClick = onOpen).padding(horizontal = 13.dp, vertical = 10.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        SchoolLogo(next.school.name, place?.school?.logo, 26.dp)
-        Words("${next.school.name} ${open.size} 个项目报名中", Modifier.weight(1f), Type.small, lines = 1)
-        if (end != null) Words(end.near(now.beijingDay()), style = Type.small, color = colors.clay, weight = FontWeight.SemiBold)
+        SchoolLogo(next.school.name, place?.school?.logo, 34.dp)
+        Column(Modifier.weight(1f)) {
+            Words("${next.school.name} ${open.size} 个项目报名中", style = Type.small, weight = FontWeight.Medium, lines = 1)
+            if (end != null) Words("${end.near(now.beijingDay())} 截止", style = Type.small, color = colors.clay)
+        }
         Mark(Icons.Next, 16.dp, colors.soft)
     }
 }
@@ -545,26 +659,24 @@ private fun SchoolStrip(place: Place?, open: List<Program>, now: Long, onOpen: (
 @Composable
 private fun BestCard(best: Best, onJump: (Int) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val modifier = Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(colors.tealWash)
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(colors.tealWash)
     when (best) {
-        is Best.Points -> Column(modifier.clickable { open = !open }.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Words(best.summary.lead, Modifier.weight(1f), Type.small.copy(fontSize = Type.section.fontSize), weight = FontWeight.Medium)
-                Mark(if (open) Icons.Down else Icons.Next, 17.dp, colors.soft, if (open) "收起要点" else "查看要点")
+        is Best.Points -> Column(modifier.clickable(onClickLabel = if (open) "收起要点" else "查看要点") { open = !open }.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Words(best.summary.lead, Modifier.weight(1f), Type.small.copy(fontSize = 14.sp), weight = FontWeight.Medium)
+                Turning(open)
             }
-            if (open) {
-                for (point in best.summary.points) {
+            Folds(open) {
+                for (point in best.summary.points) Column(Modifier.padding(top = 9.dp)) {
                     Words("• ${point.text}", style = Type.small)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (floor in point.floors.take(4)) TextAction("$floor 楼", { onJump(floor) })
-                    }
+                    Row(Modifier.padding(start = 9.dp), Arrangement.spacedBy(12.dp)) { for (floor in point.floors.take(4)) TextAction("$floor 楼", { onJump(floor) }) }
                 }
-                Words("AI 根据 ${best.summary.replies} 条回复生成，请以原帖为准", style = Type.tiny, color = colors.soft)
+                Words("AI 根据 ${best.summary.replies} 条回复生成，请以原帖为准", Modifier.padding(top = 6.dp), Type.tiny, colors.soft)
             }
         }
         is Best.Said -> Column(modifier.clickable(onClickLabel = "跳转到本层") { onJump(best.post.floor) }.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(3.dp)) {
-            Words("${best.post.author.display_name}：${bodyOf(best.post.html.orEmpty()).plain()}", style = Type.small.copy(fontSize = Type.section.fontSize), lines = 3)
-            Words(if (best.accepted) "已采纳的回答，${best.post.floor} 楼" else "获赞最多，${best.post.like_count} 个赞，${best.post.floor} 楼", style = Type.tiny, color = colors.teal)
+            Words(if (best.accepted) "已采纳的回答，${best.post.floor} 楼" else "获赞最多，${best.post.like_count} 个赞，${best.post.floor} 楼", style = Type.tiny, color = colors.teal, weight = FontWeight.Medium)
+            Words("${best.post.author.display_name}：${bodyOf(best.post.html.orEmpty()).plain()}", style = Type.small.copy(fontSize = 14.sp), lines = 3)
         }
     }
 }

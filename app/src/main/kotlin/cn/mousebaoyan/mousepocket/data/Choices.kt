@@ -12,8 +12,8 @@ enum class Theme(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), D
 
 /** How the phone hears of news (docs/reminders.md §4.1). */
 enum class Hearing(val label: String, val about: String) {
-    LIVE("实时", "有新消息时立即提醒，通知栏会显示一条常驻通知"),
-    SOMETIMES("定时", "每隔 15 分钟或更长时间检查一次"),
+    LIVE("实时", "有新消息时立即提醒"),
+    SOMETIMES("定时", "每隔 15 分钟以上检查一次"),
     NEVER("关闭", "仅在打开鼠兜时更新"),
 }
 
@@ -59,6 +59,9 @@ data class Choices(
     /** A reminder rang long after its time, and how often the live connection was found ended: 今天 says so once. */
     val rangLate: Boolean = false,
     val cutOff: Int = 0,
+    /** The notification of the standing connection was swiped away, and whether it was then offered to turn it off for good. */
+    val swiped: Boolean = false,
+    val offeredHiding: Boolean = false,
     val calendar: Boolean = false,
     /** The account's calendar it goes into; null for the app's own. */
     val calendarId: Long? = null,
@@ -71,6 +74,8 @@ data class Choices(
     val offeredDaily: Boolean = false,
     /** The cohort that was asked how it went, once its year was over. */
     val askedAfter: Int? = null,
+    /** Whether new versions are looked for without being asked. */
+    val looksForUpdates: Boolean = true,
     /** The version whose changes were last shown. */
     val seenVersion: Int = 0,
     /** The version whose widgets the system has pictures of. */

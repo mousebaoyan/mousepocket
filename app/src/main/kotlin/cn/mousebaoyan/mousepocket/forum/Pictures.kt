@@ -29,7 +29,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 private val ADDRESS = Regex("$HERE([0-9a-f-]+)")
 
@@ -58,13 +60,18 @@ class Pictures(private val context: Context, private val store: Store, private v
         // One the forum won't have stays refused; whatever else went wrong is tried again.
         if (last != null && (!last.isCompleted || last.getCompletionExceptionOrNull().let { it == null || it is ApiException && !it.passes })) last
         else scope.async(Dispatchers.IO) {
-            val file = File(folder, address.removePrefix(HERE)).asRequestBody()
-            val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", "picture", file).build()
-            ApiJson.decodeFromString<Upload>(forum.write("POST", "/uploads", form)).url
+            ApiJson.decodeFromString<Upload>(forum.write("POST", "/uploads", form(File(folder, address.removePrefix(HERE)).asRequestBody()))).url
         }
     }!!.await()
 
     private val ApiException.passes get() = status == 401 || status == 429 || status >= 500
+
+    /** As one's avatar, which the forum cuts to a square. */
+    suspend fun wear(uri: Uri): Unit = withContext(Dispatchers.IO) {
+        forum.write("PUT", "/me/avatar", form(context.contentResolver.picture(uri).toRequestBody()))
+    }
+
+    private fun form(picture: RequestBody) = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", "picture", picture).build()
 
     /** A text as the forum takes it, with all of its pictures there. */
     suspend fun settle(markdown: String): String =

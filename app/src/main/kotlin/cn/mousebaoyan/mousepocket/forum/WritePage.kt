@@ -2,6 +2,7 @@ package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -30,8 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.ApiException
@@ -55,12 +56,13 @@ import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Heading
+import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
-import cn.mousebaoyan.mousepocket.ui.SheetItem
+import cn.mousebaoyan.mousepocket.ui.SheetPick
 import cn.mousebaoyan.mousepocket.ui.Still
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.TopBar
@@ -68,6 +70,7 @@ import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
+import cn.mousebaoyan.mousepocket.ui.screen
 import java.io.IOException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -198,18 +201,16 @@ fun WritePage(screen: Screen.Write) {
                 paper.publish(board!!.slug, shown)
             }, Modifier.padding(end = EDGE - 4.dp), enabled = !paper.going)
         }
+        Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
         Still(paper.going || !begun, Modifier.weight(1f)) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
-            Row(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) }
-            }
             Field(
                 title, if (kind == "positioning") "标题（选填），不填时按目标院校生成" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
-                Type.title.copy(fontWeight = FontWeight.SemiBold), lines = 3, filled = false, only = InputTransformation.maxLengthTrim(80),
+                Type.page.copy(fontSize = 20.sp), lines = 3, filled = false, only = InputTransformation.maxLengthTrim(80),
             )
             AnimatedVisibility(similar.isNotEmpty() && kind == "question") {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Words("相关的帖子，可能已有答案", style = Type.small, color = colors.soft)
-                    for (thread in similar) Row(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Thread(thread.id, title = thread.title)) }.padding(vertical = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    for (thread in similar) Row(Modifier.fillMaxWidth().clickable { navigator.open(thread.screen()) }.padding(vertical = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Words(thread.title, Modifier.weight(1f), Type.small, colors.teal, lines = 2)
                         Words("${thread.reply_count} 条回复", style = Type.tiny, color = colors.soft)
                     }
@@ -224,26 +225,27 @@ fun WritePage(screen: Screen.Write) {
                     "positioning" -> PositioningForm(positioning) { draft = draft.copy(positioning = it) }
                 }
             }
+            if (kind in listOf("poll", "lottery", "positioning")) Rule(Modifier.padding(top = 16.dp))
             Field(
                 composer.text, if (kind == "question") "补充背景信息，便于他人回答（选填）" else if (kind == "positioning") "补充说明（选填）" else "正文",
                 Modifier.fillMaxWidth().padding(vertical = 12.dp).takesPictures(composer), lines = Int.MAX_VALUE, filled = false, minHeight = 120.dp,
             )
             Mentions(composer)
             Pictures(composer)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(if (board != null) "版块：${board.name}" else "选择版块", board != null, { boarding = true })
-                for (tag in shown) Chip("#$tag ×", true, { if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag })
-                if (shown.size < 5) Chip("添加标签", false, { tagging = true })
-            }
-            // Who wins is told to all, so nobody in a lottery is anonymous.
-            if (kind != "lottery") if (masks || draft.author_anonymous || draft.anonymous_replies) {
-                Toggle("匿名发布", "名字显示为「匿名鼠」，发布后不能更改，管理员仍可查看身份", draft.author_anonymous) { masks = true; draft = draft.copy(author_anonymous = it) }
-                Toggle("回复匿名", "回复者均不显示名字，适合较为敏感的话题", draft.anonymous_replies) { masks = true; draft = draft.copy(anonymous_replies = it) }
-            } else TextAction("匿名", { masks = true }, color = colors.soft)
-            if (barred != null) Words(barred, Modifier.padding(vertical = 8.dp), Type.small, colors.clay)
-            else if (kind == "question") Words("发布问答帖消耗 1 鼠币，当前余额 $coins", Modifier.padding(vertical = 8.dp), Type.small, colors.soft)
         } }
-        Still(paper.going || !begun) { Column { FormatBar(composer, Modifier.navigationBarsPadding()) } }
+        // What goes with it, above the keyboard where a thumb is.
+        Still(paper.going || !begun) { Column(Modifier.navigationBarsPadding()) {
+            if (barred != null) Words(barred, Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.small, colors.red)
+            else if (kind == "question") Words("消耗 1 鼠币，余额 $coins", Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.tiny, colors.soft)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+                Chip(board?.name ?: "选择版块", false, { boarding = true }, icon = Icons.Down)
+                // Who wins is told to all, so nobody in a lottery is anonymous.
+                if (kind != "lottery") Chip("匿名", draft.author_anonymous || draft.anonymous_replies, { masks = true }, icon = Icons.EyeOff)
+                for (tag in shown) Chip("#$tag", true, { if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag }, icon = Icons.Close)
+                if (shown.size < 5) Chip("标签", false, { tagging = true }, icon = Icons.Plus)
+            }
+            FormatBar(composer)
+        } }
     }
     if (asking) Ask(
         "有一份未完成的草稿", "继续草稿", { asking = false; begun = true }, { asking = false; navigator.back() },
@@ -252,8 +254,12 @@ fun WritePage(screen: Screen.Write) {
     if (dropping) Ask("放弃这份草稿？", "删除", { dropping = false; paper.discard(); navigator.back() }, { dropping = false }, "草稿将被删除。直接返回则会保留草稿", danger = true, no = "继续编辑")
     if (boarding) Sheet({ boarding = false }, "选择版块", full = true) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            for (item in open) SheetItem(item.name, { boarding = false; draft = draft.copy(board = item.slug) }, note = item.description.ifEmpty { null }, on = item == board)
+            for (item in open) SheetPick(item.name, item == board, { boarding = false; draft = draft.copy(board = item.slug) }, item.description.ifEmpty { null })
         }
+    }
+    if (masks) Sheet({ masks = false }, "匿名") {
+        Toggle("匿名发布", "显示为「匿名鼠」，发布后不能更改，管理员可查看身份", draft.author_anonymous, padding = 22.dp) { draft = draft.copy(author_anonymous = it) }
+        Toggle("回复匿名", "回复者均不显示名字", draft.anonymous_replies, padding = 22.dp) { draft = draft.copy(anonymous_replies = it) }
     }
     if (tagging) TagSheet(tags?.value.orEmpty(), shown, { tagging = false }) { tag -> draft = draft.copy(tags = if (tag in draft.tags) draft.tags - tag else draft.tags + tag); paper.let -= tag }
 }

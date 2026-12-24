@@ -5,11 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.view.textclassifier.TextClassifier
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -38,6 +39,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,6 +56,7 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Hits
 import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Place
+import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.SearchHit
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Writer
@@ -65,27 +69,37 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.schools.ProgramRow
 import cn.mousebaoyan.mousepocket.ui.Avatar
+import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Field
+import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.Pill
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.flies
+import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberListOf
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.screenFor
+import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -154,7 +168,7 @@ fun SearchPage(start: String) {
     val focus = remember { FocusRequester() }
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val places by pocket.schools.places.collectAsStateWithLifecycle()
-    val content by pocket.schools.content.collectAsStateWithLifecycle()
+    val content by pocket.library.content.collectAsStateWithLifecycle()
     val cohort = choices.cohort ?: currentCohort(now)
     val programs = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
     val tags by rememberKept(Keys.tags)
@@ -183,54 +197,45 @@ fun SearchPage(start: String) {
         navigator.open(screen)
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(colors.ground).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = EDGE, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Back, "返回", { navigator.back() })
             Field(
-                typed, "搜索学校、项目、帖子和群友", Modifier.weight(1f).flies("search", words = true).focusRequester(focus), keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
+                typed, "搜索学校、项目、帖子和群友", Modifier.weight(1f).focusRequester(focus), minHeight = 50.dp, shape = CircleShape, back = colors.card, keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
                 trail = { if (query.isNotEmpty()) Tap(Icons.Close, "清空", { typed.clearText(); focus.requestFocus() }, size = 16.dp, color = colors.soft) },
             )
         }
-        Rule()
         if (query.isEmpty()) return@Column Before(searches?.value.orEmpty(), follows.map { it.school.name }.distinct(), places, onPick = { typed.setTextAndPlaceCursorAtEnd(it) }, onSchool = { go(Screen.School(it)) })
         val answer = found?.takeIf { it.query == query }
-        LazyColumn(Modifier.weight(1f), rememberListOf(query), contentPadding = PaddingValues(bottom = 20.dp)) {
+        LazyColumn(Modifier.weight(1f), rememberListOf(query), contentPadding = listPadding()) {
             top()
-            mine(here, now, plan.mapTo(HashSet()) { it.program.id }, ::go)
+            mine(here, now, plan.associateBy { it.program.id }, ::go)
             error?.let { item("error") { Words(it, Modifier.padding(EDGE), Type.small, colors.soft) } }
             val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.query) }.orEmpty()
             if (threads.isNotEmpty()) {
-                item("threads") { Heading("帖子", Modifier.padding(horizontal = EDGE)) }
-                items(threads, key = { "thread ${it.thread.id}" }) { hit -> HitRow(hit, query, now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
+                item("threads") { Heading("帖子", Modifier.padding(horizontal = 24.dp)) }
+                sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, query, now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
             }
-            if (answer?.next != null) item("more") { TextAction("加载更多帖子", searching::more, Modifier.fillMaxWidth().padding(horizontal = EDGE)) }
+            if (answer?.next != null) item("more") { Unfold("加载更多帖子", false, searching::more) }
             val people = answer?.people.orEmpty()
             if (people.isNotEmpty()) {
-                item("people") { Heading("群友", Modifier.padding(horizontal = EDGE)) }
-                items(people, key = { "user ${it.id}" }) { user ->
-                    Row(Modifier.fillMaxWidth().clickable { go(Screen.User(user.id)) }.padding(horizontal = EDGE, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Avatar(user, 34.dp)
-                        Words(user.display_name, lines = 1)
-                    }
-                }
+                item("people") { Heading("群友", Modifier.padding(horizontal = 24.dp)) }
+                sliced(people, { "user ${it.id}" }) { user -> Item(user.display_name, onClick = { go(Screen.User(user.id)) }, lead = { Avatar(user, 40.dp) }, lines = 1) }
             }
             if (here.reads.isNotEmpty()) {
-                item("reads") { Heading("经验和资源", Modifier.padding(horizontal = EDGE)) }
-                items(here.reads.take(6), key = { it.url }) { read ->
-                    Column(Modifier.fillMaxWidth().clickable { go(Screen.Web(BuildConfig.HOME + read.url)) }.padding(horizontal = EDGE, vertical = 9.dp)) {
-                        Words(read.title, style = Type.item, lines = 2)
-                        Words(listOf(read.kind, read.about).filter { it.isNotEmpty() }.joinToString("，"), style = Type.small, color = colors.soft, lines = 1)
-                    }
+                item("reads") { Heading("保研资料", Modifier.padding(horizontal = 24.dp)) }
+                sliced(here.reads.take(6), { it.url }) { read ->
+                    Item(read.title, onClick = { screenFor(BuildConfig.HOME + read.url)?.let(::go) }, about = listOf(read.kind, read.about).filter { it.isNotEmpty() }.joinToString("，"), lead = { Lead(Icons.Book, Tone.SUN) }, aboutLines = 1)
                 }
             }
             item("ask") {
-                Column(Modifier.padding(horizontal = EDGE).padding(top = 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", style = Type.small, color = colors.soft)
-                    TextAction("发帖提问", {
+                    Pill("发帖提问", {
                         // Schools and directions recognised become the question's tags.
                         val about = places.mentioned(query).mapNotNull { it.tag?.name }.take(3)
                         signIn.then { go(Screen.Write(tags = about, title = query)) }
-                    })
+                    }, look = Look.QUIET)
                 }
             }
         }
@@ -238,38 +243,36 @@ fun SearchPage(start: String) {
 }
 
 /** Schools, colleges, programs and tags the phone has. */
-private fun LazyListScope.mine(here: Hits, now: Long, planned: Set<Int>, go: (Screen) -> Unit) {
-    items(here.places.take(4), key = { "place ${it.name}" }) { place ->
-        Row(Modifier.fillMaxWidth().clickable { go(Screen.School(place.name)) }.padding(horizontal = EDGE, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            SchoolLogo(place.name, place.school?.logo, 38.dp)
-            Column(Modifier.weight(1f)) {
-                Words(place.name, weight = FontWeight.Medium, lines = 1)
-                Words(listOfNotNull(place.school?.let { "${it.colleges.size} 个学院" }, "${place.threads} 个帖子".takeIf { place.threads > 0 }).joinToString("，"), style = Type.small, color = colors.soft)
-            }
-            Mark(Icons.Next, 17.dp, colors.soft)
-        }
+private fun LazyListScope.mine(here: Hits, now: Long, planned: Map<Int, Planned>, go: (Screen) -> Unit) {
+    if (here.places.isNotEmpty() || here.colleges.isNotEmpty()) item("places") { Heading("院校", Modifier.padding(horizontal = 24.dp), top = 6.dp) }
+    val found = here.places.take(4).map { it to null } + here.colleges.take(5).map { null to it }
+    sliced(found, { (place, college) -> place?.let { "place ${it.name}" } ?: "college ${college!!.second.id}" }) { (place, college) ->
+        if (place != null) Found(
+            place.name, { go(Screen.School(place.name)) }, place, listOfNotNull(place.school?.let { "${it.colleges.size} 个学院" }, "${place.threads} 个帖子".takeIf { place.threads > 0 }).joinToString("，"),
+        ) else college?.let { (school, it) -> Found(it.name, { go(Screen.College(it.id)) }, Place(school.name, school, emptyList()), school.name) }
     }
-    items(here.programs.take(if (here.places.isEmpty()) 8 else 3), key = { "program ${it.id}" }) { ProgramRow(it, now, it.id in planned) { go(Screen.Program(it.id, it)) } }
-    items(here.colleges.take(5), key = { "college ${it.second.id}" }) { (school, college) ->
-        Row(Modifier.fillMaxWidth().clickable { go(Screen.College(college.id)) }.padding(horizontal = EDGE, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            SchoolLogo(school.name, school.logo, 38.dp)
-            Column {
-                Words(college.name, lines = 1)
-                Words(school.name, style = Type.small, color = colors.soft, lines = 1)
-            }
-        }
-    }
+    if (here.programs.isNotEmpty()) item("programs") { Heading("项目", Modifier.padding(horizontal = 24.dp)) }
+    sliced(here.programs.take(if (here.places.isEmpty()) 8 else 3), { "program ${it.id}" }) { ProgramRow(it, now, planned[it.id]) { go(Screen.Program(it.id, it)) } }
     if (here.tags.isNotEmpty()) item("tags") {
-        FlowRow(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(8.dp)) { for (tag in here.tags.take(6)) Chip("#${tag.name}", false, { go(Screen.Threads(tag.name, tag = tag.name)) }) }
+        Heading("标签", Modifier.padding(horizontal = 24.dp))
+        FlowRow(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) { for (tag in here.tags.take(6)) Chip("#${tag.name}", false, { go(Screen.Threads(tag.name, tag = tag.name)) }) }
     }
 }
 
+/** To a school, by its emblem, or a college of it. */
+@Composable
+private fun Found(title: String, onClick: () -> Unit, of: Place, about: String) =
+    Item(title, onClick = onClick, about = about.ifEmpty { null }, lead = { SchoolLogo(of.name, of.school?.logo, 40.dp) }, lines = 1, aboutLines = 1) { Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f)) }
+
 @Composable
 private fun HitRow(hit: SearchHit, query: String, now: Long, onOpen: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 10.dp)) {
-        Text(lit(hit.thread.title, query), style = Type.item, color = colors.ink, maxLines = 2)
-        Text(lit(hit.snippet, query), style = Type.small, color = colors.soft, maxLines = 2)
-        Words("${hit.thread.board.name}，${hit.thread.reply_count} 条回复，${ago(hit.thread.last_post_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(14.dp)) {
+        Avatar(hit.thread.author, 40.dp, seed = hit.thread.id)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            Text(lit(hit.thread.title, query), style = Type.item, color = colors.ink, maxLines = 2)
+            Text(lit(hit.snippet, query), style = Type.small, color = colors.soft, maxLines = 2)
+            Words("${hit.thread.board.name}，${hit.thread.reply_count} 条回复，${ago(hit.thread.last_post_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
+        }
     }
 }
 
@@ -298,22 +301,21 @@ private fun Before(searches: List<String>, mine: List<String>, places: List<Plac
     val pocket = context.pocket
     val navigator = LocalNavigator.current
     val link = remember { context.hasLink() }
-    Column(Modifier.padding(horizontal = EDGE)) {
+    Column {
         // Reading what was copied shows a notice, so only when asked to.
-        if (link) TextAction("打开已复制的链接", {
+        if (link) Card { Go("打开已复制的链接", {
             val url = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { Regex("https?://\\S+").find(it)?.value }
             if (url != null) navigator.openLink(context, url)
-        })
+        }, Icons.Link) }
         if (searches.isNotEmpty()) {
-            Heading("最近搜索", action = "清空", onAction = { pocket.scope.launch { pocket.store.remove(Keys.searches) } })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (search in searches) Chip(search, false, { onPick(search) }) }
-        }
-        if (mine.isNotEmpty()) {
-            Heading("关注的学校")
-            for (name in mine.take(6)) Row(Modifier.fillMaxWidth().clickable { onSchool(name) }.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                SchoolLogo(name, places.find { it.name == name }?.school?.logo, 30.dp)
-                Words(name)
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = SIDE + 10.dp, top = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Words("最近搜索", Modifier.semantics { heading() }, Type.section)
+                TextAction("清空", { pocket.scope.launch { pocket.store.remove(Keys.searches) } }, color = colors.soft)
             }
+            FlowRow(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) { for (search in searches) Chip(search, false, { onPick(search) }) }
+        }
+        if (mine.isNotEmpty()) Card(title = "关注的学校") {
+            for (name in mine.take(6)) Item(name, onClick = { onSchool(name) }, lead = { SchoolLogo(name, places.find { it.name == name }?.school?.logo, 36.dp) })
         }
     }
 }

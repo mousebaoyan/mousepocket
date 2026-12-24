@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -25,9 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,25 +46,28 @@ import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
-import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pullable
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Slidable
 import cn.mousebaoyan.mousepocket.ui.Slide
 import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberListOf
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.screenFor
+import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
 import kotlinx.coroutines.launch
 
@@ -84,22 +85,21 @@ fun InboxPage() {
     val list = rememberListOf(filter)
     val near by remember(list) { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(near, entries.size) { if (near && kept != null) pocket.scope.launch { pocket.messages.more() } }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar("消息") { if (unread > 0) TextAction("全部标为已读", { pocket.scope.launch { pocket.messages.markAllRead() } }, Modifier.padding(horizontal = 12.dp)) }
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = EDGE), Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = SIDE + 4.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
             for (item in InboxFilter.entries) Chip(item.label, item == filter, { filter = item })
         }
-        Rule(Modifier.padding(top = 4.dp))
         Stale(refresh, kept?.at, other = entries.isNotEmpty())
         Pullable(refresh, Modifier.weight(1f)) {
             val shown = entries.filter { it.fits(filter) }
             if (kept == null && entries.isEmpty()) return@Pullable Unfetched(refresh)
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = listPadding()) {
                 top()
                 if (shown.isEmpty()) item { Blank("暂无消息。他人的回复和学院通知会显示在这里") }
-                items(shown, key = { it.key }) { entry ->
+                sliced(shown, { it.key }) { entry ->
                     fun read() = pocket.scope.launch { pocket.messages.markRead(entry) }
-                    Slidable(null, if (entry.unread) Slide("标为已读", Icons.Eye) { read() } else null, Modifier.animateItem()) {
+                    Slidable(if (entry.unread) Slide("标为已读", Icons.Eye) { read() } else null, ground = colors.card) {
                         EntryRow(entry, now) {
                             read()
                             when (entry) {
@@ -108,7 +108,6 @@ fun InboxPage() {
                             }
                         }
                     }
-                    Rule(Modifier.padding(horizontal = EDGE))
                 }
             }
         }
@@ -117,8 +116,7 @@ fun InboxPage() {
 
 private fun Notification.screen(floor: Int?): Screen? = when {
     thread != null -> Screen.Thread(thread!!.id, floor, title = thread!!.title)
-    type == "badge" -> data["badge_id"]?.let { Screen.Web("${BuildConfig.FORUM}/badges/$it") }
-    type == "sponsor" -> Screen.Web("${BuildConfig.FORUM}/sponsor")
+    type == "badge" -> Screen.Badges(data["badge_id"]?.toIntOrNull())
     type == "level" -> Screen.Me
     else -> null
 }
@@ -126,42 +124,35 @@ private fun Notification.screen(floor: Int?): Screen? = when {
 @Composable
 private fun EntryRow(entry: Entry, now: Long, onOpen: () -> Unit) {
     Box(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        if (entry.unread) Box(Modifier.offset(x = 6.dp, y = 22.dp).size(6.dp).background(colors.sun, CircleShape))
-        Row(Modifier.padding(horizontal = EDGE, vertical = 11.dp), Arrangement.spacedBy(12.dp)) {
+        if (entry.unread) Box(Modifier.offset(x = 5.dp, y = 28.dp).size(7.dp).background(colors.sun, CircleShape))
+        Row(Modifier.padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(14.dp)) {
             when (entry) {
                 is Entry.OfThread -> {
                     val first = entry.first
-                    first.actor?.let { Avatar(it, 36.dp) } ?: Badge(Icons.Trophy)
-                    Column(Modifier.weight(1f)) {
-                        Top(first.said(), ago(entry.at, now), entry.unread)
-                        if (first.quote().isNotEmpty()) Words(first.quote(), style = Type.small, lines = 2)
-                        val more = entry.items.size - 1
-                        val about = listOfNotNull(first.thread?.title?.ifEmpty { null }, "还有 $more 条".takeIf { more > 0 })
-                        if (about.isNotEmpty()) Words(about.joinToString("，"), style = Type.tiny, color = colors.soft, lines = 1)
-                    }
+                    first.actor?.let { Avatar(it, 40.dp) } ?: Lead(if (first.type == "badge") Icons.Trophy else Icons.Bell, Tone.SUN)
+                    val more = entry.items.size - 1
+                    val from = listOfNotNull(first.thread?.title?.ifEmpty { null }, "还有 $more 条".takeIf { more > 0 }).joinToString("，")
+                    Told(first.said(), first.quote(), from, ago(entry.at, now), entry.unread)
                 }
                 is Entry.OfClock -> {
-                    Badge(if (entry.message.kind.startsWith("deadline")) Icons.Clock else Icons.Bell)
-                    Column(Modifier.weight(1f)) {
-                        val (first, then) = entry.message.told(entry.program, now)
-                        Top(first, ago(entry.at, now), entry.unread)
-                        if (then.isNotEmpty()) Words(then, style = Type.small, color = colors.soft, lines = 3)
-                    }
+                    if (entry.message.kind.startsWith("deadline")) Lead(Icons.Clock, Tone.ROSE) else Lead(Icons.Cap)
+                    val (first, then) = entry.message.told(entry.program, now)
+                    Told(first, then, "", ago(entry.at, now), entry.unread)
                 }
             }
         }
     }
 }
 
+/** What happened, what was said with it, and where. */
 @Composable
-private fun Badge(icon: ImageVector) {
-    Box(Modifier.size(36.dp).background(colors.clayWash, CircleShape), Alignment.Center) { Mark(icon, 19.dp, colors.clay) }
-}
-
-@Composable
-private fun Top(text: String, time: String, unread: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Words(text, Modifier.weight(1f).alignByBaseline(), lines = 2, weight = if (unread) FontWeight.SemiBold else null)
-        Words(time, Modifier.alignByBaseline(), Type.tiny, colors.soft)
+private fun RowScope.Told(text: String, more: String, from: String, time: String, unread: Boolean) {
+    Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Words(text, Modifier.weight(1f).alignByBaseline(), Type.item, lines = 2, weight = if (unread) FontWeight.SemiBold else FontWeight.Normal)
+            Words(time, Modifier.alignByBaseline(), Type.tiny, colors.soft)
+        }
+        if (more.isNotEmpty()) Words(more, style = Type.small, color = colors.soft, lines = 3)
+        if (from.isNotEmpty()) Words(from, style = Type.tiny, color = colors.soft, lines = 1)
     }
 }

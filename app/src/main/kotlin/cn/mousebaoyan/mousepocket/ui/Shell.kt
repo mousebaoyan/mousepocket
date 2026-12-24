@@ -1,17 +1,8 @@
 package cn.mousebaoyan.mousepocket.ui
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,12 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
@@ -60,14 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberDecoratedNavEntries
-import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import androidx.navigation3.scene.Scene
-import androidx.navigation3.ui.NavDisplay
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -76,7 +68,12 @@ import cn.mousebaoyan.mousepocket.forum.ThreadPage
 import cn.mousebaoyan.mousepocket.forum.ThreadsPage
 import cn.mousebaoyan.mousepocket.forum.WritePage
 import cn.mousebaoyan.mousepocket.inbox.InboxPage
+import cn.mousebaoyan.mousepocket.library.LibraryPage
+import cn.mousebaoyan.mousepocket.library.ReadPage
+import cn.mousebaoyan.mousepocket.login.JoinPage
 import cn.mousebaoyan.mousepocket.login.LoginSheet
+import cn.mousebaoyan.mousepocket.me.BadgesPage
+import cn.mousebaoyan.mousepocket.me.CoinsPage
 import cn.mousebaoyan.mousepocket.me.DraftsPage
 import cn.mousebaoyan.mousepocket.me.FollowsPage
 import cn.mousebaoyan.mousepocket.me.FriendsPage
@@ -92,8 +89,10 @@ import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.remind.Notices
 import cn.mousebaoyan.mousepocket.schools.CollegeScreen
 import cn.mousebaoyan.mousepocket.schools.ProgramPage
+import cn.mousebaoyan.mousepocket.schools.RequestsPage
 import cn.mousebaoyan.mousepocket.schools.SchoolPage
 import cn.mousebaoyan.mousepocket.schools.SchoolsPage
+import cn.mousebaoyan.mousepocket.schools.SnapshotPage
 import cn.mousebaoyan.mousepocket.search.SearchPage
 import cn.mousebaoyan.mousepocket.today.TodayPage
 import cn.mousebaoyan.mousepocket.today.Welcome
@@ -146,22 +145,7 @@ fun Shell(arrivals: Channel<Intent>) {
         Surface(Modifier.fillMaxSize(), color = colors.paper, contentColor = colors.ink) {
             if (!choices.welcomed) return@Surface Welcome()
             Box {
-                val wide = isWide()
-                SharedTransitionLayout {
-                    CompositionLocalProvider(LocalSharing provides this) {
-                        key(navigator) {
-                            NavDisplay(
-                                entries = entriesOf(navigator, pages),
-                                sceneStrategies = remember(wide) { if (wide) listOf(SideBySide()) else emptyList() },
-                                sharedTransitionScope = this,
-                                onBack = { navigator.back() },
-                                transitionSpec = { moveIn() },
-                                popTransitionSpec = { moveOut() },
-                                predictivePopTransitionSpec = { moveOut() },
-                            )
-                        }
-                    }
-                }
+                key(navigator) { PageStack(navigator, pages) }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 64.dp)) {
                     Snackbar(it, containerColor = colors.ink, contentColor = colors.paper, actionColor = colors.apricot, shape = RoundedCornerShape(16.dp))
                 }
@@ -189,7 +173,7 @@ private fun Besides() {
     var later by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         news = pocket.updates.news()
-        pocket.always.launch { pocket.updates.check() }
+        if (pocket.choices.now.looksForUpdates) pocket.always.launch { pocket.updates.check() }
     }
     LifecycleResumeEffect(Unit) {
         // Kept on the way out to the form, so in front again with it is coming back from there.
@@ -230,64 +214,39 @@ private fun Besides() {
 }
 
 private val pages: (NavKey) -> NavEntry<NavKey> = entryProvider {
-    entry<Screen.Today>({ Tab.TODAY.name }) { WithTabs(Tab.TODAY) { TodayPage() } }
-    entry<Screen.Forum>({ Tab.FORUM.name }) { WithTabs(Tab.FORUM) { ForumPage() } }
-    entry<Screen.Schools>({ Tab.SCHOOLS.name }) { WithTabs(Tab.SCHOOLS) { SchoolsPage() } }
-    entry<Screen.Me>({ Tab.ME.name }) { WithTabs(Tab.ME) { MePage() } }
-    entry<Screen.Thread>({ "thread ${it.id} ${it.floor}" }) { ThreadPage(it) }
+    entry<Screen.Today>({ Tab.TODAY.name }) { TodayPage() }
+    entry<Screen.Forum>({ Tab.FORUM.name }) { ForumPage() }
+    entry<Screen.Schools>({ Tab.SCHOOLS.name }) { SchoolsPage() }
+    entry<Screen.Me>({ Tab.ME.name }) { MePage() }
+    entry<Screen.Thread>({ it.page }) { ThreadPage(it) }
     entry<Screen.Threads> { ThreadsPage(it) }
     entry<Screen.School> { SchoolPage(it) }
     entry<Screen.College> { CollegeScreen(it) }
-    entry<Screen.Program>({ "program ${it.id}" }) { ProgramPage(it) }
+    entry<Screen.Program>({ it.page }) { ProgramPage(it) }
     entry<Screen.User> { UserPage(it.id) }
-    entry<Screen.Search> { SearchPage(it.query) }
+    entry<Screen.Search>(metadata = mapOf(FADES to true)) { SearchPage(it.query) }
     entry<Screen.Write> { WritePage(it) }
     entry<Screen.Inbox> { InboxPage() }
     entry<Screen.Drafts> { DraftsPage() }
     entry<Screen.Follows> { FollowsPage() }
     entry<Screen.Friends> { FriendsPage() }
     entry<Screen.Settings> { SettingsPage(it.page) }
-    entry<Screen.Images>(metadata = mapOf(WHOLE to true)) { ImagesPage(it) }
+    entry<Screen.Images>(metadata = mapOf(WHOLE to true, FADES to true)) { ImagesPage(it) }
+    entry<Screen.Library> { LibraryPage(it) }
+    entry<Screen.Read> { ReadPage(it) }
+    entry<Screen.Join> { JoinPage() }
+    entry<Screen.Badges> { BadgesPage(it.id) }
+    entry<Screen.Coins> { CoinsPage() }
+    entry<Screen.Requests> { RequestsPage(it.school) }
+    entry<Screen.Snapshot> { SnapshotPage(it.id) }
     entry<Screen.Web> { WebPage(it.url) }
 }
 
-/** The pages of the tab that is open, over 今天, where back leads from the others. */
+/** The four at the bottom. */
 @Composable
-private fun entriesOf(navigator: Navigator, pages: (NavKey) -> NavEntry<NavKey>): List<NavEntry<NavKey>> {
-    val stacks = Tab.entries.associateWith { tab ->
-        key(tab) {
-            rememberDecoratedNavEntries(
-                navigator.stackOf(tab), listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()), pages,
-            )
-        }
-    }
-    val open = stacks.getValue(navigator.tab)
-    return if (navigator.tab == Tab.TODAY) open else stacks.getValue(Tab.TODAY).take(1) + open
-}
-
-private typealias Moving = AnimatedContentTransitionScope<Scene<NavKey>>
-
-/** Between the four at the bottom nothing moves: they are places side by side, not one in another. */
-private fun Moving.amongTabs() = listOf(initialState, targetState).all { it.key in ROOTS }
-
-private fun Moving.moveIn(): ContentTransform =
-    if (amongTabs()) EnterTransition.None togetherWith ExitTransition.None
-    else (slideInHorizontally(spring(stiffness = 700f)) { it / 5 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 8 } + fadeOut())
-
-private fun Moving.moveOut(): ContentTransform =
-    if (amongTabs()) EnterTransition.None togetherWith ExitTransition.None
-    else (slideInHorizontally(spring(stiffness = 700f)) { -it / 8 } + fadeIn()) togetherWith (slideOutHorizontally { it / 5 } + fadeOut())
-
-@Composable
-private fun WithTabs(tab: Tab, page: @Composable () -> Unit) {
-    // Beside another page the four are down the side of both.
-    if (LocalWide.current) return Box(Modifier.navigationBarsPadding()) { page() }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { page() }
-        Rule()
-        Row(Modifier.fillMaxWidth().background(colors.paper).navigationBarsPadding().padding(horizontal = 10.dp), Arrangement.SpaceAround) {
-            for (item in Tab.entries) TabItem(item, item == tab, Modifier.weight(1f))
-        }
+fun TabBar(navigator: Navigator) {
+    Row(Modifier.fillMaxWidth().background(colors.card).navigationBarsPadding().padding(horizontal = 8.dp), Arrangement.SpaceAround) {
+        for (tab in Tab.entries) TabItem(tab, tab == navigator.tab, Modifier.weight(1f))
     }
 }
 
@@ -297,8 +256,11 @@ fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier) {
     val pocket = LocalContext.current.pocket
     val navigator = LocalNavigator.current
     val color = if (on) colors.ink else colors.soft
-    Box(modifier.heightIn(min = 56.dp).clickable(null, null, role = Role.Tab) { navigator.pick(tab) }.semantics { selected = on }, Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // The ground under the one that is open grows from its middle.
+    val wide by animateFloatAsState(if (on) 1f else 0f, spring(0.8f, 500f), label = "wide")
+    val wash = colors.apricot
+    Box(modifier.heightIn(min = 66.dp).clickable(null, null, role = Role.Tab) { navigator.pick(tab) }.semantics { selected = on }, Alignment.Center) {
+        Column(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
             val fill = if (on) colors.apricot else null
             val icon = remember(on, color, fill) {
                 when (tab) {
@@ -308,15 +270,20 @@ fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier) {
                     Tab.ME -> Icons.me(fill, color)
                 }
             }
-            Image(rememberVectorPainter(icon), null, Modifier.size(25.dp))
-            Words(tab.label, style = Type.tiny.copy(fontSize = 11.sp), color = color, weight = if (on) FontWeight.SemiBold else null)
+            Box(
+                Modifier.size(58.dp, 32.dp).drawBehind {
+                    val half = size.width / 2 * wide
+                    drawRoundRect(wash.copy(alpha = 0.4f * wide.coerceIn(0f, 1f)), Offset(size.width / 2 - half, 0f), Size(half * 2, size.height), CornerRadius(size.height / 2))
+                }, Alignment.Center,
+            ) { Image(rememberVectorPainter(icon), null, Modifier.size(25.dp)) }
+            Words(tab.label, style = Type.tiny, color = color, weight = if (on) FontWeight.SemiBold else FontWeight.Medium)
         }
         // 今天 has the bell itself.
         if (tab != Tab.TODAY || on) return@Box
         val unread by pocket.messages.unread.collectAsStateWithLifecycle()
         if (unread > 0) Words(
             if (unread > 99) "99+" else "$unread",
-            Modifier.align(Alignment.TopCenter).offset(x = 15.dp, y = 4.dp).background(colors.sun, CircleShape).widthIn(min = 16.dp).padding(horizontal = 4.dp)
+            Modifier.align(Alignment.TopCenter).offset(x = 15.dp, y = 5.dp).background(colors.sun, CircleShape).widthIn(min = 16.dp).padding(horizontal = 4.dp)
                 .semantics { contentDescription = "$unread 条未读消息" },
             Type.tiny.copy(fontSize = 11.sp), Color(0xFF1F2A28), weight = FontWeight.SemiBold,
         )

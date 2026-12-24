@@ -12,8 +12,8 @@ import cn.mousebaoyan.mousepocket.core.parseBody
 data class Floor(
     val post: Post,
     val blocks: List<Block>,
-    /** A bubble; what is longer fills the width like an article. */
-    val short: Boolean,
+    /** More than a few words, or lists and tables: its bubble takes all the room there is. */
+    val wide: Boolean,
     /** Goes on under the same name as the one before. */
     val follows: Boolean,
     /** Long after the one before, so when it was said comes first. */
@@ -25,19 +25,19 @@ data class Floor(
 private const val TOGETHER = 3 * 60
 private const val APART = 10 * 60
 
-/** [title] is the thread's, which articles often open with once more. */
-fun layOut(posts: List<Post>, title: String? = null): List<Floor> {
-    var before: Floor? = null
+/** [title] is the thread's, which articles often open with once more; [last] is the floor right before these. */
+fun layOut(posts: List<Post>, title: String? = null, last: Floor? = null): List<Floor> {
+    var before = last
     return posts.map { post ->
         val body = post.html?.let(::bodyOf).orEmpty()
         val blocks = if (post.floor == 1 && (body.firstOrNull() as? Block.Heading)?.text?.text?.trim() == title) body.drop(1) else body
         val last = before
         val gap = last?.let { post.created_at - it.post.created_at }
         val timed = gap == null || gap >= APART || gap < 0
-        val short = !post.deleted && !post.members_only && post.status == "visible" && blocks.isShort()
-        val follows = last != null && !timed && gap < TOGETHER && short && last.short && same(last.post.author, post.author)
-        val quotes = post.reply_to != null && post.reply_to!!.floor != last?.post?.floor
-        Floor(post, blocks, short, follows, timed, quotes).also { before = it }
+        // The first is the article all others are about.
+        val follows = last != null && last.post.floor > 1 && !timed && gap < TOGETHER && last.blocks.isNotEmpty() && same(last.post.author, post.author)
+        val quotes = post.reply_to != null && post.reply_to!!.floor.let { it > 1 && it != last?.post?.floor }
+        Floor(post, blocks, !blocks.isShort(), follows, timed, quotes).also { before = it }
     }
 }
 

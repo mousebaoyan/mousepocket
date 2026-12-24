@@ -8,6 +8,7 @@ import android.util.Log
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
+import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.data.ChoiceStore
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.PhoneDb
@@ -15,13 +16,16 @@ import cn.mousebaoyan.mousepocket.data.Sessions
 import cn.mousebaoyan.mousepocket.data.Stay
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.data.httpClient
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.Drafts
 import cn.mousebaoyan.mousepocket.forum.Papers
 import cn.mousebaoyan.mousepocket.forum.Pictures
 import cn.mousebaoyan.mousepocket.forum.Threads
 import cn.mousebaoyan.mousepocket.forum.repliesTo
 import cn.mousebaoyan.mousepocket.inbox.Messages
+import cn.mousebaoyan.mousepocket.library.Library
 import cn.mousebaoyan.mousepocket.login.Account
 import cn.mousebaoyan.mousepocket.me.People
 import cn.mousebaoyan.mousepocket.plan.Plans
@@ -49,6 +53,7 @@ import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
+import java.io.FileNotFoundException
 import java.io.IOException
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -82,6 +87,7 @@ class App : Application(), SingletonImageLoader.Factory {
         thread {
             warmed()
             pocket.schools.places.value
+            pocket.warmRest()
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var shown = 0
@@ -156,12 +162,11 @@ class Pocket(val context: App) {
     }
 
     val choices = ChoiceStore(context)
-    val store = Store(PhoneDb(context), always)
+    val store = Store(PhoneDb(context), always, since = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime / 1000)
     val sessions = Sessions(context)
     val client = httpClient(sessions)
     val forum = Site(BuildConfig.FORUM, "讨论", client)
     val clock = Site(BuildConfig.CLOCK, "院校", client)
-    val home = Site(BuildConfig.HOME, "经验和资源", client)
 
     /** Who is signed in, and what waits for someone to be. */
     val signIn = SignIn()
@@ -173,7 +178,15 @@ class Pocket(val context: App) {
     /** What is being written. */
     val papers = Papers(this)
     val people = People(store, forum, sync)
-    val schools = Schools(store, clock, home, account, sync)
+    val schools = Schools(store, clock, account, sync)
+    val library = Library(store, Site(BuildConfig.HOME, "保研资料", client)) { file ->
+        try {
+            context.assets.open("home$file").bufferedReader().use { it.readText() }
+        } catch (_: FileNotFoundException) {
+            // Written since the app was built.
+            null
+        }
+    }
     val plans = Plans(store, clock, account, sync, scope)
     val messages = Messages(store, forum, clock, account, sync, scope)
     val notices = Notices(this)
@@ -181,6 +194,9 @@ class Pocket(val context: App) {
     val listener by lazy { Listener(this) }
     val calendar = DeviceCalendar(this)
     val updates = Updates(this)
+
+    /** The files of the emblems that came with the app. */
+    val emblems: Set<String> by lazy { context.assets.list("logos").orEmpty().toSet() }
 
     init {
         threads.onRead = { id, floors -> with(messages) { readIn(id, floors) } }
@@ -244,13 +260,18 @@ class Pocket(val context: App) {
     /** Reads what the first page shows into memory. */
     fun warm() {
         store.warm(Keys.me, Keys.newThreads, Keys.plan, Keys.notifications, Keys.messages, Keys.follows, Keys.home, Keys.schools, Keys.tags, Keys.seen, Keys.threads(UNANSWERED), Keys.threads(UNREAD))
-        listOf(account.me, plans.plan, messages.entries, messages.unread, schools.content, schools.follows).forEach { it.value }
+        listOf(account.me, plans.plan, messages.entries, messages.unread, library.content, schools.follows).forEach { it.value }
         topicsOf(store.peek(Keys.newThreads)?.value, mySchools(schools.follows.value, choices.now)).firstOrNull()?.let { store.warm(Keys.posts(it.id)) }
         signIn.know(store.peek(Keys.me)?.value?.id)
     }
 
-    private var allowed: Boolean? = null
+    /** And what the other three show, which are put together soon after. */
+    fun warmRest() {
+        val cohort = choices.now.cohort ?: currentCohort(now())
+        store.warm(Keys.boards, Keys.threads(ThreadQuery()), Keys.programs(cohort), Keys.expected(cohort), Keys.level, Keys.user(account.me.value?.id ?: 0))
+    }
 
+    private var allowed: Boolean? = null
     /** In front again, perhaps from the system's pages, where notifications may have been let through or held back. */
     fun looked() {
         val before = allowed
@@ -281,7 +302,7 @@ class Pocket(val context: App) {
             PlanWidget.redraw(context)
             // Schools picked in the welcome, before there was an account to follow them with.
             val picked = choices.now.picked
-            if (picked.isNotEmpty() && account.signedIn()) {
+            if (picked.isNotEmpty() && !choices.now.landed && account.signedIn()) {
                 schools.follow(picked, choices.now.directions)
                 choices.change { copy(picked = emptySet()) }
             }

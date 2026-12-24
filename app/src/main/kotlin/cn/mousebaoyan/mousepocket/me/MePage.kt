@@ -3,22 +3,16 @@ package cn.mousebaoyan.mousepocket.me
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -29,10 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
@@ -46,29 +41,39 @@ import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.ui.CARD
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
-import cn.mousebaoyan.mousepocket.ui.Heading
+import cn.mousebaoyan.mousepocket.ui.Folds
+import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
-import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Mouse
 import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.RootBar
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Tap
+import cn.mousebaoyan.mousepocket.ui.Tick
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
+import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.paged
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberPages
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.screen
 import kotlinx.coroutines.launch
 
 /** 我的 (docs/experience.md §10). */
@@ -86,84 +91,66 @@ fun MePage() {
         pocket.people.open(id)
         pocket.store.take(ask = { pocket.forum.get<LevelProgress>("/users/$id/level") }) { put(Keys.level, it) }
     }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item("top") {
-            Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp, top = 4.dp), Arrangement.End, Alignment.CenterVertically) {
-                Words("我的", Modifier.weight(1f), Type.page)
-                Tap(Icons.Gear, "设置", { navigator.open(Screen.Settings()) })
-            }
-        }
-        val mine = me
-        if (mine == null) item("guest") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(22.dp)).padding(20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                Mouse(size = 66.dp)
-                Words("登录后可以回复、收藏、记录报名进度并接收提醒", style = Type.small, color = colors.soft)
-                Pill("登录", { signIn.then {} }, wide = true)
-            }
-        } else {
-            item("card") { ProfileCard(user?.value, mine.display_name, mine.avatar_url, mine.id, mine.level, mine.role, { navigator.open(Screen.User(mine.id)) }) }
-            item("level") { LevelBar(level?.value, mine.coins) }
-            item("things") {
-                Column(Modifier.padding(top = 10.dp)) {
-                    Go(Icons.Bubble, "我的帖子和回复", "${mine.counts.posted}") { navigator.open(Screen.Threads("我的帖子和回复", view = "posted")) }
-                    Go(Icons.Star, "收藏", "${mine.counts.bookmarked}") { navigator.open(Screen.Threads("收藏", view = "bookmarked")) }
-                    Go(Icons.Eye, "已读", "${mine.counts.read}") { navigator.open(Screen.Threads("已读", view = "read")) }
-                    Go(Icons.Draft, "草稿", null) { navigator.open(Screen.Drafts) }
-                    Go(Icons.Calendar, "关注的学院", null) { navigator.open(Screen.Follows) }
-                    Go(Icons.Person, "关注的人", user?.value?.stats?.following?.takeIf { it > 0 }?.toString()) { navigator.open(Screen.Friends) }
-                    Go(Icons.Trophy, "徽章", "${mine.counts.badges}") { navigator.open(Screen.Web("${BuildConfig.FORUM}/badges")) }
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
+        RootBar("我的") { Tap(Icons.Gear, "设置", { navigator.open(Screen.Settings()) }, size = 24.dp) }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+            val mine = me
+            if (mine == null) Card {
+                Cell(space = 12.dp) {
+                    Mouse(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), 72.dp)
+                    Words("登录后可以回复、收藏和记录报名进度", Modifier.fillMaxWidth(), Type.small, colors.soft, align = TextAlign.Center)
+                    Pill("登录", { signIn.then {} }, Modifier.fillMaxWidth(), wide = true)
+                }
+            } else {
+                Card {
+                    Portrait(user?.value, mine.display_name, mine.avatar_url, mine.id, standingOf(mine.level, mine.role, user?.value?.title.orEmpty()), Modifier.cell()) { navigator.open(Screen.User(mine.id)) }
+                    LevelBar(level?.value)
+                }
+                Card(title = "我的内容") {
+                    Go("帖子和回复", { navigator.open(Screen.Threads("帖子和回复", view = "posted")) }, Icons.Bubble, note = "${mine.counts.posted}")
+                    Go("收藏", { navigator.open(Screen.Threads("收藏", view = "bookmarked")) }, Icons.Star, Tone.SUN, "${mine.counts.bookmarked}")
+                    Go("已读", { navigator.open(Screen.Threads("已读", view = "read")) }, Icons.Eye, Tone.SKY, "${mine.counts.read}")
+                    Go("草稿", { navigator.open(Screen.Drafts) }, Icons.Draft, Tone.PLUM)
+                }
+                Card(title = "关注和收获") {
+                    Go("关注的学院", { navigator.open(Screen.Follows) }, Icons.Cap)
+                    Go("关注的人", { navigator.open(Screen.Friends) }, Icons.Person, Tone.SKY, user?.value?.stats?.following?.takeIf { it > 0 }?.toString())
+                    Go("徽章", { navigator.open(Screen.Badges()) }, Icons.Trophy, Tone.SUN, "${mine.counts.badges}")
+                    Go("鼠币", { navigator.open(Screen.Coins) }, Icons.Coin, Tone.ROSE, "${mine.coins}")
                 }
             }
+            Card(title = "更多") {
+                Go("保研资料", { navigator.open(Screen.Library()) }, Icons.Book, about = "经验、直播、资源和问答")
+                Go("反馈建议", { signIn.then { navigator.open(Screen.Write(board = "feedback", kind = "discussion", body = "\n\n—\n鼠兜 ${BuildConfig.VERSION_NAME}，${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}，Android ${android.os.Build.VERSION.RELEASE}")) } }, Icons.Edit, Tone.PLUM)
+            }
         }
-        item("services") {
-            Heading("鼠群服务", Modifier.padding(horizontal = EDGE))
-            Go(Icons.Open, "鼠群官网", "经验、资源、直播回放") { navigator.open(Screen.Web(BuildConfig.HOME + "/")) }
-            Go(Icons.Open, "鼠洞网页版", null) { navigator.open(Screen.Web(BuildConfig.FORUM + "/")) }
-            Go(Icons.Open, "鼠钟网页版", null) { navigator.open(Screen.Web(BuildConfig.CLOCK + "/")) }
-        }
-        item("feedback") {
-            Heading("鼠兜", Modifier.padding(horizontal = EDGE))
-            Go(Icons.Edit, "反馈建议", null) { signIn.then { navigator.open(Screen.Write(board = "feedback", kind = "discussion", body = "\n\n—\n鼠兜 ${BuildConfig.VERSION_NAME}，${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}，Android ${android.os.Build.VERSION.RELEASE}")) } }
-            Go(Icons.Gear, "设置", null) { navigator.open(Screen.Settings()) }
-        }
-    }
-}
-
-@Composable
-fun Go(icon: ImageVector, title: String, note: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 50.dp).padding(horizontal = EDGE), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Mark(icon, 21.dp, colors.soft)
-        Words(title, Modifier.weight(1f))
-        note?.let { Words(it, style = Type.small, color = colors.soft, lines = 1) }
-        Mark(Icons.Next, 16.dp, colors.soft)
-    }
-}
-
-@Composable
-private fun ProfileCard(user: User?, name: String, avatar: String?, id: Int, level: Int, role: String, onOpen: (() -> Unit)?) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(colors.bubble).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)) {
-        Portrait(user, name, avatar, id, standingOf(level, role, user?.title.orEmpty()), Modifier.padding(18.dp))
     }
 }
 
 /** How far to the next level, each thing it takes a bar of its own. */
 @Composable
-private fun LevelBar(progress: LevelProgress?, coins: Int) {
+private fun LevelBar(progress: LevelProgress?) {
+    val next = progress?.next ?: return
     var open by rememberSaveable { mutableStateOf(false) }
-    val next = progress?.next
-    Column(Modifier.fillMaxWidth().clickable(enabled = next != null) { open = !open }.padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            val done = next?.items.orEmpty().count { it.have >= it.need }
-            Words(if (next == null) "鼠币 $coins" else "升到 L${next.level} 还需完成 ${next.items.size - done} 项，鼠币 $coins", style = Type.small, color = colors.soft)
-            if (next != null) Mark(if (open) Icons.Down else Icons.Next, 16.dp, colors.soft)
-        }
-        if (open) for (item in next?.items.orEmpty()) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Words(item.label, style = Type.small)
-                Words(item.amount(), style = Type.small, color = if (item.have >= item.need) colors.teal else colors.soft)
+    val done = next.items.count { it.have >= it.need }
+    Column(Modifier.cell()) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "收起" else "查看升级条件") { open = !open }.padding(horizontal = EDGE, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Words("升到 L${next.level}", Modifier.weight(1f), Type.small, weight = FontWeight.Medium)
+                    Words("$done / ${next.items.size} 项", style = Type.small, color = colors.soft)
+                }
+                Bar(done / next.items.size.coerceAtLeast(1).toFloat())
             }
-            Box(Modifier.fillMaxWidth().height(5.dp).background(colors.line, CircleShape)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth((item.have / item.need.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)).background(colors.teal, CircleShape))
+            Turning(open)
+        }
+        Folds(open) {
+            Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
+                for (item in next.items) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tick(item.have >= item.need, size = 18.dp)
+                    Words(item.label, Modifier.weight(1f), Type.small)
+                    Words(item.amount(), style = Type.small.copy(fontFeatureSettings = "tnum"), color = if (item.have >= item.need) colors.teal else colors.soft)
+                }
             }
         }
     }
@@ -191,36 +178,35 @@ fun UserPage(id: Int) {
     val user = kept?.value
     val list = rememberLazyListState()
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize()) {
-        TopBar(user?.display_name.orEmpty(), titleShown = headGone) { Tap(Icons.Open, "网页版", { navigator.open(Screen.Web("${BuildConfig.FORUM}/u/$id")) }) }
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
+        TopBar(user?.display_name.orEmpty(), titleShown = headGone)
         if (user == null) return@Column Unfetched(refresh)
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item("card") { ProfileCard(user, user.display_name, user.avatar_url, user.id, user.level, user.role, null) }
-            if (me?.id != id) item("acts") {
-                Row(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(10.dp)) {
-                    FollowButton(user)
-                    val on = user.endorsed == true
-                    Pill(if (on) "已认可" else "认可", { signIn.then { pocket.scope.launch { pocket.people.endorse(user, !on) } } }, look = if (on) Look.PICKED else Look.QUIET)
+        LazyColumn(Modifier.weight(1f), list, contentPadding = listPadding()) {
+            item("card") { Portrait(user, user.display_name, user.avatar_url, user.id, standingOf(user.level, user.role, user.title), Modifier.padding(horizontal = SIDE).clip(CARD).background(colors.card)) }
+            item("acts") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
+                    if (me?.id == id) Pill("编辑资料", { navigator.open(Screen.Settings("profile")) }, Modifier.weight(1f), Look.QUIET, Icons.Edit, wide = true)
+                    else {
+                        FollowButton(user, Modifier.weight(1f), wide = true)
+                        val on = user.endorsed == true
+                        Pill(if (on) "已认可" else "认可", { signIn.then { pocket.scope.launch { pocket.people.endorse(user, !on) } } }, Modifier.weight(1f), if (on) Look.DONE else Look.QUIET, wide = true)
+                    }
                 }
             }
             item("which") {
-                Row(Modifier.padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = SIDE + 4.dp).padding(top = 12.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                     Chip("帖子 ${user.stats.threads}", !posts, { posts = false })
                     Chip("回复 ${user.stats.posts}", posts, { posts = true })
                 }
             }
             if (!posts) {
-                paged(threads, "暂无帖子") { thread ->
-                    TopicRow(thread, now, emptyMap(), { navigator.open(Screen.Thread(thread.id, title = thread.title)) }, created = true)
-                    Rule(Modifier.padding(horizontal = EDGE))
-                }
+                paged(threads, "暂无帖子") { thread -> TopicRow(thread, now, emptyMap(), { navigator.open(thread.screen()) }, created = true) }
             } else {
                 paged(replies, "暂无回复") { post ->
-                    Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Thread(post.thread.id, post.floor, title = post.thread.title)) }.padding(horizontal = EDGE, vertical = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Thread(post.thread.id, post.floor, title = post.thread.title)) }.padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(4.dp)) {
                         Words(post.excerpt, lines = 3)
-                        Words("${post.thread.title}，${ago(post.created_at, now)}", style = Type.tiny, color = colors.soft, lines = 1, weight = FontWeight.Normal)
+                        Words("${post.thread.title}，${ago(post.created_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
                     }
-                    Rule(Modifier.padding(horizontal = EDGE))
                 }
             }
         }

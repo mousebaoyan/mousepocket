@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.data
 
+import cn.mousebaoyan.mousepocket.core.Badge
 import cn.mousebaoyan.mousepocket.core.Board
 import cn.mousebaoyan.mousepocket.core.ClockMe
 import cn.mousebaoyan.mousepocket.core.ClockMessage
@@ -11,6 +12,9 @@ import cn.mousebaoyan.mousepocket.core.Expected
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
 import cn.mousebaoyan.mousepocket.core.Follow
 import cn.mousebaoyan.mousepocket.core.HomeContent
+import cn.mousebaoyan.mousepocket.core.Recording
+import cn.mousebaoyan.mousepocket.core.Story
+import cn.mousebaoyan.mousepocket.core.Tool
 import cn.mousebaoyan.mousepocket.core.LevelProgress
 import cn.mousebaoyan.mousepocket.core.Me
 import cn.mousebaoyan.mousepocket.core.MySettings
@@ -61,12 +65,16 @@ object Keys {
     val level = key<LevelProgress>("level")
     val clockMe = key<ClockMe>("clock-me")
     val settings = key<MySettings>("settings")
+    val badges = key<List<Badge>>("badges")
     val emails = key<EmailSettings>("emails")
 
     val boards = key<List<Board>>("boards")
     val tags = key<List<Tag>>("tags", mine = false)
     val schools = key<List<School>>("schools", mine = false)
     val home = key<HomeContent>("home", mine = false)
+    fun story(path: String) = key<Story>("read:$path", mine = false)
+    fun tool(path: String) = key<Tool>("read:$path", mine = false)
+    fun recording(path: String) = key<Recording>("read:$path", mine = false)
     fun programs(cohort: Int) = key<List<Program>>("programs:$cohort", mine = false)
     fun expected(cohort: Int) = key<List<Expected>>("expected:$cohort", mine = false)
     fun expectedAt(cohort: Int, school: Int) = key<List<Expected>>("expected:$cohort:$school", mine = false)
@@ -77,7 +85,7 @@ object Keys {
     fun threads(query: ThreadQuery) = key<ThreadList>("threads:${query.view}:${query.board.orEmpty()}:${query.tag.orEmpty()}")
     val newThreads = key<NewThreads>("new-threads")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")
-    fun posts(id: Int) = key<List<Post>>("posts:$id")
+    fun posts(id: Int, part: Int = 0) = key<List<Post>>("posts:$id:$part")
     fun user(id: Int) = key<User>("user:$id")
     fun draft(threadId: Int?) = key<Draft>("draft:${threadId ?: "new"}")
     val drafts = key<List<DraftBrief>>("drafts")

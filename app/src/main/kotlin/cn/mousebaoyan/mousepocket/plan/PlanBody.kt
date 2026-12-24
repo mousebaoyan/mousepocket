@@ -18,12 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,14 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.Clash
@@ -58,27 +53,31 @@ import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Blank
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
-import cn.mousebaoyan.mousepocket.ui.Mouse
+import cn.mousebaoyan.mousepocket.ui.PickedAgain
 import cn.mousebaoyan.mousepocket.ui.Pullable
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
-import cn.mousebaoyan.mousepocket.ui.Slidable
-import cn.mousebaoyan.mousepocket.ui.Slide
 import cn.mousebaoyan.mousepocket.ui.Stale
-import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tab
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.flies
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -86,7 +85,7 @@ import kotlin.math.ceil
 
 /** 计划: what is applied to, by what comes next (docs/experience.md §6.5). */
 @Composable
-fun PlanBody(now: Long) {
+fun PlanBody(now: Long, again: Boolean) {
     val pocket = LocalContext.current.pocket
     val navigator = LocalNavigator.current
     val signIn = rememberSignIn()
@@ -96,7 +95,7 @@ fun PlanBody(now: Long) {
     val refresh = rememberRefresh(signIn.signedIn) { if (pocket.account.signedIn()) pocket.plans.refresh() }
     val clashing = remember(plan) { clashes(plan) }
     val list = rememberLazyListState()
-    LaunchedEffect(navigator.again) { if (navigator.again > 0) if (list.canScrollBackward) list.animateScrollToItem(0) else refresh.go() }
+    PickedAgain(Tab.SCHOOLS, list, refresh, again)
     // Kept from before their session ended, it is still theirs to look at.
     if (!signIn.signedIn && plan.isEmpty()) return Blank("登录后，想报的项目会记录在这里，包括下一步安排、时间和冲突提示", action = "登录", onAction = { signIn.then {} })
     Stale(refresh, kept?.at)
@@ -108,7 +107,7 @@ fun PlanBody(now: Long) {
             top()
             item("events") { Events(plan, now) }
             item("order") {
-                Row(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = SIDE + 4.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
                     Chip("按时间", !byStage, { byStage = false })
                     Chip("按进度", byStage, { byStage = true })
                 }
@@ -116,13 +115,13 @@ fun PlanBody(now: Long) {
             if (byStage) for (stage in Stage.entries) {
                 val some = plan.filter { it.stage == stage }
                 if (some.isEmpty()) continue
-                item("stage ${stage.key}") { Heading("${stage.label}，${some.size} 个", Modifier.padding(horizontal = EDGE)) }
-                items(some.inOrder(now), key = { it.program.id }) { PlanRow(it, now, clashing[it.program.id].orEmpty(), Modifier.animateItem()) }
+                item("stage ${stage.key}") { Heading("${stage.label}，${some.size} 个", Modifier.padding(horizontal = 24.dp)) }
+                sliced(some.inOrder(now), { it.program.id }) { PlanRow(it, now, clashing[it.program.id].orEmpty()) }
             } else {
                 val (going, over) = plan.inOrder(now).partition { !it.stage.done }
-                items(going, key = { it.program.id }) { PlanRow(it, now, clashing[it.program.id].orEmpty(), Modifier.animateItem()) }
-                if (over.isNotEmpty()) item("over") { Heading("已结束", Modifier.padding(horizontal = EDGE)) }
-                items(over, key = { it.program.id }) { PlanRow(it, now, emptyList(), Modifier.animateItem()) }
+                sliced(going, { it.program.id }) { PlanRow(it, now, clashing[it.program.id].orEmpty()) }
+                if (over.isNotEmpty()) item("over") { Heading("已结束", Modifier.padding(horizontal = 24.dp)) }
+                sliced(over, { it.program.id }) { PlanRow(it, now, emptyList()) }
             }
             if (plan.any { it.stage == Stage.EXCELLENT }) item("story") { Story(plan) }
         }
@@ -130,25 +129,20 @@ fun PlanBody(now: Long) {
 }
 
 @Composable
-private fun PlanRow(planned: Planned, now: Long, clashing: List<Clash>, modifier: Modifier = Modifier) {
-    val pocket = LocalContext.current.pocket
+private fun PlanRow(planned: Planned, now: Long, clashing: List<Clash>) {
+    val places by LocalContext.current.pocket.schools.places.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
-    val haptics = LocalHapticFeedback.current
     val program = planned.program
     val today = now.beijingDay()
     val next = planned.next(now)
     var staging by remember { mutableStateOf(false) }
     var noting by remember { mutableStateOf(false) }
-    val further = planned.stage.next
-    Slidable(
-        toRight = further?.let { Slide(it.label, Icons.Check) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); pocket.move(program, it, "${program.school.name}：${it.label}") } },
-        toLeft = Slide("备注", Icons.Edit) { noting = true }, modifier = modifier,
-    ) {
-        Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Program(program.id)) }.padding(horizontal = EDGE, vertical = 6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                SchoolLogo(program.school.name, program.school.logo, 38.dp, Modifier.flies("program ${program.id}"))
+    Box {
+        Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Program(program.id)) }.padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                SchoolLogo(program.school.name, program.school.logo, 40.dp)
                 Column(Modifier.weight(1f)) {
-                    Words(program.school.name, lines = 1)
+                    Words(program.school.name, style = Type.item, lines = 1)
                     Words("${program.college.name} ${KINDS[program.kind].orEmpty()}", style = Type.small, color = colors.soft, lines = 1)
                 }
                 Words(
@@ -158,7 +152,7 @@ private fun PlanRow(planned: Planned, now: Long, clashing: List<Clash>, modifier
                     Type.tiny, if (planned.stage == Stage.EXCELLENT) Color(0xFF1F2A28) else if (planned.stage == Stage.WANT || planned.stage.done) colors.soft else colors.teal, weight = FontWeight.SemiBold,
                 )
             }
-            Column(Modifier.padding(start = 50.dp), Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.padding(start = 54.dp), Arrangement.spacedBy(2.dp)) {
                 if (next != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Words("${next.label} ${next.value.text(today.year)}", style = Type.small)
                     Words(daysAway(next.day, today), style = Type.small, color = colors.clay, weight = FontWeight.SemiBold)
@@ -166,15 +160,14 @@ private fun PlanRow(planned: Planned, now: Long, clashing: List<Clash>, modifier
                     if (planned.stage != Stage.WANT) "后续时间未注明" else planned.deadline?.let { "${it.text(today.year)}，已截止" } ?: "截止时间未注明，注明后会提醒你",
                     style = Type.small, color = colors.soft,
                 )
-                for (clash in clashing) Words(
-                    (if (clash.maybe) "可能与" else "与") + "${clash.with.school.name}${clash.with.college.name}时间冲突" + if (clash.maybe) "" else "，共 ${clash.days} 天",
-                    style = Type.small, color = colors.clay,
+                for ((maybe, some) in clashing.groupBy { it.maybe }) Words(
+                    (if (maybe) "可能冲突：" else "时间冲突：") + some.joinToString("、") { places.brief(it.with.school.name) + it.with.college.name + if (maybe) "" else "（${it.days} 天）" },
+                    style = Type.small, color = colors.clay, lines = 2,
                 )
-                if (planned.note.isNotBlank()) Words(planned.note, Modifier.clickable { noting = true }, Type.small, colors.soft, lines = 3)
+                if (planned.note.isNotBlank()) Words("备注：${planned.note}", Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "修改备注") { noting = true }, Type.small, colors.soft, lines = 3)
             }
         }
     }
-    Rule(Modifier.padding(horizontal = EDGE))
     if (staging) StageSheet(planned) { staging = false }
     if (noting) NoteBox(planned) { noting = false }
 }
@@ -201,8 +194,7 @@ private fun Events(plan: List<Planned>, now: Long) {
     val letter = with(LocalDensity.current) { Type.tiny.fontSize.toDp() }
     val line = letter * 1.4f + 15.dp
     val days = 21L.coerceAtMost(maxOf(7, ChronoUnit.DAYS.between(start, bars.maxOf { it.last }) + 2))
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(top = 14.dp, bottom = 8.dp)) {
-        Heading("后续活动", Modifier.padding(bottom = 6.dp).offset(y = (-14).dp))
+    Card(title = "后续活动") { Cell {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val day = maxWidth / days.toInt()
             val rows = mutableListOf<LocalDate>()
@@ -235,9 +227,9 @@ private fun Events(plan: List<Planned>, now: Long) {
                         val wide = letter * (name.length + 0.3f)
                         val room = day * length >= wide + 14.dp
                         val left = !room && day * (days.toInt() - from - length) < wide + 5.dp
-                        val open = Modifier.clickable { navigator.open(Screen.Program(bar.planned.program.id)) }
+                        val open = Modifier.clip(RoundedCornerShape(9.dp)).clickable { navigator.open(Screen.Program(bar.planned.program.id)) }
                         Box(
-                            Modifier.offset(x = day * from, y = line * row + 3.dp).width((day * length).coerceAtLeast(10.dp)).height(line - 5.dp).clip(RoundedCornerShape(9.dp)).background(color).then(open)
+                            Modifier.offset(x = day * from, y = line * row + 3.dp).width((day * length).coerceAtLeast(10.dp)).height(line - 5.dp).background(color, RoundedCornerShape(9.dp)).then(open)
                                 .semantics { contentDescription = "${school.name} ${bar.first.text(today.year)} 至 ${bar.last.text(today.year)}" + if (bar.clashes) "，时间冲突" else "" },
                             Alignment.CenterStart,
                         ) { if (room) Words(name, Modifier.padding(horizontal = 7.dp), Type.tiny, colors.paper, lines = 1, weight = FontWeight.SemiBold) }
@@ -248,18 +240,16 @@ private fun Events(plan: List<Planned>, now: Long) {
                 }
             }
         }
-    }
+    } }
 }
 
 /** Got in somewhere: what others want most is to read how. */
 @Composable
 private fun Story(plan: List<Planned>) {
     val navigator = LocalNavigator.current
-    Column(Modifier.fillMaxWidth().padding(EDGE).background(colors.tealWash, RoundedCornerShape(20.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Mouse(size = 64.dp, asleep = false)
-        Words("恭喜获得优营", weight = FontWeight.SemiBold)
-        Words("欢迎在流程结束后撰写一篇经验帖。草稿已根据计划生成，可以匿名发布", style = Type.small, color = colors.soft, align = TextAlign.Center)
-        TextAction("撰写经验帖", { navigator.open(Screen.Write(body = story(plan), board = "experience", kind = "discussion")) })
+    Card(Modifier.padding(top = 10.dp)) {
+        Item("恭喜获得优营", about = "流程结束后，欢迎撰写一篇经验帖。草稿已根据计划生成，可以匿名发布", lead = { Lead(Icons.Trophy, Tone.SUN) }, aboutLines = 4)
+        Unfold("撰写经验帖", false, { navigator.open(Screen.Write(body = story(plan), board = "experience", kind = "discussion")) })
     }
 }
 

@@ -43,6 +43,7 @@ class TimesTest {
         assertEquals("7 小时 48 分", timeLeft(at("2027-06-27T17:00"), now))
         assertEquals("1 天 22 小时", timeLeft(at("2027-06-29T07:30"), now))
         assertEquals("3 天", timeLeft(at("2027-06-30T17:00"), now))
+        assertEquals("25 天", timeLeft(at("2027-07-22T08:00"), now))
         assertEquals("今天 17:00", TimeValue("2027-06-27", "17:00").near(now.beijingDay()))
         assertEquals("明天", TimeValue("2027-06-28").near(now.beijingDay()))
         assertEquals("6月30日", TimeValue("2027-06-30").near(now.beijingDay()))

@@ -2,29 +2,37 @@ package cn.mousebaoyan.mousepocket.ui
 
 import android.system.ErrnoException
 import android.system.OsConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Forbidden
@@ -33,9 +41,11 @@ import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Fetching what a page shows. What is kept shows meanwhile, and stays when this fails. */
@@ -79,7 +89,10 @@ fun rememberRefresh(key: Any?, block: suspend () -> Unit): Refresh {
     val pocket = LocalContext.current.pocket
     val scope = rememberCoroutineScope()
     val refresh = remember(key, rememberSignIn().who) { Refresh(pocket, scope, block) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(refresh) {
+        // One put together ahead of being opened doesn't ask for anything yet.
+        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
         refresh.go()
         combine(pocket.listener.network, pocket.context.visible) { network, seen -> network.takeIf { seen } }.distinctUntilChanged().drop(1)
             .collect { if (it != null && refresh.error != null && !refresh.gone) refresh.go() }
@@ -94,30 +107,46 @@ fun Unfetched(refresh: Refresh) {
     if (error == null || refresh.busy) Loading() else Blank(error, action = if (refresh.gone) null else "重试", onAction = refresh::go)
 }
 
-/** The mouse looks out of its hole as a list is pulled down, and stays out until it is fetched. */
+private val GAP = 60.dp
+
+/**
+ * Pulled down, the page itself goes along with the finger, and in the room that makes above it the mouse
+ * looks out of its hole; both stay until all is fetched.
+ */
 @Composable
 fun Pullable(refresh: Refresh, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val state = rememberPullToRefreshState()
+    val haptics = LocalHapticFeedback.current
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(refresh.busy) { if (!refresh.busy) pulled = false }
-    PullToRefreshBox(
+    val far by remember { derivedStateOf { state.distanceFraction >= 1f } }
+    val some by remember { derivedStateOf { state.distanceFraction > 0f } }
+    LaunchedEffect(far) { if (far && !pulled) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+    Box(
         // Fetching by itself, as when a page opens, isn't announced.
-        isRefreshing = pulled && refresh.busy,
-        onRefresh = { pulled = true; refresh.go() },
-        modifier = modifier,
-        state = state,
-        indicator = {
-            val out by animateFloatAsState(if (pulled) 1f else state.distanceFraction.coerceIn(0f, 1f), label = "mouse")
-            if (out > 0f) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).offset { IntOffset(0, ((out * 64 - 64).dp).roundToPx()) }
-                        .fillMaxWidth().background(colors.paper).padding(bottom = 6.dp),
-                    Alignment.TopCenter,
-                ) { Mouse(size = 54.dp, out = out, asleep = false) }
-            }
-        },
-        content = content,
-    )
+        modifier.fillMaxSize().clipToBounds().pullToRefresh(pulled && refresh.busy, state, threshold = 76.dp) { pulled = true; refresh.go() },
+    ) {
+        if (some) Box(Modifier.fillMaxWidth().height(GAP).graphicsLayer { translationY = GAP.toPx() * (state.distanceFraction - 1).coerceAtMost(0f) }, Alignment.BottomCenter) {
+            Mouse(size = 48.dp, out = state.distanceFraction.coerceIn(0f, 1f), asleep = false)
+        }
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = GAP.toPx() * state.distanceFraction }, content = content)
+    }
+}
+
+/** The tab already open is picked once more: back to the top of [list], or once there, fetched anew. */
+@Composable
+fun PickedAgain(tab: Tab, list: LazyListState, refresh: Refresh, on: Boolean = true) {
+    val navigator = LocalNavigator.current
+    val listens by rememberUpdatedState(on)
+    LaunchedEffect(navigator, list, refresh) {
+        navigator.again.collectLatest {
+            if (it != tab || !listens) return@collectLatest
+            if (!list.canScrollBackward) return@collectLatest refresh.go()
+            // From far down only the last of the way is shown.
+            if (list.firstVisibleItemIndex > 12) list.scrollToItem(12)
+            list.animateScrollToItem(0)
+        }
+    }
 }
 
 /** Says that what shows is from earlier, and why. Of what was never fetched the page itself says so, but for one that has [other] things to show. */

@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.plan
 
 import android.content.Context
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Program
@@ -25,30 +26,28 @@ import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Pill
+import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.SheetItem
+import cn.mousebaoyan.mousepocket.ui.SheetPick
 import cn.mousebaoyan.mousepocket.ui.leaveFor
-import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import kotlinx.coroutines.launch
 
 /** 想报: into the plan with one tap, and from then on where it stands. */
 @Composable
-fun WantButton(program: Program, planned: Boolean, modifier: Modifier = Modifier) {
+fun WantButton(program: Program, mine: Planned?, modifier: Modifier = Modifier) {
     val pocket = LocalContext.current.pocket
-    val signIn = rememberSignIn()
     val haptics = LocalHapticFeedback.current
-    val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf(false) }
-    val mine = plan.find { it.program.id == program.id }
-    if (mine == null && !planned) {
+    if (mine == null) {
         Pill("想报", {
-            signIn.then {
+            pocket.signIn.then {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 pocket.want(program)
             }
-        }, modifier, Look.QUIET)
+        }, modifier, Look.TONAL)
     } else {
-        Pill(mine?.stage?.label ?: "想报", { choosing = true }, modifier, Look.PICKED)
+        Pill(mine.stage.label, { choosing = true }, modifier, Look.DONE)
     }
     if (choosing && mine != null) StageSheet(mine) { choosing = false }
 }
@@ -102,7 +101,8 @@ fun StageSheet(planned: Planned, onClose: () -> Unit) {
         pocket.signIn.then { pocket.scope.launch { act() } }
     }
     Sheet(onClose, "${planned.program.school.name} ${planned.program.college.name}", full = true) {
-        for (stage in Stage.entries) SheetItem(stage.label, { leave { pocket.plans.set(planned.program, stage) } }, on = stage == planned.stage)
+        for (stage in Stage.entries) SheetPick(stage.label, stage == planned.stage, { leave { pocket.plans.set(planned.program, stage) } })
+        Rule(Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
         SheetItem(if (planned.note.isBlank()) "添加备注" else "修改备注", { noting = true }, Icons.Edit, note = planned.note.ifBlank { "仅自己可见" })
         SheetItem("移出计划", {
             leave {

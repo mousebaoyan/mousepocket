@@ -1,6 +1,5 @@
 package cn.mousebaoyan.mousepocket.forum
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,20 +9,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,13 +50,15 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import cn.mousebaoyan.mousepocket.core.Block
 import cn.mousebaoyan.mousepocket.core.Rich
 import cn.mousebaoyan.mousepocket.core.Style
-import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Palette
@@ -62,12 +66,20 @@ import cn.mousebaoyan.mousepocket.ui.Photo
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import coil3.compose.AsyncImage
+import kotlin.math.roundToInt
+
+/** Behind code, tables and what else stands apart within a text, whatever that lies on. */
+val LocalInset = compositionLocalOf<Color?> { null }
+
+private val inset: Color @Composable get() = LocalInset.current ?: colors.bubble
 
 /** How large someone likes floors, on top of the phone's own size. */
 val LocalTextScale = staticCompositionLocalOf { 1f }
@@ -84,6 +96,11 @@ fun BodyView(blocks: List<Block>, modifier: Modifier = Modifier, style: TextStyl
     Column(modifier, Arrangement.spacedBy(spacing.dp)) {
         for (block in blocks) BlockView(block, style, blocks)
     }
+}
+
+/** The same a block at a time, for what goes on for long. */
+fun LazyListScope.body(blocks: List<Block>) = items(blocks.size, { "block $it" }, { blocks[it]::class }) { at ->
+    Box(Modifier.padding(top = if (blocks[at] is Block.Heading) 20.dp else 12.dp)) { BlockView(blocks[at], Type.body.copy(lineHeight = 1.65.em), blocks) }
 }
 
 @Composable
@@ -114,7 +131,7 @@ private fun BlockView(block: Block, style: TextStyle, all: List<Block>) {
         is Block.Image -> ImageView(block, all)
         is Block.Rule -> Rule(Modifier.padding(vertical = 4.dp))
         is Block.Formula -> Text(
-            block.text, Modifier.fillMaxWidth().background(colors.bubble, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(12.dp),
+            block.text, Modifier.fillMaxWidth().background(inset, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(12.dp),
             style = Type.small.copy(fontFamily = FontFamily.Monospace), softWrap = false,
         )
     }
@@ -137,9 +154,7 @@ private fun Rich.annotated(
     palette: Palette, ink: Color, shown: Boolean, onReveal: () -> Unit, onLink: (String) -> Unit, onUser: (Int) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
     append(text)
-    // On a bubble of the main colour a link in it would vanish, so it is only underlined there.
-    val own = ink == palette.onTeal
-    val linked = TextLinkStyles(SpanStyle(if (own) ink else palette.teal, textDecoration = if (own) TextDecoration.Underline else null))
+    val linked = TextLinkStyles(SpanStyle(palette.teal))
     for ((start, end, style) in spans) when (style) {
         Style.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
         Style.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)
@@ -174,18 +189,17 @@ private fun Callout(block: Block.Callout, style: TextStyle) {
     var open by rememberSaveable(block.title.text) { mutableStateOf(!block.folds || block.open) }
     val loud = block.kind == "warning" || block.kind == "caution"
     Column(
-        Modifier.fillMaxWidth().animateContentSize().background(if (loud) colors.clayWash else colors.tealWash, RoundedCornerShape(12.dp)).padding(horizontal = 13.dp, vertical = 10.dp),
-        Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().background(if (loud) colors.clayWash else if (LocalInset.current != null) inset else colors.tealWash, RoundedCornerShape(12.dp)).padding(horizontal = 13.dp, vertical = 10.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().then(if (block.folds) Modifier.clickable { open = !open } else Modifier),
+            Modifier.fillMaxWidth().then(if (block.folds) Modifier.clickable(null, null, onClickLabel = if (open) "收起" else "展开") { open = !open } else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CALLOUTS[block.kind]?.takeIf { it.isNotEmpty() }?.let { Words("$it ", style = reading(style)) }
             RichText(block.title, style.copy(fontWeight = FontWeight.SemiBold), Modifier.weight(1f))
-            if (block.folds) Mark(if (open) Icons.Down else Icons.Next, 18.dp, colors.soft, if (open) "收起" else "展开")
+            if (block.folds) Turning(open)
         }
-        if (open) BodyView(block.blocks, style = style)
+        Folds(open) { BodyView(block.blocks, Modifier.padding(top = 6.dp), style) }
     }
 }
 
@@ -196,7 +210,7 @@ private fun CodeView(block: Block.Code) {
     val copy = rememberCopy()
     val lines = remember(block) { block.text.text.count { it == '\n' } + 1 }
     var all by rememberSaveable(block.text.text) { mutableStateOf(lines <= LONG_CODE) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bubble)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(inset)) {
         Row(Modifier.fillMaxWidth().padding(start = 13.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Words(block.language ?: "代码", style = Type.tiny, color = colors.soft)
             TextAction("复制", { copy(block.text.text) }, Modifier.padding(horizontal = 13.dp))
@@ -210,7 +224,7 @@ private fun CodeView(block: Block.Code) {
                 style = reading(Type.small.copy(fontFamily = FontFamily.Monospace)),
             )
         }
-        if (!all) TextAction("展开全部 $lines 行", { all = true }, Modifier.fillMaxWidth().padding(horizontal = 13.dp))
+        if (!all) Unfold("展开全部 $lines 行", false, { all = true })
     }
 }
 
@@ -224,7 +238,7 @@ private fun TableView(block: Block.Table, style: TextStyle) {
             .then(if (narrow) Modifier else Modifier.horizontalScroll(rememberScrollState())),
     ) {
         block.rows.forEachIndexed { r, row ->
-            Row(Modifier.height(IntrinsicSize.Min).then(if (r == 0) Modifier.background(colors.bubble) else Modifier)) {
+            Row(Modifier.height(IntrinsicSize.Min).then(if (r == 0) Modifier.background(inset) else Modifier)) {
                 for (c in 0 until columns) {
                     val cell = row.getOrNull(c) ?: Rich("")
                     RichText(
@@ -238,19 +252,36 @@ private fun TableView(block: Block.Table, style: TextStyle) {
     }
 }
 
+private val HIGHEST = 460.dp
+
+/** The place of a picture: all of it as wide as there is room for and no higher than most of a screen, or of one much longer than that its top. */
+private fun Modifier.framed(ratio: Float, widest: Dp) = layout { measurable, constraints ->
+    val room = minOf(constraints.maxWidth, widest.roundToPx())
+    val height = minOf((room / ratio).roundToInt(), HIGHEST.roundToPx())
+    val width = if (ratio < LONG) room else minOf((height * ratio).roundToInt(), room)
+    val placed = measurable.measure(Constraints.fixed(width, height))
+    layout(width, height) { placed.place(0, 0) }
+}
+
+/** Longer than any phone's screen, for its width. */
+private const val LONG = 0.42f
+
 @Composable
 private fun ImageView(block: Block.Image, all: List<Block>) {
     val navigator = LocalNavigator.current
     val images = remember(all) { all.filterIsInstance<Block.Image>().map { Photo(it.src, it.large) } }
-    val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else 4f / 3
+    // Where nothing says how large it is, its place is as large as it turns out to be.
+    var found by remember(block.src) { mutableFloatStateOf(4f / 3) }
+    val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else found
     Box {
         AsyncImage(
             block.src, block.alt.ifEmpty { if (block.long) "长图" else "图片" },
             // A screenshot of a whole chat is shown by its top; tapping shows it all.
-            Modifier.widthIn(max = if (block.width in 1..240) block.width.dp else 520.dp).fillMaxWidth().heightIn(max = 460.dp).aspectRatio(ratio.coerceIn(0.55f, 4f), matchHeightConstraintsFirst = false)
-                .clip(RoundedCornerShape(12.dp)).background(colors.bubble)
+            Modifier.framed(ratio, if (block.width in 1..240) block.width.dp else 520.dp)
+                .clip(RoundedCornerShape(12.dp)).background(inset)
                 .clickable(onClickLabel = "查看大图") { navigator.open(Screen.Images(images, images.indexOfFirst { it.large == block.large }.coerceAtLeast(0))) },
             contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+            onSuccess = { it.painter.intrinsicSize.run { if (width > 0 && height > 0) found = width / height } },
         )
         if (block.long) Words(
             "长图", Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 1.dp),

@@ -64,7 +64,18 @@ private val FORUM = listOf(
             *listOf("reply", "mention", "thread_reply", "watching", "following", "solved", "lottery", "like", "boost", "badge", "level").map { "$it?" to json("email" to "boolean") }.toTypedArray(),
         ),
     ),
+    tell(
+        "PATCH", "/me", "custom_name?" to "string|null", "custom_bio?" to "string|null", "title_badge_id?" to "integer|null",
+        "background?" to "mist|paper|waves|sunrise|stars|aurora|shimmer|gilded|null", "frame?" to "teal|apricot|flow|breath|laurel|sprout|gilt|trophy|wreath|confetti|medal|null",
+        "user_status?" to json("emoji" to "string", "text" to "string", "until" to "integer|null"),
+    ),
+    tell("PATCH", "/me", "user_status" to "null"),
     get<MySettings>("/me/settings"),
+    // A form with the picture in it.
+    Call("PUT", "/me/avatar"),
+    tell("DELETE", "/me/avatar"),
+    get<Page<CoinEntry>>("/me/coins", "cursor?" to "integer"),
+    get<Items<Badge>>("/badges"),
     get<Items<SessionInfo>>("/me/sessions"),
     tell("DELETE", "/me/sessions/{}"),
     tell("PUT", "/me/phone", "notifies" to "boolean"),
@@ -114,6 +125,7 @@ private val FORUM = listOf(
     ask<Poll?>("POST", "/threads/{}/poll/close"),
     ask<Lottery?>("PUT", "/threads/{}/lottery/entry"),
     ask<Lottery?>("DELETE", "/threads/{}/lottery/entry"),
+    get<Items<LotteryEntry>>("/threads/{}/lottery/entries"),
     ask<ThreadDetail>("PUT", "/threads/{}/answers/{}"),
     ask<ThreadDetail>("DELETE", "/threads/{}/answers/{}"),
     get<Source>("/posts/{}", "body" to "markdown"),
@@ -164,6 +176,13 @@ private val CLOCK = listOf(
     get<CollegePage>("/colleges/{}"),
     tell("PUT", "/colleges/{}/follow"),
     tell("DELETE", "/colleges/{}/follow"),
+    tell("PUT", "/colleges/{}/tags/{}"),
+    tell("DELETE", "/colleges/{}/tags/{}"),
+    get<InclusionRequests>("/inclusion-requests"),
+    tell("POST", "/inclusion-requests", "school_id" to "integer", "college_name" to "string"),
+    tell("POST", "/inclusion-requests", "school_name" to "string", "college_name" to "string"),
+    tell("PUT", "/inclusion-requests/{}/vote"),
+    tell("DELETE", "/inclusion-requests/{}/vote"),
     get<ProgramTable>("/programs", "cohort" to "integer"),
     get<ExpectedList>("/programs/expected", "cohort" to "integer", "school?" to "integer"),
     get<ProgramTable>("/programs/by-notice", "url" to "string"),
@@ -173,11 +192,13 @@ private val CLOCK = listOf(
     tell("DELETE", "/programs/{}/application"),
     tell("PUT", "/programs/{}/subscription"),
     tell("DELETE", "/programs/{}/subscription"),
+    tell("POST", "/programs/{}/feedback", "kind" to "problem", "field" to "string|null", "reason" to "string", "basis" to "string|null"),
+    get<Snapshot>("/snapshots/{}"),
     Call("GET", "/snapshots/{}/attachments/{}"),
 )
 
 /** Pages of the sites rather than calls. */
-private val PAGES = setOf("/login", "/healthz", "/app.json", "/")
+private val PAGES = setOf("/login", "/healthz", "/app.json", "/faq/#{}", "/")
 
 /** Whatever wraps other types is written out in place, as one name can't stand for all of them. */
 private val WRAPPERS = setOf("Page", "Items")

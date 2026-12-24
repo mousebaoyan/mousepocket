@@ -125,10 +125,12 @@ fun timeLeft(until: Long, now: Long): String {
             val minutes = seconds % 3600 / 60
             "${seconds / 3600} 小时" + if (minutes > 0) " $minutes 分" else ""
         }
-        else -> {
+        seconds < 3 * 86_400 -> {
             val hours = seconds % 86_400 / 3600
-            "${seconds / 86_400} 天" + if (seconds < 3 * 86_400 && hours > 0) " $hours 小时" else ""
+            "${seconds / 86_400} 天" + if (hours > 0) " $hours 小时" else ""
         }
+        // As days are counted everywhere else.
+        else -> "${ChronoUnit.DAYS.between(now.beijingDay(), (until - 1).beijingDay())} 天"
     }
 }
 

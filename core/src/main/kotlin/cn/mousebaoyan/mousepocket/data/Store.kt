@@ -61,9 +61,9 @@ data class Waiting(val id: Long, val write: Write, val at: Long, val error: Stri
 /**
  * Everything pages show, as the sites last gave it, and what the sites have yet to be told
  * (docs/design.md §4.2, §4.4). Pages watch a key and whoever fetches puts it, so what is kept shows at
- * once and what is new replaces it in place.
+ * once and what is new replaces it in place. [since] is when this version of the app came to the phone.
  */
-class Store(private val db: Db, private val always: CoroutineScope) {
+class Store(private val db: Db, private val always: CoroutineScope, private val since: Long = 0) {
     // One thread takes every turn, so a change always builds on the one before.
     private val turns = Dispatchers.IO.limitedParallelism(1)
     private val live = ConcurrentHashMap<String, WeakReference<MutableStateFlow<Kept<*>?>>>()
@@ -83,6 +83,12 @@ class Store(private val db: Db, private val always: CoroutineScope) {
     fun <T> watch(key: Key<T>): Flow<Kept<T>?> = flow { emitAll(withContext(turns) { flowOf(key) }) }
 
     suspend fun <T> get(key: Key<T>): Kept<T>? = withContext(turns) { flowOf(key).value }
+
+    /** An earlier version of the app left out what it didn't know of, which the site won't send again by itself. */
+    fun isWhole(kept: Kept<*>) = kept.at >= since
+
+    /** Whether what is kept came within the last [seconds], and needn't be asked for again. */
+    suspend fun isFresh(key: Key<*>, seconds: Long): Boolean = get(key)?.let { isWhole(it) && it.at >= now() - seconds } == true
 
     /** Reads these before anything asks, so that pages find them in memory. */
     fun warm(vararg keys: Key<*>) = runBlocking(turns) { for (key in keys) flowOf(key) }

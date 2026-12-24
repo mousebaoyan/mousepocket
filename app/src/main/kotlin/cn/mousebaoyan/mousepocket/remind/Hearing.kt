@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.remind
 
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -40,9 +39,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The forum says something at least every four and a half minutes; past this the line is dead. */
@@ -65,6 +66,12 @@ class Listener(private val pocket: Pocket) {
     val wanted = MutableStateFlow(true)
     /** While the service stands, the line stays up with the app out of sight. */
     val standing = MutableStateFlow(false)
+
+    /** Its notification was swiped away, and stays away for as long as it stands. */
+    val swiped = MutableStateFlow(false)
+
+    /** Goes up at each look, as what is a day away today is not tomorrow. */
+    val looks = MutableStateFlow(0)
     val connected = MutableStateFlow(false)
     /** The thread on the screen, which needs no notification of its own. */
     var openThread: Int? = null
@@ -166,12 +173,17 @@ class Listener(private val pocket: Pocket) {
             jobs.schedule(job)
         } else jobs.cancel(SyncJob.LOOK)
         watch(how == Hearing.LIVE)
-        wanted.value = how == Hearing.LIVE
-        if (how == Hearing.LIVE) try {
-            context.startForegroundService(Intent(context, LiveService::class.java))
-        } catch (e: IllegalStateException) {
-            // Not allowed from the background just now: the watch tries again.
-            Log.i("Mousepocket", "The service can't start now", e)
+        // On the thread the service ends itself on, so that it is either standing or not.
+        withContext(Dispatchers.Main) {
+            wanted.value = how == Hearing.LIVE
+            looks.value++
+            // Asked for once more, it would have to show its notification again.
+            if (how == Hearing.LIVE && !standing.value) try {
+                context.startForegroundService(Intent(context, LiveService::class.java))
+            } catch (e: IllegalStateException) {
+                // Not allowed from the background just now: the watch tries again.
+                Log.i("Mousepocket", "The service can't start now", e)
+            }
         }
         if (pocket.account.signedIn()) tellSites(notifies = how != Hearing.NEVER && !pocket.choices.now.mailToo)
     }
@@ -193,7 +205,7 @@ class Listener(private val pocket: Pocket) {
         start()
         // The system gives a receiver a minute.
         withTimeoutOrNull(30_000) {
-            if (ended) look() else if ((pocket.store.get(Keys.plan)?.at ?: 0) < now() - PLAN_FRESH) awake { pocket.plans.refresh() }
+            if (ended) look() else if (!pocket.store.isFresh(Keys.plan, PLAN_FRESH)) awake { pocket.plans.refresh() }
         }
     }
 
@@ -215,11 +227,7 @@ class Listener(private val pocket: Pocket) {
 /** Stands in the shade so that the system lets the line stay up. */
 class LiveService : Service() {
     private var showing: Job? = null
-    private var shown: Notification? = null
     private var last = 0
-    /** Goes up at each look, as what is a day away today is not tomorrow. */
-    private val looks = MutableStateFlow(0)
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -227,7 +235,7 @@ class LiveService : Service() {
         val pocket = pocket
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
         try {
-            ServiceCompat.startForeground(this, 2, shown ?: pocket.notices.standing(emptyList(), connected = false), type)
+            ServiceCompat.startForeground(this, 2, pocket.notices.standing(pocket.notices.nextIn(pocket.plans.plan.value)), type)
         } catch (e: IllegalStateException) {
             // Brought back by the system when it may not stand: the watch starts it again.
             Log.i("Mousepocket", "The service can't stand now", e)
@@ -239,20 +247,26 @@ class LiveService : Service() {
         if (!pocket.listener.wanted.value) stopSelf(startId)
         // On the thread that ends the service, so nothing is shown after that.
         if (showing == null) showing = pocket.always.launch(Dispatchers.Main) {
-            launch { pocket.listener.wanted.collect { if (!it) stopSelf(last) } }
-            combine(pocket.plans.plan, pocket.listener.connected, looks) { plan, connected, _ -> pocket.notices.standing(plan, connected) }.collect {
-                shown = it
-                if (pocket.notices.allowed) getSystemService(NotificationManager::class.java).notify(2, it)
+            launch {
+                pocket.listener.wanted.collect {
+                    if (it) return@collect
+                    pocket.listener.standing.value = false
+                    stopSelf(last)
+                }
+            }
+            launch { pocket.listener.looks.collect { PlanWidget.redraw(this@LiveService) } }
+            // Only what it says anew is worth showing, and to nobody who has swiped it away.
+            combine(pocket.plans.plan, pocket.listener.looks) { plan, _ -> pocket.notices.nextIn(plan) }.distinctUntilChanged().drop(1).collect {
+                if (pocket.notices.open(Kind.LIVE) && !pocket.listener.swiped.value) getSystemService(NotificationManager::class.java).notify(2, pocket.notices.standing(it))
             }
         }
-        looks.value++
-        pocket.scope.launch { PlanWidget.redraw(this@LiveService) }
         return START_STICKY
     }
 
     override fun onDestroy() {
         showing?.cancel()
         pocket.listener.standing.value = false
+        pocket.listener.swiped.value = false
         super.onDestroy()
     }
 }

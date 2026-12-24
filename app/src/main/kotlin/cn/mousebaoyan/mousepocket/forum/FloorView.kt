@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -117,7 +116,7 @@ fun GoneLine(text: String) {
 }
 
 @Composable
-private fun Role(text: String, strong: Boolean = false) {
+private fun Stamp(text: String, strong: Boolean = false) {
     Words(
         text, Modifier.background(if (strong) colors.teal else colors.tealWash, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp),
         Type.tiny.copy(fontSize = 10.sp), if (strong) colors.onTeal else colors.teal, weight = FontWeight.SemiBold,
@@ -132,67 +131,68 @@ fun roleName(writer: Writer): String? = when (writer.role) {
     else -> null
 }
 
-/** Said in the chat's way: short ones in bubbles, one's own on the right. */
+/** What someone answered, in a bubble as in a chat, one's own on the right. */
 @Composable
 fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActions, modifier: Modifier = Modifier) {
     val post = floor.post
-    if (!floor.short) return ArticleFloor(floor, standing, lit, actions, modifier)
     val haptics = LocalHapticFeedback.current
     val like = {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         actions.react(post, "heart")
     }
-    Slidable(null, Slide("回复", Icons.Reply) { actions.reply(post) }, modifier.fillMaxWidth()) {
+    Slidable(Slide("回复", Icons.Reply) { actions.reply(post) }, modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = if (floor.follows) 3.dp else 10.dp),
-            if (standing.mine) Arrangement.spacedBy(8.dp, Alignment.End) else Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(start = if (standing.mine) EDGE + FACE else EDGE, end = EDGE, top = if (floor.follows) 4.dp else 12.dp),
+            Arrangement.spacedBy(9.dp, if (standing.mine) Alignment.End else Alignment.Start),
         ) {
             if (!standing.mine) {
-                if (floor.follows) Spacer(Modifier.width(30.dp))
-                else Avatar(post.author, 30.dp, Modifier.clip(CircleShape).clickable(onClickLabel = "资料卡") { actions.card(post.author) }, seed = post.thread_id)
+                if (floor.follows) Spacer(Modifier.width(FACE))
+                else Avatar(post.author, FACE, Modifier.clip(CircleShape).clickable(onClickLabel = "资料卡") { actions.card(post.author) }, seed = post.thread_id)
             }
-            Column(Modifier.widthIn(max = 292.dp).weight(1f, fill = false), horizontalAlignment = if (standing.mine) Alignment.End else Alignment.Start) {
-                if (!floor.follows && !standing.mine) {
-                    Row(Modifier.padding(bottom = 2.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+            Column(Modifier.widthIn(max = if (floor.wide) 620.dp else 300.dp).weight(1f, fill = false), horizontalAlignment = if (standing.mine) Alignment.End else Alignment.Start) {
+                if (!floor.follows) Row(Modifier.padding(bottom = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                    if (!standing.mine) {
                         Words(post.author.display_name, Modifier.weight(1f, fill = false), Type.tiny, colors.soft, lines = 1)
-                        if (standing.asker) Role("楼主", strong = true)
-                        roleName(post.author)?.let { Role(it) }
+                        if (standing.asker) Stamp("楼主", strong = true)
+                        roleName(post.author)?.let { Stamp(it) }
                     }
+                    Words("${post.floor} 楼", style = Type.tiny.copy(fontSize = 11.sp), color = colors.soft.copy(alpha = 0.75f))
                 }
                 val first = if (floor.follows) 16.dp else 5.dp
-                val shape = if (standing.mine) RoundedCornerShape(16.dp, 16.dp, 5.dp, 16.dp) else RoundedCornerShape(first, 16.dp, 16.dp, 16.dp)
+                val shape = if (standing.mine) RoundedCornerShape(16.dp, first, 16.dp, 16.dp) else RoundedCornerShape(first, 16.dp, 16.dp, 16.dp)
                 // Pictures alone need nothing around them.
                 val bare = !floor.quotes && floor.blocks.all { it is Block.Image }
-                val back by animateColorAsState(if (lit) colors.clayWash else if (bare) colors.paper else if (standing.mine) colors.teal else colors.bubble, label = "lit")
-                CompositionLocalProvider(LocalContentColor provides if (standing.mine && !lit) colors.onTeal else colors.ink) {
+                val back by animateColorAsState(if (lit) colors.clayWash else if (bare) colors.paper else if (standing.mine) colors.tealWash else colors.bubble, label = "lit")
+                CompositionLocalProvider(LocalInset provides colors.paper) {
                     Column(
                         Modifier.clip(shape).background(back)
                             .combinedClickable(null, LocalIndication.current, onClick = {}, onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多")
                             .spokenAs(floor, standing, actions, like)
-                            .then(if (bare) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 7.dp)),
+                            .then(if (bare) Modifier else Modifier.padding(horizontal = 13.dp, vertical = if (floor.wide) 11.dp else 8.dp)),
                     ) {
                         if (floor.quotes) QuoteLine(post, actions, Modifier.padding(bottom = 4.dp))
-                        BodyView(floor.blocks, spacing = 6)
+                        BodyView(floor.blocks, spacing = if (floor.wide) 9 else 6)
                     }
                 }
-                Under(post, actions, Modifier.offset(y = (-5).dp).padding(horizontal = 6.dp))
+                Under(post, actions, Modifier.offset(y = (-5).dp).padding(horizontal = 8.dp))
                 Said(post, standing, actions)
             }
         }
     }
 }
 
+private val FACE = 34.dp
+
 /** Whom it answers and what they said; the arrow shows the whole of what those two said. */
 @Composable
 private fun QuoteLine(post: Post, actions: FloorActions, modifier: Modifier = Modifier) {
     val to = post.reply_to ?: return
-    val ink = LocalContentColor.current
-    Row(modifier.height(IntrinsicSize.Min).clickable(onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(2.dp).fillMaxHeight().background(if (ink == colors.onTeal) ink.copy(alpha = 0.6f) else colors.teal))
-        Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 7.dp, end = 8.dp), Type.tiny, ink.copy(alpha = 0.68f), lines = 1)
+    Row(modifier.height(IntrinsicSize.Min).clickable(null, null, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(colors.teal))
+        Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 7.dp, end = 4.dp), Type.tiny, colors.soft, lines = 1)
         Words(
-            "对话", Modifier.clickable(role = Role.Button, onClickLabel = "查看对话") { actions.conversation(post) }.padding(vertical = 4.dp),
-            Type.tiny, ink.copy(alpha = 0.68f), weight = FontWeight.SemiBold,
+            "对话", Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "查看对话") { actions.conversation(post) }.padding(horizontal = 8.dp, vertical = 5.dp),
+            Type.tiny, colors.teal, weight = FontWeight.Medium,
         )
     }
 }
@@ -247,7 +247,7 @@ private fun Said(post: Post, standing: Standing, actions: FloorActions) {
     if (standing.iAsked && "accept" in post.can) TextAction(if (post.accepted) "取消采纳" else "采纳", { actions.accept(post) }, color = if (post.accepted) colors.soft else colors.teal)
 }
 
-/** What is long, or has lists and tables: the whole width, under its author's name. */
+/** The post a thread is about, or any floor where they go one under another with their [numbered] floors: the whole width, under its author's name. */
 @Composable
 fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActions, modifier: Modifier = Modifier, numbered: Boolean = false) {
     val post = floor.post
@@ -256,36 +256,31 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
         modifier.fillMaxWidth().background(back)
             .combinedClickable(null, null, onClick = {}, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多", onDoubleClick = { actions.react(post, "heart") })
             .semantics { customActions = listOf(CustomAccessibilityAction("赞") { actions.react(post, "heart"); true }, CustomAccessibilityAction("回复") { actions.reply(post); true }) }
-            // What can be tapped at its foot has room of its own.
-            .padding(start = EDGE, end = EDGE, top = 12.dp, bottom = if (numbered) 0.dp else 12.dp),
-        Arrangement.spacedBy(10.dp),
+            .padding(top = 12.dp),
     ) {
-        Row(Modifier.clickable(null, null, onClickLabel = "资料卡") { actions.card(post.author) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Avatar(post.author, 36.dp, seed = post.thread_id)
+        Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).clickable(null, null, onClickLabel = "资料卡") { actions.card(post.author) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Avatar(post.author, 38.dp, seed = post.thread_id)
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(post.author.display_name, Modifier.weight(1f, fill = false), Type.small.copy(fontSize = 14.sp), weight = FontWeight.SemiBold, lines = 1)
-                    if (standing.asker) Role("楼主", strong = true)
-                    roleName(post.author)?.let { Role(it) }
-                    if (numbered && !post.author.anonymous) Role("L${post.author.level}")
+                    if (standing.asker) Stamp("楼主", strong = true)
+                    roleName(post.author)?.let { Stamp(it) }
+                    if (!post.author.anonymous && post.author.role != "bot") Stamp("L${post.author.level}")
                 }
-                Words(
-                    moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else "",
-                    style = Type.tiny, color = colors.soft,
-                )
+                Words(moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else "", style = Type.tiny, color = colors.soft)
             }
-            if (numbered || post.floor > 1) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
+            if (numbered) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
         }
-        if (post.reply_to != null && (numbered || floor.quotes)) QuoteLine(post, actions)
-        BodyView(floor.blocks)
-        Under(post, actions)
-        Said(post, standing, actions)
-        if (numbered) {
-            Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
-                Tap(Icons.Heart, "赞", { actions.react(post, "heart") }, color = if (post.my_reaction == "heart") colors.clay else colors.soft, size = 19.dp)
-                Tap(Icons.Reply, "回复", { actions.reply(post) }, color = colors.soft, size = 19.dp)
-                Tap(Icons.More, "更多", { actions.menu(floor) }, color = colors.soft, size = 19.dp)
-            }
+        Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
+            if (post.reply_to != null) QuoteLine(post, actions)
+            BodyView(floor.blocks)
+            Said(post, standing, actions)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Under(post, actions, Modifier.padding(vertical = 8.dp)) }
+            Tap(Icons.Heart, "赞", { actions.react(post, "heart") }, color = if (post.my_reaction == "heart") colors.clay else colors.soft, size = 20.dp)
+            Tap(Icons.Reply, "回复", { actions.reply(post) }, color = colors.soft, size = 20.dp)
+            Tap(Icons.More, "更多", { actions.menu(floor) }, color = colors.soft, size = 20.dp)
         }
     }
 }
@@ -298,8 +293,8 @@ fun UnsentFloor(waiting: Waiting, signedIn: Boolean, onTap: () -> Unit) {
     val error = waiting.error
     Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clickable(null, null, enabled = error != null, onClick = onTap), Arrangement.spacedBy(3.dp), Alignment.End) {
         if (text.isNotEmpty()) Words(
-            text, Modifier.widthIn(max = 292.dp).clip(RoundedCornerShape(16.dp, 16.dp, 5.dp, 16.dp)).background(colors.teal.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),
-            color = colors.onTeal,
+            text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp, 5.dp, 16.dp, 16.dp)).background(colors.tealWash).padding(horizontal = 13.dp, vertical = 8.dp),
+            color = colors.soft,
         )
         for (picture in pictures) AsyncImage(
             pocket.pictures.source(picture), "图片", Modifier.size(120.dp).clip(RoundedCornerShape(12.dp)).background(colors.bubble), alpha = 0.6f, contentScale = ContentScale.Crop,
@@ -307,7 +302,7 @@ fun UnsentFloor(waiting: Waiting, signedIn: Boolean, onTap: () -> Unit) {
         val waits by produceState(false) { delay(4000); value = true }
         Words(
             if (error != null) "发送失败：$error。点击处理" else if (!signedIn) "登录后自动发送" else if (waits) "联网后自动发送" else "正在发送",
-            style = Type.tiny, color = if (error != null) colors.clay else colors.soft,
+            style = Type.tiny, color = if (error != null) colors.red else colors.soft,
         )
     }
 }

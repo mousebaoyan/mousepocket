@@ -18,7 +18,6 @@ import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.R
 import cn.mousebaoyan.mousepocket.core.ApiException
@@ -91,10 +90,10 @@ fun Shared(text: String, onClose: () -> Unit) {
         when {
             url == null -> Unit
             found == null && !failed -> Words("正在查询鼠钟是否已收录这条通知", Modifier.padding(22.dp), Type.small)
-            !found.isNullOrEmpty() -> for (program in found) ProgramRow(program, now(), false) { onClose(); navigator.arrive(Screen.Program(program.id)) }
+            !found.isNullOrEmpty() -> for (program in found) ProgramRow(program, now(), null) { onClose(); navigator.arrive(Screen.Program(program.id)) }
             else -> {
                 Words(if (failed) "暂时无法查询这条通知" else "鼠钟暂未收录这条通知", Modifier.padding(horizontal = 22.dp, vertical = 8.dp), Type.small)
-                if (!failed) SheetItem("求收录", { onClose(); navigator.arrive(Screen.Web("${BuildConfig.CLOCK}/requests")) }, Icons.Plus, note = "申请收录该学院的通知")
+                if (!failed) SheetItem("求收录", { onClose(); navigator.arrive(Screen.Requests()) }, Icons.Plus, note = "申请收录该学院的通知")
             }
         }
         if (words.length > 1) SheetItem("搜索", { onClose(); navigator.arrive(Screen.Search(words.take(40))) }, Icons.Search)

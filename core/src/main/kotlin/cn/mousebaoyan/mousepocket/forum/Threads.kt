@@ -3,6 +3,7 @@ package cn.mousebaoyan.mousepocket.forum
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Board
+import cn.mousebaoyan.mousepocket.core.FloorRef
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Lottery
 import cn.mousebaoyan.mousepocket.core.NewThreads
@@ -24,6 +25,7 @@ import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.switch
 import java.io.IOException
+import kotlin.math.floor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -35,10 +37,12 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** All of a thread at once: the longest there is has 309 floors. */
-private const val ALL_FLOORS = 500
+/** Floors are fetched and kept so many at a time: few threads have more, and of one that has only what is looked at is asked for. */
+const val PART = 100
 private const val THREADS_KEPT = 500
 
+/** Which part of its thread a floor is in, counting from 0. */
+fun partOf(floor: Int) = (floor - 1) / PART
 /** The thread was merged into another, where its floors now are. */
 class Merged(val threadId: Int, val floor: Int) : Exception()
 
@@ -78,24 +82,22 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     suspend fun refreshTags() = store.put(Keys.tags, forum.get<Items<Tag>>("/tags").items)
 
     /** Marked by hand as looked at, which only this phone knows. */
-    suspend fun markSeen(thread: Thread, seen: Boolean) =
-        store.update(Keys.seen, emptyMap()) { if (seen) it + (thread.id to thread.floor_count) else it - thread.id }
-
+    suspend fun markSeen(thread: Thread) = store.update(Keys.seen, emptyMap()) { it + (thread.id to thread.floor_count) }
     // ---- One thread
 
-    /** The thread and all its floors. Opening counts as a view, so [prefetch] only takes the floors. */
+    /** The thread and its first floors. Opening counts as a view, so [prefetch] only takes floors. */
     suspend fun open(id: Int) {
         try {
             sync.fetch(false, Keys.thread(id), Keys.posts(id), ask = {
                 coroutineScope {
                     val detail = async { forum.get<ThreadDetail>("/threads/$id") }
-                    floors(id) to detail.await()
+                    floors(id, 0) to detail.await()
                 }
             }) { (posts, detail) ->
                 // What was read here isn't unread again for not having been told yet.
                 val read = get(Keys.thread(id))?.value?.read_floors.orEmpty()
                 put(Keys.thread(id), detail.copy(read_floors = joined(detail.read_floors, read)))
-                put(Keys.posts(id), posts)
+                put(Keys.posts(id), posts.of(0))
             }
             store.trim("posts:", THREADS_KEPT)
             store.trim("thread:", THREADS_KEPT)
@@ -106,17 +108,37 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         }
     }
 
-    suspend fun refreshFloors(id: Int) = sync.fetch(false, Keys.posts(id), ask = { floors(id) }) { put(Keys.posts(id), it) }
-
-    private suspend fun floors(id: Int): List<Post> {
-        val all = mutableListOf<Post>()
-        do {
-            val page = forum.get<Items<Post>>("/threads/$id/posts", "after" to (all.lastOrNull()?.floor ?: 0), "limit" to ALL_FLOORS).items
-            all += page
-        } while (page.size == ALL_FLOORS)
-        return all
+    suspend fun refreshFloors(id: Int, part: Int) = sync.fetch(false, Keys.posts(id, part), ask = { floors(id, part) }) { posts ->
+        put(Keys.posts(id, part), posts.of(part))
+        posts.lastOrNull()?.let { last -> update(Keys.thread(id)) { it.withFloor(last.floor) } }
     }
 
+    /** Those someone wrote, changed or took away just now, as the forum tells while the thread is open. */
+    suspend fun refreshThese(id: Int, floors: Set<Int>) {
+        for ((part, some) in floors.groupBy(::partOf)) {
+            val key = Keys.posts(id, part)
+            // One not looked at is fetched when it is.
+            val kept = store.get(key)?.value ?: continue
+            val last = kept.lastOrNull()?.floor ?: (part * PART)
+            // What comes after all that is here is all there is to ask for.
+            if (some.min() <= last) refreshFloors(id, part)
+            else sync.fetch(false, key, ask = { floors(id, part, last) }) { new -> update(key) { it.with(new.of(part)) } }
+        }
+        store.update(Keys.thread(id)) { it.withFloor(floors.max()) }
+    }
+
+    /** What the forum has of a part, [after] a floor of it; in place of those not to be seen come some of the next part's. */
+    private suspend fun floors(id: Int, part: Int, after: Int = part * PART): List<Post> =
+        forum.get<Items<Post>>("/threads/$id/posts", "after" to after, "limit" to PART).items
+
+    private fun List<Post>.of(part: Int) = filter { partOf(it.floor) == part }
+
+    /** [new] is the later word on a floor that is in both, as when one's own reply came in while the rest was asked for. */
+    private fun List<Post>.with(new: List<Post>) = (new + this).distinctBy { it.floor }.sortedBy { it.floor }
+
+    /** With one more at its end, where it isn't known of yet. */
+    private fun ThreadDetail.withFloor(floor: Int) =
+        if (floor <= floor_count) this else copy(floor_count = floor, reply_count = reply_count + floor - floor_count)
     private val going = mutableSetOf<String>()
 
     /** Not while the same is on its way already. */
@@ -129,13 +151,14 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         }
     }
 
-    /** Those on the screen, so that opening one takes no time. */
-    fun prefetch(threads: List<Thread>) {
+    /** Those on the screen, so that opening one takes no time: the [part] each will open at, unless one is named. */
+    fun prefetch(threads: List<Thread>, part: Int? = null) {
         for (thread in threads) scope.launch {
             once("floors ${thread.id}") {
                 try {
-                    val kept = store.get(Keys.posts(thread.id))
-                    if (kept == null || kept.at < thread.last_post_at) refreshFloors(thread.id)
+                    val part = part ?: thread.last_read_floor?.takeIf { it in 1 until thread.floor_count }?.let { partOf(it + 1) } ?: 0
+                    val kept = store.get(Keys.posts(thread.id, part))
+                    if (kept == null || kept.at < thread.last_post_at) refreshFloors(thread.id, part)
                 } catch (_: IOException) {
                 } catch (_: ApiException) {
                 }
@@ -145,25 +168,26 @@ class Threads(private val store: Store, private val forum: Site, private val syn
 
     // ---- What people do in one. Each shows at once and is sent when it can be.
 
-    private fun Store.Turn.change(post: Post, new: (Post) -> Post) =
-        update(Keys.posts(post.thread_id)) { posts -> posts.map { if (it.id == post.id) new(it) else it } }
+    private val Post.key get() = Keys.posts(thread_id, partOf(floor))
 
+    private fun Store.Turn.change(post: Post, new: (Post) -> Post) =
+        update(post.key) { posts -> posts.map { if (it.id == post.id) new(it) else it } }
     /** The same emoji again takes it back. */
     suspend fun react(post: Post, emoji: String) = sync.act {
         val mine = if (post.my_reaction == emoji) null else emoji
         change(post) { it.reacted(mine) }
-        send(switch("/posts/${post.id}/reaction", mine != null, json("emoji" to mine)), Keys.posts(post.thread_id))
+        send(switch("/posts/${post.id}/reaction", mine != null, json("emoji" to mine)), post.key)
     }
 
     /** From the shade, where it isn't known whether it was liked already: never takes that back. */
-    suspend fun like(threadId: Int, postId: Int) = sync.act {
-        update(Keys.posts(threadId)) { posts -> posts.map { if (it.id == postId && it.my_reaction == null) it.reacted("heart") else it } }
-        send(switch("/posts/$postId/reaction", true, json("emoji" to "heart")), Keys.posts(threadId))
+    suspend fun like(threadId: Int, post: FloorRef) = sync.act {
+        val key = Keys.posts(threadId, partOf(post.floor))
+        update(key) { posts -> posts.map { if (it.id == post.id && it.my_reaction == null) it.reacted("heart") else it } }
+        send(switch("/posts/${post.id}/reaction", true, json("emoji" to "heart")), key)
     }
-
     suspend fun boost(post: Post, body: String?) = sync.act {
         change(post) { it.copy(my_boost = body) }
-        send(switch("/posts/${post.id}/boost", body != null, json("body" to body)), Keys.posts(post.thread_id))
+        send(switch("/posts/${post.id}/boost", body != null, json("body" to body)), post.key)
     }
 
     suspend fun bookmark(threadId: Int, on: Boolean) = sync.act {
@@ -205,7 +229,9 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     fun Store.Turn.sent(write: Write, answer: String) {
         val thread = write.repliesTo() ?: return
         val post = ApiJson.decodeFromString<Post>(answer)
-        update(Keys.posts(thread)) { posts -> posts.filter { it.id != post.id } + post }
+        // One floor is not all of a part that hasn't been fetched, unless it is its first.
+        update(post.key, emptyList<Post>().takeIf { post.floor % PART == 1 }) { it.with(listOf(post)) }
+        update(Keys.thread(thread)) { it.withFloor(post.floor) }
     }
 
     suspend fun vote(threadId: Int, options: List<Int>) = poll(threadId) { forum.write("PUT", "/threads/$threadId/poll/vote", json("options" to options)) }

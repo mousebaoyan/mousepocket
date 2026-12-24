@@ -1,16 +1,17 @@
 package cn.mousebaoyan.mousepocket.schools
 
-import cn.mousebaoyan.mousepocket.core.asProgram
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.College
 import cn.mousebaoyan.mousepocket.core.CollegePage
+import cn.mousebaoyan.mousepocket.core.CollegeTag
 import cn.mousebaoyan.mousepocket.core.ExpectedList
 import cn.mousebaoyan.mousepocket.core.Follow
 import cn.mousebaoyan.mousepocket.core.FollowCollege
 import cn.mousebaoyan.mousepocket.core.FollowSchool
 import cn.mousebaoyan.mousepocket.core.Follows
-import cn.mousebaoyan.mousepocket.core.HomeContent
+import cn.mousebaoyan.mousepocket.core.InclusionRequest
+import cn.mousebaoyan.mousepocket.core.InclusionRequests
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Program
 import cn.mousebaoyan.mousepocket.core.ProgramDetail
@@ -19,10 +20,11 @@ import cn.mousebaoyan.mousepocket.core.ProgramVersions
 import cn.mousebaoyan.mousepocket.core.School
 import cn.mousebaoyan.mousepocket.core.SchoolList
 import cn.mousebaoyan.mousepocket.core.Site
+import cn.mousebaoyan.mousepocket.core.Snapshot
+import cn.mousebaoyan.mousepocket.core.asProgram
 import cn.mousebaoyan.mousepocket.core.currentCohort
+import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.core.places
-import cn.mousebaoyan.mousepocket.core.together
-import cn.mousebaoyan.mousepocket.data.Key
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
@@ -43,7 +45,6 @@ private const val DAY = 86_400L
 class Schools(
     private val store: Store,
     private val clock: Site,
-    private val home: Site,
     private val account: Account,
     private val sync: Sync,
 ) {
@@ -55,20 +56,15 @@ class Schools(
 
     val follows: StateFlow<List<Follow>> by store.held(store.watch(Keys.follows).map { it?.value.orEmpty() })
 
-    val content: StateFlow<HomeContent> by store.held(store.watch(Keys.home).map { it?.value ?: HomeContent() })
-
-    /** Schools and the main site's lists change every few days at most. */
-    suspend fun refreshDaily() = together(
-        { if (stale(Keys.schools)) store.put(Keys.schools, clock.get<SchoolList>("/colleges").schools) },
-        { if (stale(Keys.home)) store.put(Keys.home, ApiJson.decodeFromString<HomeContent>(home.getText(home.url("/app.json")))) },
-    )
-
-    private suspend fun stale(key: Key<*>) = (store.get(key)?.at ?: 0) < now() - DAY
+    /** They change every few days at most. */
+    suspend fun refreshSchools() {
+        if (!store.isFresh(Keys.schools, DAY)) store.put(Keys.schools, clock.get<SchoolList>("/colleges").schools)
+    }
 
     /** The whole cohort, which isn't sent again while nothing in it has changed. */
     suspend fun refreshPrograms(cohort: Int) {
         val key = Keys.programs(cohort)
-        val answer = clock.getUnlessSame("/programs", store.get(key)?.tag, "cohort" to cohort)
+        val answer = clock.getUnlessSame("/programs", store.get(key)?.takeIf(store::isWhole)?.tag, "cohort" to cohort)
         if (answer == null) store.confirm(key)
         else store.put(key, ApiJson.decodeFromString<ProgramTable>(answer.first).programs, tag = answer.second)
     }
@@ -107,6 +103,32 @@ class Schools(
 
     /** The programs in a notice shared from another app; none when 鼠钟 hasn't taken it in. */
     suspend fun byNotice(url: String): List<Program> = clock.get<ProgramTable>("/programs/by-notice", "url" to url).programs
+
+    /** Puts a tag on a college, or takes one's own off. */
+    suspend fun tag(collegeId: Int, tag: CollegeTag, on: Boolean) = sync.act {
+        update(Keys.college(collegeId)) { page -> page.copy(tag_counts = page.tag_counts.map { if (it.id == tag.id) it.copy(mine = on, count = it.count + if (on) 1 else -1) else it }) }
+        send(switch("/colleges/$collegeId/tags/${tag.id}", on, toClock = true), Keys.college(collegeId))
+    }
+
+    suspend fun snapshot(id: Int): Snapshot = account.onClock { clock.get<Snapshot>("/snapshots/$id") }
+
+    /** Says that something about a program isn't right: [field] is what, null for all of it. */
+    suspend fun report(programId: Int, field: String?, reason: String, basis: String) {
+        val body = json("kind" to "problem", "field" to field, "reason" to reason, "basis" to basis.ifEmpty { null })
+        account.onClock { clock.write("POST", "/programs/$programId/feedback", body) }
+    }
+
+    /** The colleges asked for and not watched yet, those most asked for first. */
+    suspend fun requests(): List<InclusionRequest> = account.onClock { clock.get<InclusionRequests>("/inclusion-requests").items }
+
+    suspend fun request(school: String, college: String) {
+        val known = store.get(Keys.schools)?.value.orEmpty().find { it.name == school }
+        val body = json(if (known != null) "school_id" to known.id else "school_name" to school, "college_name" to college)
+        account.onClock { clock.write("POST", "/inclusion-requests", body) }
+    }
+
+    /** Asks for one that others did, or no more. */
+    suspend fun vote(request: InclusionRequest, on: Boolean) = account.onClock { clock.write(if (on) "PUT" else "DELETE", "/inclusion-requests/${request.id}/vote") }
 
     suspend fun refreshFollows() =
         sync.fetch(true, Keys.follows, ask = { account.onClock { clock.get<Follows>("/me/follows", "cohort" to currentCohort(now())) } }) { put(Keys.follows, it.follows) }

@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.MonthDay
 
-// What the main site puts in /app.json for the app: the year's calendar and lists of what to read.
+// What the main site puts in /app.json for the app: the year's calendar, lists of what to read and the
+// groups to join. What there is to read is whole at its own address, with .json for the last slash.
 
 @Serializable
 data class HomeLink(val label: String, val url: String)
@@ -35,13 +36,17 @@ data class Experience(
 )
 
 @Serializable
-data class Resource(val url: String, val title: String, val description: String = "")
+data class Resource(val url: String, val title: String, val description: String = "", val category: String = "")
 
 @Serializable
-data class Talk(val url: String, val title: String, val date: String, val summary: String = "")
+data class Talk(val url: String, val title: String, val date: String, val speakers: List<String> = emptyList(), val summary: String = "")
 
 @Serializable
-data class Question(val url: String, val title: String)
+data class Question(val url: String, val title: String, val group: String = "", val answer: String = "", val link: HomeLink? = null)
+
+/** One of the QQ groups; [everyone] says whether it takes students of every school. */
+@Serializable
+data class QQGroup(val name: String, val number: String, val label: String = "", val everyone: Boolean = true)
 
 @Serializable
 data class HomeContent(
@@ -51,6 +56,7 @@ data class HomeContent(
     val resources: List<Resource> = emptyList(),
     val talks: List<Talk> = emptyList(),
     val faq: List<Question> = emptyList(),
+    val groups: List<QQGroup> = emptyList(),
 ) {
     /** The phase [day] is in: each runs until the next starts. */
     fun phaseOn(day: LocalDate): Phase? =
@@ -60,3 +66,33 @@ data class HomeContent(
     fun nextMilestone(today: LocalDate, days: Long = 14): Milestone? =
         milestones.filter { LocalDate.parse(it.date) in today..today.plusDays(days) }.minByOrNull { it.date }
 }
+
+/** An experience, whole. */
+@Serializable
+data class Story(val title: String, val author: String, val date: String, val school: String = "", val target: String = "", val minutes: Int = 0, val html: String)
+
+/** A resource, whole, with where it is to be had. */
+@Serializable
+data class Tool(val title: String, val description: String = "", val link: String, val html: String)
+
+@Serializable
+data class Slide(val thumb: String, val image: String)
+
+@Serializable
+data class Chapter(val title: String, val page: Int)
+
+/** The slides of one of a talk's speakers. */
+@Serializable
+data class Deck(val id: String, val title: String, val speaker: String = "", val pdf: String = "", val ratio: Float, val chapters: List<Chapter> = emptyList(), val pages: List<Slide>)
+
+/** A talk, whole: where to watch it, and its slides. */
+@Serializable
+data class Recording(
+    val title: String,
+    val date: String,
+    val speakers: List<String> = emptyList(),
+    val summary: String = "",
+    val minutes: Int? = null,
+    val video: String,
+    val decks: List<Deck> = emptyList(),
+)

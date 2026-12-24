@@ -63,7 +63,7 @@ enum class Kind(val id: String, val label: String, val about: String, val locked
     THREAD("thread", "帖子有新回复", "自己的和关注的帖子", "帖子有新回复", NotificationManager.IMPORTANCE_LOW),
     LIKES("likes", "赞、短评、徽章、升级", "", "有人赞了你", NotificationManager.IMPORTANCE_MIN),
     DAILY("daily", "每日话题", "每天 8:30 汇总昨晚至今的话题", "昨晚至今的话题", NotificationManager.IMPORTANCE_LOW),
-    LIVE("live", "后台连接", "实时接收消息所需的常驻通知", "已连接", NotificationManager.IMPORTANCE_MIN),
+    LIVE("live", "后台连接", "保持后台连接时显示，关闭后不影响接收消息", "已连接", NotificationManager.IMPORTANCE_MIN),
     COUNTDOWN("countdown", "报名倒计时", "点击「前往报名」后，显示距截止的剩余时间", "正在报名", NotificationManager.IMPORTANCE_DEFAULT),
     UPDATE("update", "新版本", "", "新版本可以安装", NotificationManager.IMPORTANCE_LOW),
 }
@@ -274,7 +274,7 @@ class Notices(private val pocket: Pocket) {
                 NotificationCompat.Action.Builder(0, "回复", act("reply", tag, "thread" to "$thread", post, mutable = true)).addRemoteInput(input)
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build(),
             )
-            built.addAction(0, "赞", act("like", tag, "thread" to "$thread", post))
+            built.addAction(0, "赞", act("like", tag, "thread" to "$thread", post, "floor" to "${asking.post!!.floor}"))
         }
         show(tag, built.build())
     }
@@ -361,17 +361,23 @@ class Notices(private val pocket: Pocket) {
 
     // ---- Standing ones
 
-    /** What the live connection has to show anyway says something of use: the next deadline. */
-    fun standing(plan: List<Planned>, connected: Boolean): android.app.Notification {
+    /** What is next in the plan: what, when, and its address. */
+    fun nextIn(plan: List<Planned>): Triple<String, String, String>? {
         val now = now()
-        val next = plan.mapNotNull { p -> p.next(now)?.let { p to it } }.minByOrNull { it.second.at }
-        val title = if (next == null) (if (connected) "已连接，有新消息会提醒你" else "正在连接") else
-            "${next.first.program.school.name} ${next.first.program.college.name}"
-        val text = next?.let { (_, moment) -> "${moment.label} ${moment.value.text(now.beijingDay().year)}，${daysAway(moment.day, now.beijingDay())}" } ?: ""
-        return NotificationCompat.Builder(context, Kind.LIVE.id).setSmallIcon(R.drawable.notify).setContentTitle(title).setContentText(text).setOngoing(true).setSilent(true)
-            .setShowWhen(false).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(open(next?.let { "${BuildConfig.CLOCK}/programs/${it.first.program.id}" } ?: BuildConfig.FORUM)).build()
+        val (planned, moment) = plan.mapNotNull { p -> p.next(now)?.let { p to it } }.minByOrNull { it.second.at } ?: return null
+        return Triple(
+            "${planned.program.school.name} ${planned.program.college.name}",
+            "${moment.label} ${moment.value.text(now.beijingDay().year)}，${daysAway(moment.day, now.beijingDay())}",
+            "${BuildConfig.CLOCK}/programs/${planned.program.id}",
+        )
     }
+
+    /** The system wants one for as long as the connection stands. It says what is [next], can be swiped away, and turned off for good. */
+    fun standing(next: Triple<String, String, String>?): android.app.Notification =
+        NotificationCompat.Builder(context, Kind.LIVE.id).setSmallIcon(R.drawable.notify).setContentTitle(next?.first ?: "有新消息会提醒你").setContentText(next?.second).setSilent(true)
+            .setShowWhen(false).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(open(next?.third ?: BuildConfig.FORUM)).setDeleteIntent(act("swiped", "standing"))
+            .addAction(0, "不再显示", checkNotNull(PendingIntentCompat.getActivity(context, 0, context.settingsOf(Kind.LIVE), PendingIntent.FLAG_UPDATE_CURRENT, false))).build()
 
     /** Started by someone who went to fill in a form: how long is left, where it can be seen from there. */
     fun countdown(planned: Planned) {

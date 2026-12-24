@@ -1,0 +1,142 @@
+package cn.mousebaoyan.mousepocket.forum
+
+import cn.mousebaoyan.mousepocket.core.ApiJson
+import cn.mousebaoyan.mousepocket.core.BoardRef
+import cn.mousebaoyan.mousepocket.core.Items
+import cn.mousebaoyan.mousepocket.core.Me
+import cn.mousebaoyan.mousepocket.core.Post
+import cn.mousebaoyan.mousepocket.core.Thread
+import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.data.FakeSite
+import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.MemoryDb
+import cn.mousebaoyan.mousepocket.data.Stay
+import cn.mousebaoyan.mousepocket.data.Store
+import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.quiet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+private const val THREAD = 5
+
+class ThreadsTest {
+    private val always = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val store = Store(MemoryDb(), always)
+
+    /** How many floors the forum has, of which this one can't be seen. */
+    private var floors = 250
+    private var hidden = 60
+    /** Happens as floors are asked for the next time, before they are given. */
+    private var meanwhile: (() -> Unit)? = null
+    private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, Writer(1, "阿岚"), html = "<p>$floor$body</p>", created_at = floor.toLong())
+    private val detail get() = ThreadDetail(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), url = "/t/5", floor_count = floors, reply_count = floors - 1)
+    private val forum = FakeSite("讨论") { what, _ ->
+        when {
+            what == "GET /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail)
+            what.startsWith("GET /threads/$THREAD/posts") -> {
+                meanwhile?.also { meanwhile = null }?.invoke()
+                val (after, limit) = Regex("after=(\\d+)&limit=(\\d+)").find(what)!!.destructured
+                200 to ApiJson.encodeToString(Items((after.toInt() + 1..floors).filter { it != hidden }.take(limit.toInt()).map(::post)))
+            }
+            what == "POST /threads/$THREAD/posts" -> 201 to ApiJson.encodeToString(post(++floors, "我"))
+            else -> 204 to ""
+        }
+    }
+    private val stay = Stay(always)
+    private val sync = Sync(store, forum.site, forum.site, stay, onClock = { it() }, later = {})
+    private val threads = Threads(store, forum.site, sync, stay)
+    private suspend fun kept(part: Int) = store.get(Keys.posts(THREAD, part))?.value?.map { it.floor }
+    private val asked get() = forum.heard.filter { "/posts" in it }.map { it.substringAfter("/posts") }
+
+    init {
+        sync.onSent = { write, answer, _ -> with(threads) { sent(write, answer) } }
+    }
+
+    @After
+    fun close() = forum.close()
+
+    private fun test(work: suspend () -> Unit) = runBlocking {
+        store.put(Keys.me, Me(1, "阿岚"))
+        work()
+    }
+
+    @Test
+    fun `of a long thread only the parts looked at are asked for`() = test {
+        threads.open(THREAD)
+        assertEquals(listOf("?after=0&limit=100"), asked)
+        // One can't be seen, and the one from the next part that came in its place isn't kept here.
+        assertEquals((1..100) - hidden, kept(0))
+        threads.refreshFloors(THREAD, 2)
+        assertEquals((201..250).toList(), kept(2))
+        assertNull(kept(1))
+    }
+
+    @Test
+    fun `what is written while it is open is asked for by itself`() = test {
+        threads.open(THREAD)
+        threads.refreshFloors(THREAD, 2)
+        forum.heard.clear()
+        floors = 252
+        threads.refreshThese(THREAD, setOf(251, 252))
+        assertEquals(listOf("?after=250&limit=100"), asked)
+        assertEquals((201..252).toList(), kept(2))
+        assertEquals(252 to 251, store.get(Keys.thread(THREAD))!!.value.let { it.floor_count to it.reply_count })
+        // One that was changed comes with its part, and a part nobody looked at waits until someone does.
+        threads.refreshThese(THREAD, setOf(3, 150))
+        assertEquals(listOf("?after=250&limit=100", "?after=0&limit=100"), asked)
+        assertNull(kept(1))
+    }
+
+    @Test
+    fun `the last of a part can be one that isn't to be seen, with more after it`() = test {
+        floors = 99
+        threads.open(THREAD)
+        hidden = 100
+        floors = 101
+        threads.refreshFloors(THREAD, 0)
+        assertEquals((1..99).toList(), kept(0))
+        assertEquals(101, store.get(Keys.thread(THREAD))!!.value.floor_count)
+    }
+
+    @Test
+    fun `one's own reply can come in while another's is asked for`() = test {
+        threads.open(THREAD)
+        threads.refreshFloors(THREAD, 2)
+        floors = 252
+        meanwhile = { runBlocking { store.turn { with(threads) { sent(replyOf(THREAD, "同问", null, null), ApiJson.encodeToString(post(252, "我"))) } } } }
+        threads.refreshThese(THREAD, setOf(251))
+        assertEquals((201..252).toList(), kept(2))
+    }
+
+    @Test
+    fun `one's own reply isn't taken for all of a part that wasn't fetched`() = test {
+        threads.open(THREAD)
+        threads.reply(THREAD, "同问", null)
+        stay.quiet()
+        assertNull(kept(2))
+        assertEquals(251, store.get(Keys.thread(THREAD))!!.value.floor_count)
+        threads.refreshFloors(THREAD, 2)
+        threads.reply(THREAD, "谢谢", null)
+        stay.quiet()
+        assertEquals((201..252).toList(), kept(2))
+    }
+
+    @Test
+    fun `ahead of being opened comes the part it will open at`() = test {
+        val thread = Thread(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), floor_count = floors, last_post_at = 1)
+        threads.prefetch(listOf(thread.copy(last_read_floor = 130)))
+        stay.quiet()
+        assertEquals((101..200).toList(), kept(1))
+        // Read to its end or never opened, it opens at the top.
+        threads.prefetch(listOf(thread.copy(last_read_floor = 250)))
+        stay.quiet()
+        assertEquals((1..100) - hidden, kept(0))
+    }
+}

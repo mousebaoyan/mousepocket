@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.app.RemoteInput
 import cn.mousebaoyan.mousepocket.core.DEADLINE
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
+import cn.mousebaoyan.mousepocket.core.FloorRef
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
@@ -21,6 +22,7 @@ class ActionReceiver : BroadcastReceiver() {
         val program = intent.getStringExtra("program")?.toInt()
         val post = intent.getStringExtra("post")?.toInt()
         val thread = intent.getStringExtra("thread")?.toInt()
+        val floor = intent.getStringExtra("floor")?.toInt()
         work(context) {
             when (intent.action) {
                 "applied" -> if (program != null) {
@@ -42,8 +44,8 @@ class ActionReceiver : BroadcastReceiver() {
                         intent.getStringExtra("message")?.toInt()?.let { messages.seen(it) }
                     } else notices.offline(tag)
                 }
-                "like" -> if (post != null && thread != null) {
-                    threads.like(thread, post)
+                "like" -> if (post != null && thread != null && floor != null) {
+                    threads.like(thread, FloorRef(post, floor))
                     messages.readThread(thread)
                 }
                 "reply" -> {
@@ -55,6 +57,10 @@ class ActionReceiver : BroadcastReceiver() {
                     }
                 }
                 "dismiss" -> notices.cancel(tag)
+                "swiped" -> {
+                    listener.swiped.value = true
+                    choices.change { copy(swiped = true) }
+                }
             }
         }
     }

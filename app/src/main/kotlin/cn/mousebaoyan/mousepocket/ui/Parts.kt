@@ -1,10 +1,20 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import androidx.compose.animation.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,14 +24,25 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -30,16 +51,24 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -60,18 +89,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cn.mousebaoyan.mousepocket.BuildConfig
+import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.pocket
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The room on both sides of a page. */
-val EDGE = 18.dp
+val EDGE = 16.dp
+/** Between the page's edge and what lies on its ground. */
+val SIDE = 12.dp
 
+/** The corners of what has a ground of its own. */
+val CARD = RoundedCornerShape(20.dp)
 /** Words in this app are always one of [Type], in ink unless said otherwise. */
 @Composable
 fun Words(
@@ -105,41 +141,263 @@ fun Tap(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifie
     }
 }
 
-enum class Look { FILLED, QUIET, PICKED, CLAY }
+/**
+ * Something to press. A finger gets 48 dp of it, while the press shows in its [shape], which may be smaller:
+ * nothing in this app lights up as a square.
+ */
+@Composable
+fun Press(
+    onClick: () -> Unit, shape: Shape, modifier: Modifier = Modifier, enabled: Boolean = true, role: Role = Role.Button, height: Dp = 48.dp, inside: Modifier = Modifier, bleed: Dp = 0.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.defaultMinSize(minHeight = height).clickable(source, null, enabled = enabled, role = role, onClick = onClick), Alignment.Center) {
+        Row((if (bleed > 0.dp) Modifier.bleed(bleed) else Modifier).clip(shape).indication(source, ripple()).then(inside), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically, content = content)
+    }
+}
 
-/** A short button; [Look.PICKED] says it is already so. */
+/** [FILLED] is the one thing a page is for, [TONAL] what a row offers, [QUIET] the other choice, and [DONE] says that it is already so, in a card. */
+enum class Look { FILLED, TONAL, QUIET, DONE, CLAY }
+
+/** [to], by way of what it was before. Nothing is kept going for the many that never change. */
+@Composable
+private fun turned(to: Color): Color {
+    val now = remember { Animatable(to) }
+    if (now.targetValue != to) LaunchedEffect(to) { now.animateTo(to) }
+    return now.value
+}
+
+/** A button. [wide] ones stand by themselves, the others in a line of something. */
 @Composable
 fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.FILLED, icon: ImageVector? = null, enabled: Boolean = true, wide: Boolean = false) {
-    val (back, front) = when (look) {
-        Look.FILLED -> colors.teal to colors.onTeal
-        Look.QUIET -> Color.Transparent to colors.ink
-        Look.PICKED -> colors.tealWash to colors.teal
-        Look.CLAY -> colors.clay to colors.paper
-    }
-    val shape = CircleShape
-    // Small to look at; a finger gets 48 dp of it.
-    Box(
-        modifier.defaultMinSize(minHeight = 48.dp).clickable(remember { MutableInteractionSource() }, null, enabled = enabled, role = Role.Button, onClick = onClick),
-        Alignment.Center,
+    val back = turned(when (look) { Look.FILLED -> colors.teal; Look.TONAL -> colors.tealWash; Look.QUIET -> colors.teal.copy(alpha = 0f); Look.DONE -> colors.bubble; Look.CLAY -> colors.clay })
+    val front = turned(when (look) { Look.FILLED -> colors.onTeal; Look.TONAL -> colors.teal; Look.QUIET -> if (enabled) colors.ink else colors.soft; Look.DONE -> colors.soft; Look.CLAY -> colors.paper })
+    val line = turned(if (look == Look.QUIET) colors.edge else colors.edge.copy(alpha = 0f))
+    Press(
+        onClick, CircleShape, modifier, enabled,
+        inside = (if (wide) Modifier.fillMaxWidth().heightIn(min = 50.dp) else Modifier.heightIn(min = 34.dp)).background(if (enabled) back else back.copy(alpha = back.alpha * 0.45f)).border(1.dp, line, CircleShape)
+            .padding(horizontal = if (wide) 22.dp else 15.dp, vertical = 5.dp),
     ) {
-        Row(
-            Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).clip(shape).background(if (enabled) back else back.copy(alpha = back.alpha * 0.45f))
-                .then(if (look == Look.QUIET) Modifier.border(1.dp, colors.line, shape) else Modifier)
-                .padding(horizontal = if (wide) 20.dp else 14.dp, vertical = if (wide) 12.dp else 6.dp),
-            Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
-        ) {
-            val words = if (enabled || look != Look.QUIET) front else colors.soft
-            icon?.let { Mark(it, 16.dp, words) }
-            Words(text, style = if (wide) Type.button.copy(fontSize = 15.sp) else Type.button.copy(fontSize = 13.sp), color = words, lines = 1)
+        (icon ?: Icons.Check.takeIf { look == Look.DONE })?.let { Mark(it, if (wide) 20.dp else 16.dp, front) }
+        Words(text, style = Type.button.copy(fontSize = if (wide) 16.sp else 14.sp), color = front, lines = 1)
+    }
+}
+
+/** Where words that can be pressed lead: on in the app, or [OUT] of it, which an arrow beside them says. */
+enum class To { ON, OUT }
+
+/** Words that do something, or with [to] lead somewhere. */
+@Composable
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.teal, to: To? = null) {
+    // The press reaches a little beyond the words, which stay in line with what is above them.
+    Press(onClick, RoundedCornerShape(9.dp), modifier, height = 40.dp, inside = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), bleed = 8.dp) {
+        Words(text, style = Type.button, color = color)
+        when (to) {
+            To.ON -> Mark(Icons.Next, 15.dp, color)
+            To.OUT -> Mark(Icons.Out, 15.dp, color)
+            null -> Unit
         }
     }
 }
 
-/** Words that do something: 展开其余 18 个. */
+/** At the foot of what goes on further: 展开其余 18 个. */
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.teal) {
-    Box(modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), Alignment.CenterStart) {
+fun Unfold(text: String, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.teal) {
+    Row(modifier.fillMaxWidth().cell().clickable(role = Role.Button, onClick = onClick).heightIn(min = 50.dp), Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         Words(text, style = Type.button, color = color)
+        Turning(open, color)
+    }
+}
+
+/** Points down where something opens under it, and up once it is open. */
+@Composable
+fun Turning(open: Boolean, color: Color = colors.soft) {
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "turn")
+    Icon(Icons.Down, null, Modifier.size(17.dp).rotate(turn), tint = color)
+}
+
+/** What opens under something and closes again, pushing what follows. */
+@Composable
+fun Folds(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = AnimatedVisibility(
+    open, modifier, enter = expandVertically(spring(1f, 500f), Alignment.Top) + fadeIn(), exit = shrinkVertically(spring(1f, 500f), Alignment.Top) + fadeOut(),
+) { Column(content = content) }
+
+/** Whether rows are the cells of a card, or lie straight on the page. */
+private val LocalCells = staticCompositionLocalOf { false }
+
+private val CELL = RoundedCornerShape(5.dp)
+
+/** One of a card's cells, where it is in one. */
+@Composable
+fun Modifier.cell() = if (LocalCells.current) clip(CELL).background(colors.card) else this
+
+/**
+ * What belongs together: cells one under another with a hair between them, round only where the card ends.
+ * What it is stands over it, on the page's own ground (docs/experience.md §14).
+ */
+@Composable
+fun Card(modifier: Modifier = Modifier, title: String? = null, note: String? = null, action: String? = null, onAction: () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().padding(horizontal = SIDE).padding(top = if (title == null) 6.dp else 0.dp, bottom = 6.dp)) {
+        title?.let { Heading(it, Modifier.padding(start = 12.dp, end = 4.dp), action, onAction, note = note) }
+        CompositionLocalProvider(LocalCells provides true) { Column(Modifier.fillMaxWidth().clip(CARD), Arrangement.spacedBy(2.dp), content = content) }
+    }
+}
+
+/** A cell with something of its own in it, rather than one of the rows below. */
+@Composable
+fun Cell(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, label: String? = null, color: Color = colors.card, space: Dp = 6.dp, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(CELL).background(color).then(if (onClick != null) Modifier.clickable(onClickLabel = label, onClick = onClick) else Modifier).padding(horizontal = EDGE, vertical = 14.dp),
+        Arrangement.spacedBy(space), content = content,
+    )
+}
+
+/** What leads a row that has no face or emblem of its own. */
+@Composable
+fun Lead(icon: ImageVector, tone: Tone = Tone.TEAL, size: Dp = 40.dp, ground: Color = tone.ground) =
+    Box(Modifier.size(size).background(ground, RoundedCornerShape(size * 0.32f)), Alignment.Center) { Mark(icon, size * 0.54f, tone.ink) }
+
+/**
+ * A row: what leads it, what it is, more about it, and what is at its end. 40 dp lead it and 16 are between,
+ * as in Material's lists, so that rows of every kind line up.
+ */
+@Composable
+fun Item(
+    title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, about: String? = null, lead: (@Composable () -> Unit)? = null,
+    lines: Int = 2, aboutLines: Int = 2, color: Color = colors.ink, aboutColor: Color = colors.soft, label: String? = null, trail: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().cell().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick) else Modifier).heightIn(min = if (about == null) 56.dp else 68.dp).padding(horizontal = EDGE, vertical = 10.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        lead?.invoke()
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            Words(title, style = Type.item, color = color, lines = lines)
+            about?.let { Words(it, style = Type.small, color = aboutColor, lines = aboutLines) }
+        }
+        trail?.invoke(this)
+    }
+}
+
+/** A row that leads somewhere, and how things stand there. */
+@Composable
+fun Go(title: String, onClick: () -> Unit, icon: ImageVector? = null, tone: Tone = Tone.TEAL, note: String? = null, noteColor: Color = colors.soft, about: String? = null, to: To = To.ON) =
+    Item(title, onClick = onClick, about = about, lead = icon?.let { { Lead(it, tone) } }) {
+        note?.let { Words(it, Modifier.widthIn(max = 160.dp), Type.small, noteColor, lines = 1) }
+        Mark(if (to == To.OUT) Icons.Out else Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f))
+    }
+
+/** Around what a list has, so that its end isn't under the phone's own bar. */
+@Composable
+fun listPadding(sides: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 20.dp) =
+    PaddingValues(sides, top, sides, bottom + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+
+/** A cell of a card that goes on for too long to be one item of a list. */
+@Composable
+fun Modifier.slice(first: Boolean = false, last: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(if (first) 20.dp else 5.dp, if (first) 20.dp else 5.dp, if (last) 20.dp else 5.dp, if (last) 20.dp else 5.dp)
+    // Between the ends the corners are too small for a press to be seen past them, and not cutting it off is cheaper.
+    return fillMaxWidth().padding(start = SIDE, end = SIDE, bottom = if (last) 6.dp else 2.dp).then(if (first || last) Modifier.clip(shape) else Modifier).background(colors.card, shape)
+}
+
+/** [all] as the cells of one card in a list. */
+fun <T> LazyListScope.sliced(all: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) =
+    itemsIndexed(all, { _, it -> key(it) }) { i, it -> Box(Modifier.animateItem().slice(i == 0, i == all.lastIndex)) { row(it) } }
+
+/** A ring that fills as it is ticked. What it stands in says what for, and takes the press. */
+@Composable
+fun Tick(on: Boolean, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+    val full by animateFloatAsState(if (on) 1f else 0f, spring(0.62f, 900f), label = "tick")
+    Box(modifier.size(size), Alignment.Center) {
+        Box(Modifier.fillMaxSize().border(1.6.dp, colors.soft.copy(alpha = 0.5f), CircleShape))
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = full; scaleY = full; alpha = full.coerceIn(0f, 1f) }.background(colors.teal, CircleShape), Alignment.Center) {
+            Mark(Icons.Check, size * 0.66f, colors.onTeal, if (on) "已选" else null)
+        }
+    }
+}
+
+/** One of several that can all be picked, or a thing to have done. */
+@Composable
+fun TickRow(title: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, note: String? = null, about: String? = null, padding: Dp = 22.dp) {
+    Row(
+        modifier.fillMaxWidth().cell().toggleable(on, role = Role.Checkbox) { onClick() }.heightIn(min = 56.dp).padding(horizontal = padding, vertical = 9.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Tick(on)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            Words(title, style = Type.item)
+            note?.let { Words(it, style = Type.small, color = colors.soft) }
+        }
+        about?.let { Words(it, style = Type.small, color = colors.soft) }
+    }
+}
+
+/** One of several of which only one can be picked. */
+@Composable
+fun PickRow(title: String, on: Boolean, onClick: () -> Unit, note: String? = null, icon: ImageVector? = null, tone: Tone = Tone.TEAL) {
+    val back by animateColorAsState(if (on) colors.tealWash else colors.card, label = "picked")
+    Row(
+        Modifier.fillMaxWidth().clip(CELL).background(back).selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = if (note == null) 56.dp else 68.dp).padding(horizontal = EDGE, vertical = 10.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        icon?.let { Lead(it, tone, ground = if (on) colors.card else tone.ground) }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            Words(title, style = Type.item)
+            note?.let { Words(it, style = Type.small, color = colors.soft) }
+        }
+        Tick(on)
+    }
+}
+/** What a page is for, always at hand under it. */
+@Composable
+fun Foot(content: @Composable RowScope.() -> Unit) {
+    Rule()
+    Row(Modifier.fillMaxWidth().background(colors.paper).navigationBarsPadding().padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(10.dp), content = content)
+}
+
+/** What one of the four at the bottom is, and what can be done there. */
+@Composable
+fun RootBar(title: String, modifier: Modifier = Modifier, about: String? = null, actions: @Composable RowScope.() -> Unit) {
+    Row(modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 68.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(9.dp)) {
+            Words(title, Modifier.alignByBaseline(), Type.hero.copy(fontSize = 26.sp), lines = 1)
+            about?.let { Words(it, Modifier.alignByBaseline(), Type.small, colors.soft, lines = 1) }
+        }
+        actions()
+    }
+}
+
+/** At the top of a page people come to for finding something: it looks like where to type, and opens that. */
+@Composable
+fun SearchBar(hint: String, onClick: () -> Unit, modifier: Modifier = Modifier, trail: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = SIDE, end = SIDE, top = 10.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(50.dp).clip(CircleShape).background(colors.card).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Mark(Icons.Search, 21.dp, colors.teal)
+            Words(hint, style = Type.small.copy(fontSize = 15.sp), color = colors.soft, lines = 1)
+        }
+        trail()
+    }
+}
+
+/** An icon on a ground of its own, beside a bar to search; [on] says that it changes what is shown. */
+@Composable
+fun Round(icon: ImageVector, label: String, onClick: () -> Unit, on: Boolean = false) {
+    Box(
+        Modifier.size(50.dp).clip(CircleShape).background(if (on) colors.tealWash else colors.card).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, Alignment.Center,
+    ) { Mark(icon, 21.dp, if (on) colors.teal else colors.ink) }
+}
+
+/** What a page is there to do, over its corner where a thumb is; its word goes once it was read. */
+@Composable
+fun Fab(text: String, icon: ImageVector, onClick: () -> Unit, wordy: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier.shadow(5.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(colors.teal).clickable(role = Role.Button, onClickLabel = text, onClick = onClick).height(56.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Mark(icon, 24.dp, colors.onTeal, text)
+        AnimatedVisibility(wordy, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) { Words(text, Modifier.padding(start = 9.dp, end = 5.dp), Type.button.copy(fontSize = 16.sp), colors.onTeal, lines = 1) }
     }
 }
 
@@ -147,7 +405,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun TopBar(title: String = "", back: Boolean = true, titleShown: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     val navigator = LocalNavigator.current
-    Row(Modifier.fillMaxWidth().background(colors.paper).statusBarsPadding().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back) Tap(Icons.Back, "返回", { navigator.back() }) else Spacer(Modifier.width(EDGE - 4.dp))
         // Shown once the page's own title has scrolled away, and not said twice before that.
         Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
@@ -161,12 +419,13 @@ fun TopBar(title: String = "", back: Boolean = true, titleShown: Boolean = true,
 @Composable
 fun Rule(modifier: Modifier = Modifier) = HorizontalDivider(modifier, 1.dp, colors.line)
 
-/** What the lines under it are, quieter than they are. */
+/** Over what belongs together; the room above it tells one group from the next. */
 @Composable
-fun Heading(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(top = 22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Words(text, Modifier.weight(1f).semantics { heading() }, Type.section, colors.soft)
-        action?.let { TextAction(it, onAction) }
+fun Heading(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}, top: Dp = 18.dp, note: String? = null) {
+    Row(modifier.fillMaxWidth().padding(top = top, bottom = 2.dp).heightIn(min = 38.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Words(text, Modifier.weight(1f).semantics { heading() }, Type.section)
+        note?.let { Words(it, Modifier.padding(end = 8.dp), Type.small, colors.soft, lines = 1) }
+        action?.let { TextAction(it, onAction, Modifier.padding(end = 6.dp), to = To.ON, color = colors.soft) }
     }
 }
 
@@ -192,11 +451,11 @@ fun Avatar(name: String, url: String?, id: Int, size: Dp, modifier: Modifier = M
     }
 }
 
-/** Wider than the padding around it, by [by] on both sides. */
-fun Modifier.outset(by: Dp) = layout { measurable, constraints ->
+/** Takes [by] more on both sides than it says it does. */
+private fun Modifier.bleed(by: Dp) = layout { measurable, constraints ->
     val more = by.roundToPx() * 2
-    val placed = measurable.measure(constraints.copy(minWidth = constraints.minWidth + more, maxWidth = constraints.maxWidth + more))
-    layout(placed.width - more, placed.height) { placed.place(-more / 2, 0) }
+    val placed = measurable.measure(constraints.offset(horizontal = more))
+    layout((placed.width - more).coerceAtLeast(0), placed.height) { placed.place(-more / 2, 0) }
 }
 
 private val REACH = Regex("""(?<mail>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(?<![\d-])(?<phone>0\d{2,3}[-—–]?\d{7,8}|1[3-9]\d{9})(?!\d)|(?<url>https?://[^\s，。；、）)]+)""")
@@ -225,11 +484,20 @@ private fun initial(name: String) = (name.firstOrNull { it.isLetter() } ?: name.
 /** The sites write their own addresses without where they are. */
 fun siteUrl(origin: String, path: String) = if (path.startsWith("/")) origin + path else path
 
+private val EMBLEM = Regex("""/api/v1/schools/(\d+)/logo\?v=(\d+)""")
+
+/** The emblems 鼠钟 had as the app was built come with it, by the school's ID and their version (scripts/bundle.sh). */
+private fun Pocket.emblem(logo: String): String {
+    val name = EMBLEM.matchEntire(logo)?.destructured?.let { (id, version) -> "$id-$version.webp" }
+    return if (name in emblems) "file:///android_asset/logos/$name" else siteUrl(BuildConfig.CLOCK, logo)
+}
+
 @Composable
 fun SchoolLogo(name: String, logo: String?, size: Dp, modifier: Modifier = Modifier) {
+    val pocket = LocalContext.current.pocket
     Box(modifier.size(size).clip(CircleShape).background(if (logo == null) TINTS[name.first().code % TINTS.size] else colors.bubble), Alignment.Center) {
         // Emblems are drawn on white.
-        if (logo != null) AsyncImage(siteUrl(BuildConfig.CLOCK, logo), null, Modifier.size(size).background(Color.White), contentScale = ContentScale.Fit)
+        if (logo != null) AsyncImage(remember(logo) { pocket.emblem(logo) }, null, Modifier.size(size).background(Color.White), contentScale = ContentScale.Fit)
         else Words(name.take(1), style = Type.small.copy(fontSize = (size.value * 0.42f).sp, lineHeight = (size.value * 0.5f).sp), color = Color.White, weight = FontWeight.Bold)
     }
 }
@@ -258,33 +526,17 @@ fun Loading(modifier: Modifier = Modifier, rows: Int = 7) {
     }
 }
 
+/** One of several to pick from; less round than a button, and with a tick once picked, as it does nothing by itself. */
 @Composable
-fun Chip(text: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.defaultMinSize(minHeight = 40.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Checkbox, onClick = onClick),
-        Alignment.Center,
-    ) {
-        Words(
-            text,
-            Modifier.clip(CircleShape).background(if (on) colors.tealWash else Color.Transparent)
-                .border(1.dp, if (on) Color.Transparent else colors.line, CircleShape).padding(horizontal = 13.dp, vertical = 6.dp),
-            Type.small, if (on) colors.teal else colors.ink, lines = 1, weight = if (on) FontWeight.SemiBold else null,
-        )
-    }
-}
-
-/** A line of a list: [content] beside what leads it and what follows. */
-@Composable
-fun Line(
-    onClick: () -> Unit, modifier: Modifier = Modifier,
-    lead: (@Composable () -> Unit)? = null, trail: (@Composable RowScope.() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(horizontal = EDGE, vertical = 11.dp),
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(padding), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        lead?.invoke()
-        Column(Modifier.weight(1f), content = content)
-        trail?.invoke(this)
+fun Chip(text: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    val back by animateColorAsState(if (on) colors.tealWash else colors.tealWash.copy(alpha = 0f), label = "back")
+    val line by animateColorAsState(if (on) colors.edge.copy(alpha = 0f) else colors.edge, label = "line")
+    val shape = RoundedCornerShape(11.dp)
+    Press(onClick, shape, modifier, role = Role.Checkbox, height = 44.dp, inside = Modifier.background(back).border(1.dp, line, shape).heightIn(min = 34.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
+        // One of its own says what it does, in place of the tick.
+        if (icon != null) Mark(icon, 16.dp, if (on) colors.teal else colors.soft)
+        else AnimatedVisibility(on, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) { Mark(Icons.Check, 16.dp, colors.teal) }
+        Words(text, style = Type.small, color = if (on) colors.teal else colors.ink, lines = 1, weight = FontWeight.Medium)
     }
 }
 

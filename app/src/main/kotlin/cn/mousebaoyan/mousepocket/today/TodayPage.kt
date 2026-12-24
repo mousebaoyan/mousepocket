@@ -8,10 +8,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,19 +17,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -99,32 +100,47 @@ import cn.mousebaoyan.mousepocket.plan.applied
 import cn.mousebaoyan.mousepocket.plan.goApply
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
+import cn.mousebaoyan.mousepocket.remind.openNotificationSettings
 import cn.mousebaoyan.mousepocket.ui.Avatar
+import cn.mousebaoyan.mousepocket.ui.CARD
+import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Mouse
+import cn.mousebaoyan.mousepocket.ui.PickedAgain
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Pullable
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.RootBar
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
+import cn.mousebaoyan.mousepocket.ui.Shelf
 import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.Tab
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.To
+import cn.mousebaoyan.mousepocket.ui.Tone
+import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.screen
 import cn.mousebaoyan.mousepocket.ui.screenFor
+import cn.mousebaoyan.mousepocket.ui.slice
 import cn.mousebaoyan.mousepocket.ui.top
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -147,7 +163,7 @@ fun TodayPage() {
     val now = rememberNow()
     val today = now.beijingDay()
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
-    val content by pocket.schools.content.collectAsStateWithLifecycle()
+    val content by pocket.library.content.collectAsStateWithLifecycle()
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val entries by pocket.messages.entries.collectAsStateWithLifecycle()
     val unread by pocket.messages.unread.collectAsStateWithLifecycle()
@@ -173,8 +189,10 @@ fun TodayPage() {
         val anyone = arrayOf<suspend () -> Unit>(
             { pocket.threads.refreshNew(since) },
             { pocket.threads.refresh(UNANSWERED) },
-            { pocket.schools.refreshDaily() },
-            { if ((pocket.store.get(Keys.tags)?.at ?: 0) < now() - 86_400) pocket.threads.refreshTags() },
+            { pocket.schools.refreshSchools() },
+            // The main site may take its time, and nothing here waits for it.
+            { pocket.always.launch { pocket.library.refresh() } },
+            { if (!pocket.store.isFresh(Keys.tags, 86_400)) pocket.threads.refreshTags() },
         )
         val mine = arrayOf<suspend () -> Unit>(
             { pocket.account.refresh() },
@@ -197,40 +215,33 @@ fun TodayPage() {
     }
     val left = remember(goOn, topics) { goOn?.value?.items.orEmpty().filter { t -> !t.isRead(seen) && topics.none { it.id == t.id } }.take(3) }
     var all by rememberSaveable(since) { mutableStateOf(false) }
-    var day by rememberSaveable { mutableStateOf<String?>(null) }
 
     val list = rememberLazyListState()
-    val stuck by remember { derivedStateOf { list.firstVisibleItemIndex > 1 || list.firstVisibleItemScrollOffset > 60 } }
-    LaunchedEffect(navigator.again) {
-        if (navigator.again == 0) return@LaunchedEffect
-        if (list.canScrollBackward) list.animateScrollToItem(0) else refresh.go()
-    }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Words(
-                "${today.monthValue}月${today.dayOfMonth}日 ${today.weekday}", Modifier.weight(1f).semantics { heading() },
-                if (stuck) Type.title else Type.page, lines = 1,
-            )
+    PickedAgain(Tab.TODAY, list, refresh)
+    fun open(thread: Thread, floor: Int? = null, reply: Boolean = false) = navigator.open(thread.screen(floor, reply))
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
+        RootBar("${today.monthValue}月${today.dayOfMonth}日", about = today.weekday) {
             MidnightMouse(now)
             Tap(Icons.Search, "搜索", { navigator.open(Screen.Search()) })
             Tap(Icons.Bell, if (unread > 0) "消息，$unread 条未读" else "消息", { signIn.then { navigator.open(Screen.Inbox) } }, dot = unread > 0)
         }
-        if (stuck) Rule()
         Stale(refresh, fresh?.at)
         Pullable(refresh, Modifier.weight(1f)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                 top()
                 askedOnce(choices, now)
-                if (!choices.landed) item("phase") { PhaseLine(content, today) { navigator.open(Screen.Web(it)) } }
+                if (!choices.landed) item("calendar") { CalendarCard(agenda.takeIf { TodayBlock.WEEK !in choices.hidden }.orEmpty(), content, now, today) }
                 for (block in choices.blocks) if (block !in choices.hidden) when (block) {
-                    TodayBlock.WEEK -> if (!choices.landed) {
-                        item("week") { Week(agenda, today, day) { day = if (day == it) null else it } }
-                        val picked = day?.let(LocalDate::parse)
-                        if (picked != null) items(agenda.filter { it.moment.day == picked }, key = { "day ${it.key}" }) { AgendaRow(it, now) { navigator.open(Screen.Program(it.planned.program.id)) } }
-                    }
+                    TodayBlock.WEEK -> Unit
                     TodayBlock.TODO -> {
                         todo(agenda, now, today, onOpen = { navigator.open(Screen.Program(it)) })
-                        items(calls.take(3), key = { "call ${it.key}" }) { CallRow(it as Entry.OfThread, now) { pocket.scope.launch { pocket.messages.markRead(it) }; navigator.open(Screen.Thread(it.first.thread!!.id, it.floor, title = it.first.thread!!.title)) } }
+                        if (calls.isNotEmpty()) item("calls") {
+                            Card(title = "与我有关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
+                                for (entry in calls.take(3)) key(entry.key) {
+                                    CallRow(entry as Entry.OfThread, now) { pocket.scope.launch { pocket.messages.markRead(entry) }; navigator.open(Screen.Thread(entry.first.thread!!.id, entry.floor, title = entry.first.thread!!.title)) }
+                                }
+                            }
+                        }
                     }
                     TodayBlock.NEW -> {
                         val new = fresh?.value
@@ -238,38 +249,33 @@ fun TodayPage() {
                             item("loading") { Unfetched(refresh) }
                             continue
                         }
+                        val shown = if (all) topics else topics.take(5)
                         item("since") {
-                            Heading(if (new.total == 0) "${sinceWords(since, now)}暂无新话题" else "${sinceWords(since, now)}，${new.total} 个话题", Modifier.padding(horizontal = EDGE))
+                            Heading(sinceWords(since, now), Modifier.padding(start = 24.dp, end = 16.dp), note = if (new.total == 0) "暂无新话题" else "${new.total} 个话题")
                         }
-                        topics.firstOrNull()?.let { first -> item("hot ${first.id}") { HotTopic(first, now) { floor -> navigator.open(Screen.Thread(first.id, floor, title = first.title)) } } }
-                        val rest = topics.drop(1)
-                        items(if (all) rest else rest.take(4), key = { "topic ${it.id}" }) { topic ->
-                            Column(Modifier.animateItem()) {
-                                TopicRow(topic, now, seen, { navigator.open(Screen.Thread(topic.id, title = topic.title)) }, created = true)
-                                Rule(Modifier.padding(horizontal = EDGE))
+                        val more = topics.size - shown.size
+                        val rest = all && new.total > topics.size
+                        itemsIndexed(shown, key = { _, topic -> "topic ${topic.id}" }) { i, topic ->
+                            Box(Modifier.animateItem().slice(i == 0, i == shown.lastIndex && more == 0 && !rest)) {
+                                if (i == 0) HotTopic(topic, now) { open(topic, it) } else TopicRow(topic, now, seen, { open(topic) }, created = true)
                             }
                         }
-                        if (!all && rest.size > 4) item("more") { TextAction("展开其余 ${rest.size - 4} 个", { all = true }, Modifier.fillMaxWidth().padding(horizontal = EDGE)) }
-                        if (all && new.total > topics.size) item("rest") { TextAction("在「讨论」中查看其余话题", { navigator.pick(Tab.FORUM) }, Modifier.fillMaxWidth().padding(horizontal = EDGE)) }
+                        if (more > 0) item("more") { Box(Modifier.slice(last = true)) { Unfold("展开其余 $more 个", false, { all = true }) } }
+                        if (rest) item("rest") { Box(Modifier.slice(last = true), Alignment.Center) { TextAction("在「讨论」中查看其余话题", { navigator.pick(Tab.FORUM) }, to = To.ON) } }
                     }
-                    TodayBlock.COLLEGES -> if (!choices.landed && news.isNotEmpty()) {
-                        item("news") { Heading("关注的学院", Modifier.padding(horizontal = EDGE)) }
-                        items(news, key = { "news ${it.id}" }) { NewsRow(it, plan) }
+                    TodayBlock.COLLEGES -> if (!choices.landed && news.isNotEmpty()) item("news") {
+                        Card(title = "关注的学院") { for (one in news) key(one.id) { NewsRow(one, plan) } }
                     }
-                    TodayBlock.ASKED -> if (questions.isNotEmpty()) {
-                        item("asked") { Heading("暂无回复的帖子", Modifier.padding(horizontal = EDGE)) }
-                        items(questions, key = { "asked ${it.id}" }) { AskedRow(it, now) { reply -> if (reply) signIn.then { navigator.open(Screen.Thread(it.id, reply = true, title = it.title)) } else navigator.open(Screen.Thread(it.id, title = it.title)) } }
+                    TodayBlock.ASKED -> if (questions.isNotEmpty()) item("asked") {
+                        Card(title = "等待回答", action = "全部", onAction = { navigator.open(Screen.Threads("暂无回复", view = "unanswered")) }) { for (thread in questions) key(thread.id) { AskedRow(thread, now) { reply -> if (reply) signIn.then { open(thread, reply = true) } else open(thread) } } }
                     }
-                    TodayBlock.GO_ON -> if (left.isNotEmpty()) {
-                        item("left") { Heading("继续阅读", Modifier.padding(horizontal = EDGE)) }
-                        items(left, key = { "left ${it.id}" }) { thread ->
-                            GoOnRow(thread, thread.unreadCount(seen)) { navigator.open(Screen.Thread(thread.id, title = thread.title)) }
-                        }
+                    TodayBlock.GO_ON -> if (left.isNotEmpty()) item("left") {
+                        Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(thread) } } }
                     }
                 }
                 if (choices.mornings >= 4 && !choices.offeredDaily && Kind.DAILY in choices.muted) item("daily") {
                     AskCard(
-                        "是否开启每日话题提醒？开启后，每天 8:30 汇总昨晚至今的话题",
+                        "每日话题提醒", "每天 8:30 汇总昨晚至今的话题", Icons.Bubble,
                         "开启" to {
                             pocket.choices.change { copy(offeredDaily = true) }
                             pocket.letThrough(Kind.DAILY)
@@ -278,7 +284,7 @@ fun TodayPage() {
                     )
                 }
                 if (fresh != null) item("end") {
-                    Column(Modifier.fillMaxWidth().padding(top = 34.dp, bottom = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                         Mouse()
                         Words("已全部看完", style = Type.small, color = colors.soft)
                     }
@@ -307,28 +313,42 @@ private fun LazyListScope.askedOnce(choices: Choices, now: Long) {
     if (over != null) item("over") {
         val pocket = LocalContext.current.pocket
         AskCard(
-            "$over 届推免已结束，请更新你的状态",
+            "$over 届推免已结束", "请更新你的状态", Icons.Cap,
             "已录取" to { pocket.choices.change { copy(cohort = null, landed = true) } },
             "改为 $current 届" to { pocket.choices.change { copy(cohort = current) } },
             "暂不更新" to { pocket.choices.change { copy(askedAfter = over) } },
+        )
+    }
+    if (choices.swiped && !choices.offeredHiding) item("hiding") {
+        val context = LocalContext.current
+        val done = { context.pocket.choices.change { copy(offeredHiding = true) } }
+        AskCard(
+            "不再显示「后台连接」通知", "在系统设置中关闭这一类通知，新消息和提醒不受影响", Icons.Bell,
+            "前往关闭" to { done(); context.openNotificationSettings(Kind.LIVE) }, "保留" to done,
         )
     }
     if (choices.rangLate || choices.cutOff >= 3) item("held") {
         val pocket = LocalContext.current.pocket
         val settle = { pocket.choices.change { copy(rangLate = false, cutOff = 0) } }
         AskCard(
-            if (choices.rangLate) "有提醒延迟较久，可能受到手机省电功能的限制" else "后台连接多次被系统中断，新消息可能延迟",
+            if (choices.rangLate) "有提醒延迟较久" else "后台连接多次中断", if (choices.rangLate) "可能受到手机省电功能的限制" else "新消息可能延迟", Icons.Clock,
             "查看设置方法" to { settle(); pocket.guide.value = true }, "忽略" to settle,
         )
     }
 }
 
 @Composable
-private fun AskCard(text: String, vararg answers: Pair<String, () -> Unit>) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 5.dp)) {
-        Words(text)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            answers.forEachIndexed { i, (label, act) -> Pill(label, act, look = if (i == 0) Look.PICKED else Look.QUIET) }
+private fun AskCard(title: String, text: String, icon: ImageVector, vararg answers: Pair<String, () -> Unit>) {
+    Card {
+        Column(Modifier.cell().padding(EDGE), Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Lead(icon, Tone.SUN)
+                Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                    Words(title, style = Type.item)
+                    Words(text, style = Type.small, color = colors.soft)
+                }
+            }
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) { answers.reversed().forEach { (label, act) -> Pill(label, act, look = if (label == answers.first().first) Look.TONAL else Look.QUIET) } }
         }
     }
 }
@@ -357,17 +377,26 @@ fun agendaOf(plan: List<Planned>, now: Long): List<Due> = plan.filter { !it.stag
     moments.map { Due(planned, it) }
 }.sortedBy { it.moment.at }
 
+/** The days ahead with what the plan has on them, and what part of the year it is. */
 @Composable
-private fun PhaseLine(content: HomeContent, today: LocalDate, onOpen: (String) -> Unit) {
-    val phase = content.phaseOn(today) ?: return
-    val next = content.nextMilestone(today)
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize().clickable { open = !open }.padding(horizontal = EDGE, vertical = 3.dp)) {
-        Words("${phase.name}：${phase.goal}", style = Type.small, color = colors.soft)
-        next?.let { Words("${LocalDate.parse(it.date).text(today.year)} ${it.label}", style = Type.small, color = colors.clay) }
-        if (open) Column(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(5.dp)) {
-            for (item in phase.todo) Words("• $item", style = Type.small)
-            for (link in phase.links) TextAction(link.label, { onOpen(if (link.url.startsWith("/")) BuildConfig.HOME + link.url else link.url) })
+private fun CalendarCard(agenda: List<Due>, content: HomeContent, now: Long, today: LocalDate) {
+    val navigator = LocalNavigator.current
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
+    val phase = content.phaseOn(today)
+    if (agenda.isEmpty() && phase == null) return
+    Card {
+        if (agenda.isNotEmpty()) {
+            Column(Modifier.cell()) { Week(agenda, today, day) { day = if (day == it) null else it } }
+            // As it closes, it still has what it showed.
+            var picked by remember { mutableStateOf(day) }
+            if (day != null) picked = day
+            Folds(day != null) { for (due in agenda.filter { it.moment.day.toString() == picked }) key(due.key) { AgendaRow(due, now) { navigator.open(Screen.Program(due.planned.program.id)) } } }
+        }
+        if (phase != null) {
+            val next = content.nextMilestone(today)?.let { "${LocalDate.parse(it.date).text(today.year)} ${it.label}" }
+            Item(phase.name, onClick = { navigator.open(Screen.Library(Shelf.CALENDAR)) }, about = next ?: phase.goal, lead = { Lead(Icons.Calendar, Tone.SUN) }, aboutColor = if (next != null) colors.clay else colors.soft, label = "查看保研日历") {
+                Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f))
+            }
         }
     }
 }
@@ -376,70 +405,44 @@ private fun PhaseLine(content: HomeContent, today: LocalDate, onOpen: (String) -
 @Composable
 private fun Week(agenda: List<Due>, today: LocalDate, picked: String?, onPick: (String) -> Unit) {
     var month by rememberSaveable { mutableStateOf(false) }
-    val soon = agenda.any { it.moment.day <= today.plusDays(6) }
-    val next = agenda.firstOrNull() ?: return
-    if (!soon) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.clayWash, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 11.dp),
-            Arrangement.spacedBy(10.dp),
-        ) {
-            Words(daysAway(next.moment.day, today).removePrefix("还有 ") + "后", color = colors.clay, weight = FontWeight.SemiBold)
-            Words("${next.planned.program.school.name}${next.moment.label}", Modifier.weight(1f), lines = 1)
-            Words(next.moment.day.text(today.year), style = Type.small, color = colors.soft)
-        }
-        return
+    val next = agenda.first()
+    if (next.moment.day > today.plusDays(6)) return Row(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
+        Words(daysAway(next.moment.day, today).removePrefix("还有 ") + "后", color = colors.clay, weight = FontWeight.SemiBold)
+        Words("${next.planned.program.school.name}${next.moment.label}", Modifier.weight(1f), lines = 1)
+        Words(next.moment.day.text(today.year), style = Type.small, color = colors.soft)
     }
     val byDay = remember(agenda) { agenda.groupBy { it.moment.day } }
     // The whole weeks of a month, or the seven days from today.
-    val days = if (month) {
-        val first = today.minusDays(today.dayOfWeek.value.toLong() - 1)
-        (0L until 35L).map(first::plusDays)
-    } else (0L until 7L).map(today::plusDays)
-    val pull = Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            // Pulled down it opens and up it closes; the other way is the page's, to scroll.
-            val drag = awaitVerticalTouchSlopOrCancellation(down.id) { change, over -> if (over > 0 != month) change.consume() } ?: return@awaitEachGesture
-            month = !month
-            verticalDrag(drag.id) { it.consume() }
-        }
+    val first = if (month) today.minusDays(today.dayOfWeek.value.toLong() - 1) else today
+    Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 8.dp)) {
+        Row { for (i in 0L until 7) Words(first.plusDays(i).weekday.removePrefix("周"), Modifier.weight(1f).padding(top = 4.dp), Type.tiny, colors.soft, align = TextAlign.Center) }
+        for (week in 0L until if (month) 5 else 1) Row { for (i in 0L until 7) Day(first.plusDays(week * 7 + i), byDay, today, picked, Modifier.weight(1f), onPick) }
     }
-    Column(pull.fillMaxWidth().animateContentSize().padding(horizontal = 12.dp).padding(top = 8.dp)) {
-        days.chunked(7).forEachIndexed { row, week -> Row {
-            for (date in week) {
-                val due = byDay[date].orEmpty()
-                val on = picked == date.toString()
-                val past = date < today
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on || date == today && picked == null) colors.bubble else colors.paper)
-                        .clickable(enabled = due.isNotEmpty(), role = Role.Button) { onPick(date.toString()) }.padding(top = 6.dp, bottom = 7.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = "${date.text(today.year)}，${if (due.isEmpty()) "暂无安排" else "${due.size} 项安排"}" },
-                    Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
-                ) {
-                    if (row == 0) Words(date.weekday.removePrefix("周"), style = Type.tiny, color = colors.soft)
-                    Words("${date.dayOfMonth}", weight = FontWeight.SemiBold, color = if (past) colors.soft else colors.ink)
-                    Row(Modifier.height(5.dp), Arrangement.spacedBy(3.dp)) {
-                        if (due.any { it.moment.isDeadline }) Box(Modifier.size(5.dp).background(colors.clay, CircleShape))
-                        if (due.any { !it.moment.isDeadline }) Box(Modifier.size(5.dp).background(colors.teal, CircleShape))
-                    }
-                }
-            }
-        } }
-        Box(Modifier.fillMaxWidth(), Alignment.Center) {
-            Tap(Icons.Down, if (month) "收起月历" else "展开月历", { month = !month }, Modifier.height(30.dp).rotate(if (month) 180f else 0f), colors.soft, 18.dp)
+    Box(Modifier.fillMaxWidth().height(26.dp).clickable(role = Role.Button, onClickLabel = if (month) "收起月历" else "展开月历") { month = !month }, Alignment.Center) { Turning(month) }
+}
+
+@Composable
+private fun Day(date: LocalDate, agenda: Map<LocalDate, List<Due>>, today: LocalDate, picked: String?, modifier: Modifier, onPick: (String) -> Unit) {
+    val due = agenda[date].orEmpty()
+    val on = picked == date.toString()
+    Column(
+        modifier.padding(horizontal = 3.dp).clip(RoundedCornerShape(13.dp)).background(if (on) colors.tealWash else if (date == today) colors.bubble else Color.Transparent)
+            .clickable(enabled = due.isNotEmpty(), role = Role.Button) { onPick(date.toString()) }.padding(top = 5.dp, bottom = 7.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "${date.text(today.year)}，${if (due.isEmpty()) "暂无安排" else "${due.size} 项安排"}" },
+        Arrangement.spacedBy(1.dp), Alignment.CenterHorizontally,
+    ) {
+        Words("${date.dayOfMonth}", weight = FontWeight.SemiBold, color = if (date < today) colors.soft else if (on) colors.teal else colors.ink)
+        Row(Modifier.height(5.dp), Arrangement.spacedBy(3.dp)) {
+            if (due.any { it.moment.isDeadline }) Box(Modifier.size(5.dp).background(colors.clay, CircleShape))
+            if (due.any { !it.moment.isDeadline }) Box(Modifier.size(5.dp).background(colors.teal, CircleShape))
         }
     }
 }
 
 @Composable
 private fun AgendaRow(due: Due, now: Long, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        SchoolLogo(due.planned.program.school.name, due.planned.program.school.logo, 32.dp)
-        Column(Modifier.weight(1f)) {
-            Words(due.planned.program.school.name, lines = 1)
-            Words("${due.planned.program.college.name}，${due.moment.label} ${due.moment.value.text(now.beijingDay().year)}", style = Type.small, color = colors.soft, lines = 1)
-        }
-    }
+    val program = due.planned.program
+    Item(program.school.name, onClick = onOpen, about = "${program.college.name}，${due.moment.label} ${due.moment.value.text(now.beijingDay().year)}", lead = { SchoolLogo(program.school.name, program.school.logo, 40.dp) }, lines = 1)
 }
 
 /** What to do about the plan within three days, today's deadlines in clay. */
@@ -447,15 +450,16 @@ private fun LazyListScope.todo(agenda: List<Due>, now: Long, today: LocalDate, o
     val near = agenda.filter { it.moment.day <= today.plusDays(2) }
     val ending = near.filter { it.moment.isDeadline && it.moment.day <= today }
     if (ending.isNotEmpty()) item("due") {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).background(colors.clayWash, RoundedCornerShape(22.dp)).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
-            Row(Modifier.fillMaxWidth().padding(end = 4.dp), Arrangement.SpaceBetween) {
-                Words("今天截止", style = Type.section, color = colors.clay)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(CARD).background(colors.clayWash).padding(top = 12.dp, bottom = 5.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), Arrangement.SpaceBetween) {
+                Words("今天截止", Modifier.semantics { heading() }, Type.section, colors.clay)
                 Words("还有 ${timeLeft(ending.first().moment.at, now)}", style = Type.section, color = colors.clay)
             }
             for (due in ending) DueRow(due, now, onOpen)
         }
     }
-    items(near - ending.toSet(), key = { "near ${it.key}" }) { due -> Box(Modifier.animateItem().padding(start = 14.dp, end = EDGE)) { DueRow(due, now, onOpen, plain = true) } }
+    val rest = near - ending.toSet()
+    if (rest.isNotEmpty()) item("near") { Card(title = "近三天") { for (due in rest) key(due.key) { DueRow(due, now, onOpen, plain = true) } } }
 }
 
 @Composable
@@ -467,9 +471,9 @@ private fun DueRow(due: Due, now: Long, onOpen: (Int) -> Unit, plain: Boolean = 
     val applying = due.moment.isDeadline
     var done by remember(due.key) { mutableStateOf(false) }
     AnimatedVisibility(!done, exit = shrinkVertically() + fadeOut()) {
-        Row(Modifier.fillMaxWidth().clickable { onOpen(program.id) }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().then(if (plain) Modifier.cell() else Modifier).clickable { onOpen(program.id) }.heightIn(min = 64.dp).padding(end = EDGE), verticalAlignment = Alignment.CenterVertically) {
             if (applying) Box(
-                Modifier.size(48.dp).clickable(null, null, role = Role.Checkbox, onClickLabel = "标为已报名") {
+                Modifier.size(54.dp, 48.dp).clickable(null, null, role = Role.Checkbox, onClickLabel = "标为已报名") {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     pocket.signIn.then {
                         done = true
@@ -479,19 +483,19 @@ private fun DueRow(due: Due, now: Long, onOpen: (Int) -> Unit, plain: Boolean = 
                             pocket.applied(program)
                         }
                     }
-                }, Alignment.CenterStart,
-            ) { Box(Modifier.size(24.dp).border(1.8.dp, colors.clay, CircleShape)) }
+                }, Alignment.Center,
+            ) { Box(Modifier.size(22.dp).border(1.6.dp, colors.clay, CircleShape)) }
             // Nothing to tick off, though it lines up with what has.
-            else Box(Modifier.size(48.dp), Alignment.CenterStart) { Box(Modifier.padding(start = 8.dp).size(8.dp).background(colors.teal, CircleShape)) }
+            else Box(Modifier.size(54.dp, 48.dp), Alignment.Center) { Box(Modifier.size(8.dp).background(colors.teal, CircleShape)) }
             Words(
                 if (plain) daysAway(due.moment.day, now.beijingDay()) else due.moment.value.time ?: "24:00",
-                Modifier.padding(end = 10.dp), if (plain) Type.small else Type.title.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), if (applying) colors.clay else colors.teal,
+                Modifier.padding(end = 12.dp), if (plain) Type.small else Type.title.copy(fontFeatureSettings = "tnum"), if (applying) colors.clay else colors.teal, weight = if (plain) FontWeight.Medium else null,
             )
             Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
-                Words(program.school.name, lines = 1)
+                Words(program.school.name, style = Type.item, lines = 1)
                 Words("${program.college.name} ${if (applying) KINDS[program.kind].orEmpty() else due.moment.label}", style = Type.small, color = colors.soft, lines = 1)
             }
-            if (applying) due.planned.detail?.applyUrl?.let { url -> Pill("前往报名", { context.goApply(due.planned, url) }, look = if (plain) Look.QUIET else Look.CLAY) }
+            if (applying) due.planned.detail?.applyUrl?.let { url -> Pill("前往报名", { context.goApply(due.planned, url) }, look = if (plain) Look.TONAL else Look.CLAY) }
         }
     }
 }
@@ -499,15 +503,8 @@ private fun DueRow(due: Due, now: Long, onOpen: (Int) -> Unit, plain: Boolean = 
 @Composable
 private fun CallRow(entry: Entry.OfThread, now: Long, onOpen: () -> Unit) {
     val first = entry.first
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 10.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-        first.actor?.let { Avatar(it, 32.dp) }
-        Column(Modifier.weight(1f)) {
-            Row {
-                Words(first.said(), Modifier.weight(1f), lines = 2)
-                Words(ago(entry.at, now), style = Type.tiny, color = colors.soft)
-            }
-            Words(first.quote(), style = Type.small, color = colors.soft, lines = 1)
-        }
+    Item(first.said(), onClick = onOpen, about = first.quote().ifEmpty { null }, lead = { first.actor?.let { Avatar(it, 40.dp) } ?: Lead(Icons.Bell, Tone.SUN) }, aboutLines = 1) {
+        Words(ago(entry.at, now), style = Type.tiny, color = colors.soft)
     }
 }
 
@@ -516,7 +513,7 @@ private fun CallRow(entry: Entry.OfThread, now: Long, onOpen: () -> Unit) {
 private fun HotTopic(thread: Thread, now: Long, onOpen: (Int?) -> Unit) {
     val pocket = LocalContext.current.pocket
     val posts by rememberKept(Keys.posts(thread.id))
-    LaunchedEffect(thread.id) { pocket.threads.prefetch(listOf(thread)) }
+    LaunchedEffect(thread.id) { pocket.threads.prefetch(listOf(thread), part = 0) }
     val quoted = remember(posts) {
         val all = posts?.value.orEmpty().filter { it.floor > 1 && it.html != null && !it.deleted }
         // Two that read on from each other: the best liked, and what was said to it, or next.
@@ -524,22 +521,24 @@ private fun HotTopic(thread: Thread, now: Long, onOpen: (Int?) -> Unit) {
         val after = all.find { it.reply_to?.floor == best.floor } ?: all.firstOrNull { it.floor > best.floor } ?: all.lastOrNull { it.floor < best.floor }
         listOfNotNull(best, after).distinctBy { it.floor }.sortedBy { it.floor }
     }
-    Column(Modifier.fillMaxWidth().clickable { onOpen(null) }.padding(horizontal = EDGE).padding(top = 9.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Words(thread.title, Modifier.weight(1f).alignByBaseline(), Type.title, lines = 3)
-            Words("${thread.reply_count} 条", Modifier.alignByBaseline(), Type.tiny, colors.soft)
+    Column(Modifier.fillMaxWidth().clickable { onOpen(null) }.padding(horizontal = EDGE, vertical = 16.dp), Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Avatar(thread.author, 40.dp, seed = thread.id)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                Words(thread.title, style = Type.title, lines = 3)
+                Words("${thread.board.name}，${thread.reply_count} 条回复，${ago(thread.created_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
+            }
         }
-        if (quoted.isEmpty()) thread.line?.let { Text(it.words(), color = colors.soft, style = Type.small, maxLines = 2) }
-        for (post in quoted) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Avatar(post.author, 24.dp, seed = post.thread_id)
+        if (quoted.isEmpty()) thread.line?.let { Words(it.words(), Modifier.padding(start = 54.dp), Type.small, colors.soft, lines = 2) }
+        for (post in quoted) Row(Modifier.padding(start = 54.dp), Arrangement.spacedBy(8.dp)) {
+            Avatar(post.author, 26.dp, seed = post.thread_id)
             Words(
                 bodyOf(post.html.orEmpty()).plain().replace('\n', ' '),
-                Modifier.clip(RoundedCornerShape(4.dp, 14.dp, 14.dp, 14.dp)).background(colors.bubble).clickable { onOpen(post.floor) }.padding(horizontal = 11.dp, vertical = 6.dp),
-                Type.small.copy(fontSize = 14.sp), lines = 3,
+                Modifier.clip(RoundedCornerShape(4.dp, 14.dp, 14.dp, 14.dp)).background(colors.bubble).clickable { onOpen(post.floor) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                Type.small, lines = 3,
             )
         }
     }
-    Rule(Modifier.padding(horizontal = EDGE))
 }
 
 @Composable
@@ -549,40 +548,36 @@ private fun NewsRow(message: ClockMessage, plan: List<Planned>) {
     val only = message.programs.singleOrNull()
     val table = rememberKept(Keys.programs(currentCohort(now()))).value?.value.orEmpty()
     val program = remember(table, only) { table.find { it.id == only } }
-    val planned = plan.any { it.program.id == only }
-    Row(
-        Modifier.fillMaxWidth().clickable { if (only != null) navigator.open(Screen.Program(only, program)) else screenFor(BuildConfig.CLOCK + message.link)?.let(navigator::open) }
-            .padding(horizontal = EDGE, vertical = 10.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Words(program?.let { "${it.school.name} ${it.college.name}" } ?: message.told(null).first, lines = 1)
-            Words(message.body, style = Type.small, color = colors.soft, lines = 2)
-        }
-        program?.let { WantButton(it, planned) }
-    }
+    val planned = plan.find { it.program.id == only }
+    Item(
+        program?.let { "${it.school.name} ${it.college.name}" } ?: message.told(null).first, onClick = { if (only != null) navigator.open(Screen.Program(only, program)) else screenFor(BuildConfig.CLOCK + message.link)?.let(navigator::open) },
+        about = message.body.ifEmpty { null }, lead = { if (program != null) SchoolLogo(program.school.name, program.school.logo, 40.dp) else Lead(Icons.Cap) }, lines = 1,
+    ) { program?.let { WantButton(it, planned) } }
 }
 
 @Composable
 private fun AskedRow(thread: Thread, now: Long, onOpen: (reply: Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onOpen(false) }.padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Words(thread.title, style = Type.item, lines = 2)
-            Words(ago(thread.created_at, now), style = Type.tiny, color = colors.soft)
-        }
-        Pill("回答", { onOpen(true) }, look = Look.QUIET)
+    Item(thread.title, onClick = { onOpen(false) }, about = "${thread.board.name}，${ago(thread.created_at, now)}", lead = { Avatar(thread.author, 40.dp, seed = thread.id) }, aboutLines = 1) {
+        Pill("回答", { onOpen(true) }, look = Look.TONAL)
     }
 }
 
+/** How far one has read in it, as a ring that fills. */
 @Composable
 private fun GoOnRow(thread: Thread, more: Int, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Words(thread.title, style = Type.item, lines = 1)
-            Words("已读至第 ${thread.last_read_floor} 楼，还有 $more 楼未读", style = Type.small, color = colors.soft, lines = 1)
-        }
-        Mark(Icons.Next, 17.dp, colors.soft)
-    }
+    val read = 1 - more / thread.floor_count.coerceAtLeast(1).toFloat()
+    val (line, teal) = colors.line to colors.teal
+    Item(thread.title, onClick = onOpen, about = "读到第 ${thread.floor_count - more} 楼，还有 $more 楼", aboutLines = 1, lead = {
+        Box(
+            Modifier.size(40.dp).drawBehind {
+                val stroke = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round)
+                val edge = stroke.width / 2
+                val area = Size(size.width - stroke.width, size.height - stroke.width)
+                drawArc(line, 0f, 360f, false, Offset(edge, edge), area, style = stroke)
+                drawArc(teal, -90f, 360f * read, false, Offset(edge, edge), area, style = stroke)
+            }, Alignment.Center,
+        ) { Words("${(read * 100).toInt()}%", style = Type.tiny.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"), color = colors.soft) }
+    }) { Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f)) }
 }
 
 /** Hickory, dickory, dock: at midnight a mouse goes up the clock beside the date, and at one it runs down. */

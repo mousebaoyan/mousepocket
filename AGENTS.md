@@ -39,6 +39,7 @@
 | `scripts/package.sh` | 打签好名的正式包，连线上的网站，放在 `build/release/`；要有签名密钥（总体设计 §11） |
 | `scripts/release.sh` | 发布：检查、打包，传到 GitHub 和 AtomGit。只在维护者要求时运行 |
 | `node scripts/looks.mjs` | 鼠洞改了头像框或背景以后，重新导出 App 里的那一份 |
+| `scripts/bundle.sh` | 发布前把安装包里带的校徽和官网的内容换成线上最新的 |
 
 开发用的包只连 `localhost`：鼠洞在 5183，鼠钟在 5184，官网在 4321。手机或模拟器用 `adb reverse tcp:5183 tcp:5183` 这样连到电脑上，另外两个端口也一样。
 

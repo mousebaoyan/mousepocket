@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
                 val clear = Color.TRANSPARENT
                 val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
                 enableEdgeToEdge(bars, bars)
+                // Where the phone has three buttons there, what scrolls past would make them hard to tell.
+                window.isNavigationBarContrastEnforced = true
             }
             PocketTheme(dark, choices.wallpaper) { Shell(arrivals) }
         }

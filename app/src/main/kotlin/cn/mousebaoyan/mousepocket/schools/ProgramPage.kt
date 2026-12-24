@@ -1,8 +1,5 @@
 package cn.mousebaoyan.mousepocket.schools
 
-import android.text.format.Formatter
-import android.webkit.MimeTypeMap
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,43 +9,44 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
-import cn.mousebaoyan.mousepocket.core.Attachment
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Moment
 import cn.mousebaoyan.mousepocket.core.Planned
@@ -82,38 +80,46 @@ import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.AlarmSheet
 import cn.mousebaoyan.mousepocket.remind.MomentSheet
 import cn.mousebaoyan.mousepocket.remind.rung
+import cn.mousebaoyan.mousepocket.ui.CARD
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.EDGE
-import cn.mousebaoyan.mousepocket.ui.Heading
+import cn.mousebaoyan.mousepocket.ui.Folds
+import cn.mousebaoyan.mousepocket.ui.Foot
+import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
+import cn.mousebaoyan.mousepocket.ui.Press
 import cn.mousebaoyan.mousepocket.ui.Reachable
-import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.SheetItem
 import cn.mousebaoyan.mousepocket.ui.Stale
 import cn.mousebaoyan.mousepocket.ui.Tap
-import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tick
+import cn.mousebaoyan.mousepocket.ui.To
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
+import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.flies
 import cn.mousebaoyan.mousepocket.ui.leaveFor
 import cn.mousebaoyan.mousepocket.ui.openLink
-import cn.mousebaoyan.mousepocket.ui.outset
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberLook
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.screen
 import cn.mousebaoyan.mousepocket.ui.share
-import cn.mousebaoyan.mousepocket.web.download
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -151,25 +157,26 @@ fun ProgramPage(screen: Screen.Program) {
     LaunchedEffect(query) { if (query != null) pocket.scope.launch { pocket.threads.refresh(query) } }
     val list = rememberLazyListState()
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize()) {
+    var reporting by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(brief?.let { "${it.school.name} ${it.college.name}" }.orEmpty(), titleShown = headGone) {
             if (planned != null) Tap(Icons.Bell, "项目提醒", { ringing = true })
             if (program != null) Tap(Icons.More, "更多", { more = true })
         }
         Stale(refresh, kept?.at)
         if (brief == null) return@Column Unfetched(refresh)
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(start = EDGE, end = EDGE, bottom = 24.dp)) {
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 16.dp)) {
             item("head") {
-                Row(Modifier.fillMaxWidth().clickable { navigator.open(Screen.School(brief.school.name)) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    SchoolLogo(brief.school.name, brief.school.logo, 46.dp, Modifier.flies("program $id"))
-                    Column(Modifier.weight(1f)) {
-                        Words(brief.school.name, style = Type.title)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (part in listOf(brief.college.name, KINDS[brief.kind].orEmpty())) Words(part, style = Type.small, color = colors.soft) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).clip(CARD).clickable { navigator.open(Screen.School(brief.school.name)) }.padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    SchoolLogo(brief.school.name, brief.school.logo, 56.dp)
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                        Words(brief.school.name, Modifier.semantics { heading() }, Type.page.copy(fontSize = 20.sp))
+                        Words("${brief.college.name} ${KINDS[brief.kind].orEmpty()}", style = Type.small, color = colors.soft)
                     }
                     Mark(Icons.Next, 17.dp, colors.soft)
                 }
                 Countdown(brief, now)
-                if (brief.disputed) Words("该信息存在争议，请以原文为准", style = Type.small, color = colors.clay)
+                if (brief.disputed) Words("该信息存在争议，请以原文为准", Modifier.padding(horizontal = 28.dp), Type.small, colors.red)
             }
             if (program == null) {
                 item("details") { Unfetched(refresh) }
@@ -188,36 +195,38 @@ fun ProgramPage(screen: Screen.Program) {
             }
             val materials = program.field("materials")
             if (materials != null) item("materials") { Materials(id, materials, versions?.value.orEmpty()) }
-            for (key in listOf("requirements", "assessment", "degrees", "majors", "quota", "benefits", "event:place", "event:mode", "contacts")) {
+            val facts = listOf("degrees", "quota", "event:mode", "event:place").mapNotNull(program::field)
+            if (facts.isNotEmpty()) item("facts") { Facts(facts) }
+            for (key in listOf("requirements", "assessment", "majors", "benefits", "contacts")) {
                 val field = program.field(key) ?: continue
-                item(key) { FieldBlock(field) }
+                item(key) { FieldCard(field) }
             }
             val changed = versions?.value.orEmpty().filter { it.number > 1 && it.replaced.isNotEmpty() }
             if (changed.isNotEmpty()) item("changes") { Changes(changed, year) }
             item("notice") {
-                Heading("通知原文")
-                Row(Modifier.fillMaxWidth().clickable { navigator.openLink(context, program.notice.url) }.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Words(program.notice.title.ifEmpty { program.name }, lines = 3)
-                        Words(listOfNotNull(program.notice.published_on?.let { "${LocalDate.parse(it).text(year)} 发布" }, "原文已删除，可在菜单中查看快照".takeIf { program.notice.removed }).joinToString("，"), style = Type.small, color = colors.soft)
-                    }
-                    Mark(Icons.Open, 18.dp, colors.soft)
+                Card(title = "通知原文") {
+                    Go(
+                        program.notice.title.ifEmpty { program.name }, { navigator.openLink(context, program.notice.url) }, Icons.Draft, Tone.SKY, to = To.OUT,
+                        about = listOfNotNull(program.notice.published_on?.let { "${LocalDate.parse(it).text(year)} 发布" }, "原文已删除，可查看快照".takeIf { program.notice.removed }).joinToString("，").ifEmpty { null },
+                    )
+                    val snapshot = program.fields.firstNotNullOfOrNull { it.version?.snapshot_id }
+                    if (snapshot != null) Go("快照", { signIn.then { navigator.open(Screen.Snapshot(snapshot)) } }, Icons.Copy, Tone.PLUM, about = "学院删除原文后仍可查看")
                 }
             }
             val topics = threads?.value?.items.orEmpty().filter { it.pinned == 0 }.sortedByDescending { it.heat }.take(3)
-            if (query != null && topics.isNotEmpty()) {
-                item("talk") { Heading("${program.school.name}相关讨论", action = "全部讨论", onAction = { navigator.open(Screen.Threads(query.tag!!, tag = query.tag)) }) }
-                items(topics, key = { "thread ${it.id}" }) { TopicRow(it, now, seen?.value.orEmpty(), { navigator.open(Screen.Thread(it.id, title = it.title)) }, Modifier.outset(EDGE)) }
+            if (query != null && topics.isNotEmpty()) item("talk") {
+                Card(title = "${program.school.name}相关讨论", action = "全部", onAction = { navigator.open(Screen.Threads(query.tag!!, tag = query.tag)) }) {
+                    for (topic in topics) key(topic.id) { TopicRow(topic, now, seen?.value.orEmpty(), { navigator.open(topic.screen()) }) }
+                }
             }
             item("ask") {
-                TextAction("向往届同学提问", { signIn.then { navigator.open(Screen.Write(tags = listOfNotNull(place?.tag?.name), title = "${program.school.name}${program.college.name}${KINDS[program.kind].orEmpty()}")) } })
+                Card { Go("向往届同学提问", { signIn.then { navigator.open(Screen.Write(tags = listOfNotNull(place?.tag?.name), title = "${program.school.name}${program.college.name}${KINDS[program.kind].orEmpty()}")) } }, Icons.Bubble) }
             }
         }
-        Rule()
         val open = brief.status(now) != Status.CLOSED
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = EDGE, vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
-            if (planned != null) Pill(planned.stage.label, { staging = true }, Modifier.weight(1f), Look.PICKED, wide = true)
-            else if (open) Pill("想报", { signIn.then { pocket.want(brief) } }, Modifier.weight(1f), Look.QUIET, wide = true)
+        Foot {
+            if (planned != null) Pill(planned.stage.label, { staging = true }, Modifier.weight(1f), Look.DONE, wide = true)
+            else if (open) Pill("想报", { signIn.then { pocket.want(brief) } }, Modifier.weight(1f), Look.TONAL, wide = true)
             val url = program?.applyUrl
             if (open && program == null) Pill("前往报名", {}, Modifier.weight(1.4f), enabled = false, wide = true)
             else if (open && url != null) Pill(if (planned == null || planned.stage == Stage.WANT) "前往报名" else "报名入口", { context.goApply(planned ?: Planned(brief, Stage.WANT.key, detail = program), url) }, Modifier.weight(1.4f), if (planned == null || planned.stage == Stage.WANT) Look.FILLED else Look.QUIET, wide = true)
@@ -228,15 +237,14 @@ fun ProgramPage(screen: Screen.Program) {
     if (ringing && planned != null) AlarmSheet(planned) { ringing = false }
     if (about.isNotEmpty() && planned != null) MomentSheet(planned, about) { about = emptyList() }
     if (more && program != null) Sheet({ more = false }) {
-        val snapshot = program.fields.firstNotNullOfOrNull { it.version?.snapshot_id }
-        SheetItem("在浏览器中查看原文", { more = false; context.leaveFor(program.notice.url) }, Icons.Open)
-        if (snapshot != null) SheetItem("查看快照", { more = false; signIn.then { navigator.open(Screen.Web("${BuildConfig.CLOCK}/snapshots/$snapshot")) } }, Icons.Draft, note = "抓取时保存的原文，学院删除后仍可查看")
-        SheetItem("反馈信息有误", { more = false; signIn.then { navigator.open(Screen.Web("${BuildConfig.CLOCK}/programs/$id")) } }, Icons.Flag)
+        SheetItem("在浏览器中查看原文", { more = false; context.leaveFor(program.notice.url) }, Icons.Out)
+        SheetItem("反馈信息有误", { more = false; signIn.then { reporting = true } }, Icons.Flag)
         SheetItem("分享", {
             more = false
             context.share("${program.school.name} ${program.college.name} ${KINDS[program.kind].orEmpty()}\n${BuildConfig.CLOCK}/programs/$id")
         }, Icons.Share)
     }
+    if (reporting && program != null) ReportSheet(program) { reporting = false }
 }
 
 /** How long is left, large, as it is what one came to see. */
@@ -246,18 +254,18 @@ private fun Countdown(program: Program, now: Long) {
     val start = program.apply?.start
     val year = now.beijingDay().year
     val status = program.status(now)
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).background(if (status == Status.OPEN && end != null) colors.clayWash else colors.bubble, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 8.dp).clip(CARD).background(if (status == Status.OPEN && end != null) colors.clayWash else colors.card).padding(horizontal = 20.dp, vertical = 18.dp), Arrangement.spacedBy(2.dp)) {
         when {
             status == Status.CLOSED -> {
                 Words("报名已截止", style = Type.title)
                 end?.let { Words(it.text(year), style = Type.small, color = colors.soft) }
             }
             status == Status.UPCOMING && start != null -> {
-                Words("${timeLeft(program.apply_start!!, now)}后开始报名", style = Type.title.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold))
+                Words("${timeLeft(program.apply_start!!, now)}后开始报名", style = Type.page)
                 Words(Window(start, end).text(year), style = Type.small, color = colors.soft)
             }
             end != null -> {
-                Words(timeLeft(end.deadline(), now), style = Type.page.copy(fontSize = 30.sp, fontFeatureSettings = "tnum"), color = colors.clay)
+                Words(timeLeft(end.deadline(), now), style = Type.hero.copy(fontSize = 32.sp, fontFeatureSettings = "tnum"), color = colors.clay)
                 Words("${end.text(year)} 截止" + if (program.apply?.rolling == true) "，额满即止，请尽早报名" else "", style = Type.small, color = colors.clay)
             }
             else -> Words(if (program.apply?.rolling == true) "额满即止，请尽早报名" else "通知未注明截止时间", style = Type.title)
@@ -278,8 +286,7 @@ private fun Times(planned: Planned, program: ProgramDetail, now: Long, year: Int
     }.sortedBy { (_, _, window) -> (window.end ?: window.start)!!.lastDay }
     if (rows.isEmpty()) return
     val moments = listOfNotNull(planned.opening, planned.deadline) + planned.dates
-    Heading("时间")
-    Column {
+    Card(title = "时间") { Column(Modifier.cell().padding(start = 20.dp, end = 4.dp, top = 16.dp, bottom = 3.dp)) {
         rows.forEachIndexed { index, (key, label, window) ->
             val last = (window.end ?: window.start)!!
             val past = last.lastDay < today
@@ -306,73 +313,95 @@ private fun Times(planned: Planned, program: ProgramDetail, now: Long, year: Int
                 if (ahead.isNotEmpty()) Tap(Icons.Bell, if (set) "$label，提醒已设置" else "设置${label}提醒", { onRemind(ahead) }, color = if (set) colors.teal else colors.soft.copy(alpha = 0.6f), size = 19.dp)
             }
         }
-    }
+    } }
 }
 
 /** What to hand in, ticked off as it is got ready; only this phone knows how far one is. */
 @Composable
 private fun Materials(id: Int, field: ProgramField, versions: List<ProgramVersion>) {
-    val context = LocalContext.current
-    val pocket = context.pocket
-    val signIn = rememberSignIn()
+    val pocket = LocalContext.current.pocket
     val ready by rememberKept(Keys.materials(id))
     val done = ready?.value.orEmpty()
     val items = field.texts
-    Heading("材料" + if (items.size > 1) "，已准备 ${items.count { it in done }} / ${items.size}" else "")
-    for (item in items) {
-        val on = item in done
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { pocket.scope.launch { pocket.store.update(Keys.materials(id), emptySet()) { if (item in it) it - item else it + item } } }.padding(vertical = 3.dp),
-            Arrangement.spacedBy(10.dp),
-        ) {
-            Checkbox(on, null, Modifier.padding(top = 2.dp), colors = CheckboxDefaults.colors(checkedColor = colors.teal, checkmarkColor = colors.onTeal))
-            Words(item, Modifier.weight(1f), Type.body.copy(textDecoration = if (on) TextDecoration.LineThrough else null), if (on) colors.soft else colors.ink)
+    Card(title = "材料", note = if (items.size > 1) "已准备 ${items.count { it in done }} / ${items.size}" else null) {
+        for (item in items) {
+            val on = item in done
+            Row(
+                Modifier.fillMaxWidth().cell().toggleable(on, role = Role.Checkbox) { pocket.scope.launch { pocket.store.update(Keys.materials(id), emptySet()) { if (item in it) it - item else it + item } } }.heightIn(min = 52.dp).padding(horizontal = EDGE, vertical = 13.dp),
+                Arrangement.spacedBy(14.dp),
+            ) {
+                Tick(on, Modifier.padding(top = 1.dp))
+                Words(item, Modifier.weight(1f), color = if (on) colors.soft else colors.ink)
+            }
         }
-    }
-    // Forms to fill in come with the notice; what comes with results is lists of names.
-    val files = versions.filter { it.role != "result" }.flatMap { version -> version.attachments.filter { it.size != null && !it.content_type.startsWith("image/") && '.' in it.file }.map { version.snapshot.id to it } }
-    for ((snapshot, file) in files.distinctBy { it.second.file }) Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "下载") { signIn.then { context.download("${BuildConfig.CLOCK}/api/v1/snapshots/$snapshot/attachments/${file.position}", file.file) } }.padding(vertical = 9.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-    ) {
-        Mark(Icons.Download, 19.dp, colors.teal)
-        Words(file.file, Modifier.weight(1f), Type.small, colors.teal, lines = 2)
-        Words(Formatter.formatShortFileSize(context, file.size!!), style = Type.tiny, color = colors.soft)
+        // Forms to fill in come with the notice; what comes with results is lists of names.
+        val files = versions.filter { it.role != "result" }.flatMap { version -> version.attachments.filter { it.size != null && !it.content_type.startsWith("image/") && '.' in it.file }.map { version.snapshot.id to it } }.distinctBy { it.second.file }
+        for ((snapshot, file) in files) AttachmentRow(snapshot, file)
     }
 }
 
-/** Its name with the ending its kind has, by which a phone knows what opens it; none has one where the notice's site didn't say what it is. */
-private val Attachment.file: String
-    get() = if (name.substringAfterLast('.', "").length in 2..5) name else MimeTypeMap.getSingleton().getExtensionFromMimeType(content_type)?.let { "$name.$it" } ?: name
+/** Its items as people say them. */
+private val ProgramField.said: List<String>
+    get() = when (field) {
+        "degrees" -> listOf(texts.joinToString("、") { DEGREES[it] ?: it })
+        "event:mode" -> texts.map { MODES[it] ?: it }
+        else -> texts
+    }
+
+/** What takes a few words each: how many, where, in what way. */
+@Composable
+private fun Facts(fields: List<ProgramField>) {
+    Card(title = "基本信息") {
+        for (field in fields) {
+            var proof by rememberSaveable(field.field) { mutableStateOf(false) }
+            Column(Modifier.cell()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = field.evidence.isNotEmpty(), role = Role.Button, onClickLabel = if (proof) "收起原文" else "查看原文") { proof = !proof }.heightIn(min = 52.dp).padding(horizontal = EDGE, vertical = 13.dp),
+                    Arrangement.spacedBy(14.dp),
+                ) {
+                    Words(field.label, Modifier.width(66.dp).alignByBaseline(), Type.small, colors.soft)
+                    Words(field.said.joinToString("；"), Modifier.weight(1f).alignByBaseline())
+                }
+                Folds(proof) { Proof(field, Modifier.padding(start = EDGE, end = EDGE, bottom = 14.dp)) }
+            }
+        }
+    }
+}
 
 /** A field, with the words of the notice it comes from one tap away. */
 @Composable
-private fun FieldBlock(field: ProgramField) {
+private fun FieldCard(field: ProgramField) {
     var proof by rememberSaveable(field.field) { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = field.evidence.isNotEmpty(), role = Role.Button, onClickLabel = if (proof) "收起原文" else "查看原文") { proof = !proof }.padding(top = 22.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Words(field.label, Modifier.weight(1f).semantics { heading() }, Type.section, colors.soft)
-        if (field.evidence.isNotEmpty()) Mark(Icons.Quote, 17.dp, if (proof) colors.teal else colors.soft.copy(alpha = 0.6f))
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = SIDE + 6.dp, top = 18.dp, bottom = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Words(field.label, Modifier.weight(1f).semantics { heading() }, Type.section)
+        if (field.evidence.isNotEmpty()) Press({ proof = !proof }, CircleShape, height = 38.dp, inside = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+            Words("原文", style = Type.small, color = colors.soft)
+            Turning(proof)
+        } else Spacer(Modifier.height(38.dp))
     }
-    SelectionContainer { Column(Modifier.animateContentSize(), Arrangement.spacedBy(5.dp)) {
-        val texts = when (field.field) {
-            "degrees" -> listOf(field.texts.joinToString("、") { DEGREES[it] ?: it })
-            "event:mode" -> field.texts.map { MODES[it] ?: it }
-            else -> field.texts
+    Card { Column(Modifier.fillMaxWidth().cell().padding(top = 14.dp, bottom = 8.dp)) {
+        val texts = field.said
+        SelectionContainer {
+            if (field.field == "majors" && texts.all { it.length <= 14 }) FlowRow(Modifier.padding(horizontal = EDGE).padding(top = 2.dp, bottom = 8.dp), Arrangement.spacedBy(7.dp), Arrangement.spacedBy(7.dp)) {
+                for (text in texts) Words(text, Modifier.background(colors.bubble, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp), Type.small)
+            } else Column(Modifier.padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
+                for (text in texts) Row {
+                    if (texts.size > 1) Box(Modifier.padding(top = 10.dp, end = 10.dp).size(6.dp).background(colors.sun, CircleShape))
+                    Reachable(text)
+                }
+            }
         }
-        if (field.field == "majors" && texts.all { it.length <= 14 }) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (text in texts) Words(text, Modifier.background(colors.bubble, CircleShape).padding(horizontal = 11.dp, vertical = 5.dp), Type.small)
-        } else for (text in texts) Row {
-            if (texts.size > 1) Words("•", Modifier.width(14.dp), color = colors.soft)
-            Reachable(text)
-        }
-        if (proof) for (evidence in field.evidence) Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.line))
-            Words("原文：${evidence.quote}", Modifier.padding(start = 10.dp), Type.small, colors.soft)
-        }
+        Folds(proof) { Proof(field, Modifier.padding(start = EDGE, end = EDGE, top = 4.dp, bottom = 8.dp)) }
     } }
+}
+/** What the notice says, word for word. */
+@Composable
+private fun Proof(field: ProgramField, modifier: Modifier = Modifier) {
+    SelectionContainer {
+        Column(modifier.fillMaxWidth().background(colors.bubble, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), Arrangement.spacedBy(6.dp)) {
+            for (evidence in field.evidence) Words(evidence.quote, style = Type.small, color = colors.soft)
+        }
+    }
 }
 
 private val DEGREES = mapOf("master" to "硕士", "direct_phd" to "直博")
@@ -381,9 +410,8 @@ private val MODES = mapOf("online" to "线上", "offline" to "线下", "hybrid" 
 /** What later notices changed: 截止 6月30日 → 7月5日. */
 @Composable
 private fun Changes(versions: List<ProgramVersion>, year: Int) {
-    Heading("变更记录")
-    for (version in versions) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp), Arrangement.spacedBy(3.dp)) {
+    Card(title = "变更记录") { for (version in versions) {
+        Cell(space = 3.dp) {
             for (change in version.replaced) {
                 val before = ProgramField(change.field, "", change.before)
                 val after = ProgramField(change.field, "", change.after)
@@ -393,7 +421,7 @@ private fun Changes(versions: List<ProgramVersion>, year: Int) {
             }
             Words("依据「${version.notice.title}」", style = Type.small, color = colors.soft, lines = 2)
         }
-    }
+    } }
 }
 
 /** One moment by itself, without the 至 of a window. */

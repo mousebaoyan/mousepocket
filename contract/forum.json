@@ -78,8 +78,55 @@
       }
     },
     {
+      "call": "PATCH /me",
+      "body": {
+        "custom_name?": "string|null",
+        "custom_bio?": "string|null",
+        "title_badge_id?": "integer|null",
+        "background?": "mist|paper|waves|sunrise|stars|aurora|shimmer|gilded|null",
+        "frame?": "teal|apricot|flow|breath|laurel|sprout|gilt|trophy|wreath|confetti|medal|null",
+        "user_status?": {
+          "emoji": "string",
+          "text": "string",
+          "until": "integer|null"
+        }
+      }
+    },
+    {
+      "call": "PATCH /me",
+      "body": {
+        "user_status": "null"
+      }
+    },
+    {
       "call": "GET /me/settings",
       "answer": "MySettings"
+    },
+    {
+      "call": "PUT /me/avatar"
+    },
+    {
+      "call": "DELETE /me/avatar"
+    },
+    {
+      "call": "GET /me/coins",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "CoinEntry"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /badges",
+      "answer": {
+        "items": [
+          "Badge"
+        ]
+      }
     },
     {
       "call": "GET /me/sessions",
@@ -476,6 +523,14 @@
       "answer?": "Lottery"
     },
     {
+      "call": "GET /threads/{}/lottery/entries",
+      "answer": {
+        "items": [
+          "LotteryEntry"
+        ]
+      }
+    },
+    {
       "call": "PUT /threads/{}/answers/{}",
       "answer": "ThreadDetail"
     },
@@ -651,7 +706,21 @@
   "types": {
     "Background": {
       "preset?": "string",
-      "profile_url?": "string"
+      "card_url?": "string"
+    },
+    "Badge": {
+      "id": "integer",
+      "name": "string",
+      "description": "string",
+      "tier": "string",
+      "grouping": "string",
+      "granted_count?": "integer",
+      "granted?": "integer",
+      "progress?": "BadgeProgress"
+    },
+    "BadgeProgress": {
+      "have": "number",
+      "need": "number"
     },
     "BadgeRef": {
       "id": "integer",
@@ -676,6 +745,13 @@
       "id": "integer",
       "user": "Writer",
       "body": "string"
+    },
+    "CoinEntry": {
+      "amount": "integer",
+      "reason": "string",
+      "day": "string",
+      "created_at": "integer",
+      "thread?": "ThreadRef"
     },
     "Draft": {
       "thread_id?": "integer",
@@ -777,7 +853,13 @@
       "drawn_at?": "integer",
       "cancelled?": "boolean",
       "entry_count?": "integer",
-      "entered?": "boolean"
+      "entered?": "boolean",
+      "seed_hash?": "string",
+      "seed?": "string"
+    },
+    "LotteryEntry": {
+      "user": "Writer",
+      "prize?": "integer"
     },
     "Me": {
       "id": "integer",
@@ -797,6 +879,17 @@
       "badges?": "integer"
     },
     "MySettings": {
+      "custom_name?": "string",
+      "custom_bio?": "string",
+      "avatar_custom?": "boolean",
+      "title_badge_id?": "integer",
+      "title_badges?": [
+        "BadgeRef"
+      ],
+      "background?": "string",
+      "frame?": "string",
+      "unlocked?": "Unlocked",
+      "user_status?": "UserStatus",
       "hide_from_guests?": "boolean",
       "relations_public?": "boolean",
       "allow_proxy?": "boolean",
@@ -1019,6 +1112,14 @@
       "id": "integer",
       "title": "string"
     },
+    "Unlocked": {
+      "backgrounds?": [
+        "string"
+      ],
+      "frames?": [
+        "string"
+      ]
+    },
     "Upload": {
       "id": "integer",
       "url": "string",
@@ -1066,7 +1167,8 @@
     },
     "UserStatus": {
       "emoji": "string",
-      "text?": "string"
+      "text?": "string",
+      "until?": "integer"
     },
     "Writer": {
       "id?": "integer",

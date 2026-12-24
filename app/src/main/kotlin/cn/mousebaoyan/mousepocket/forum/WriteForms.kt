@@ -63,11 +63,13 @@ val BACKGROUND = listOf(
 
 /** One of a form's lines, which tells the form as it is typed. */
 @Composable
-private fun Entry(value: String, hint: String, most: Int, modifier: Modifier = Modifier, number: Boolean = false, onChange: (String) -> Unit) {
+private fun Entry(value: String, hint: String, most: Int, modifier: Modifier = Modifier, unit: String? = null, onChange: (String) -> Unit) {
     val state = rememberTextFieldState(value)
     val tell by rememberUpdatedState(onChange)
     LaunchedEffect(state) { snapshotFlow { state.text.toString() }.drop(1).collect { tell(it) } }
-    Field(state, hint, modifier, keys = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text, imeAction = ImeAction.Next), only = InputTransformation.maxLengthTrim(most))
+    Field(state, hint, modifier, keys = KeyboardOptions(keyboardType = if (unit != null) KeyboardType.Number else KeyboardType.Text, imeAction = ImeAction.Next), only = InputTransformation.maxLengthTrim(most)) {
+        unit?.let { Words(it, Modifier.padding(end = 8.dp), color = colors.soft) }
+    }
 }
 
 @Composable
@@ -94,14 +96,14 @@ fun PollForm(poll: DraftPoll, onChange: (DraftPoll) -> Unit) {
             }
         }
         if (poll.options.size < 20) TextAction("添加选项", { onChange(poll.copy(options = poll.options + "")) })
-        Toggle("允许多选", null, poll.multiple) { onChange(poll.copy(multiple = it)) }
+        Toggle("允许多选", null, poll.multiple, padding = 0.dp) { onChange(poll.copy(multiple = it)) }
         val written = poll.options.count { it.isNotBlank() }
         if (poll.multiple && written > 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("不限项数", poll.max_choices == null, { onChange(poll.copy(max_choices = null)) })
             for (n in 2 until written) Chip("最多选 $n 项", poll.max_choices == n, { onChange(poll.copy(max_choices = n)) })
         }
-        Toggle("匿名投票", "仅显示票数，不公开投票人", poll.anonymous) { onChange(poll.copy(anonymous = it)) }
-        Toggle("投票前可以查看结果", null, poll.results == "always") { onChange(poll.copy(results = if (it) "always" else "voted")) }
+        Toggle("匿名投票", "仅显示票数，不公开投票人", poll.anonymous, padding = 0.dp) { onChange(poll.copy(anonymous = it)) }
+        Toggle("投票前可以查看结果", null, poll.results == "always", padding = 0.dp) { onChange(poll.copy(results = if (it) "always" else "voted")) }
         Until("截止时间", poll.days, poll.closes_at, never = true) { days, at -> onChange(poll.copy(days = days, closes_at = at)) }
     }
 }
@@ -114,13 +116,13 @@ fun LotteryForm(lottery: DraftLottery, onChange: (DraftLottery) -> Unit) {
             key(i, lottery.prizes.size) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Entry(prize.name, "奖品 ${i + 1}", 50, Modifier.weight(1f)) { set(lottery.prizes[i].copy(name = it)) }
-                    Entry("${prize.winners}", "人数", 3, Modifier.width(72.dp), number = true) { set(lottery.prizes[i].copy(winners = it.toIntOrNull()?.coerceIn(1, 100) ?: 1)) }
+                    Entry("${prize.winners}", "", 3, Modifier.width(88.dp), unit = "人") { set(lottery.prizes[i].copy(winners = it.toIntOrNull()?.coerceIn(1, 100) ?: 1)) }
                     if (lottery.prizes.size > 1) Tap(Icons.Close, "删除奖品", { onChange(lottery.copy(prizes = lottery.prizes.filterIndexed { n, _ -> n != i })) }, size = 16.dp, color = colors.soft)
                 }
             }
         }
         if (lottery.prizes.size < 10) TextAction("添加奖品", { onChange(lottery.copy(prizes = lottery.prizes + DraftPrize())) })
-        Toggle("回复即可参与", "关闭后，需要点击「参与抽奖」", lottery.entry == "reply") { onChange(lottery.copy(entry = if (it) "reply" else "button")) }
+        Toggle("回复即可参与", "关闭后，需要点击「参与抽奖」", lottery.entry == "reply", padding = 0.dp) { onChange(lottery.copy(entry = if (it) "reply" else "button")) }
         Heading("参与等级要求")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (level in 0..3) Chip(if (level == 0) "不限等级" else "L$level 起", lottery.min_level == level, { onChange(lottery.copy(min_level = level)) }) }
         Until("开奖时间", lottery.days, lottery.draws_at, never = false) { days, at -> onChange(lottery.copy(days = days, draws_at = at)) }
@@ -157,7 +159,7 @@ fun PositioningForm(asked: DraftPositioning, onChange: (DraftPositioning) -> Uni
         val planned = plan.map { it.program.school.name + it.program.college.name }.distinct().filter { it !in schools }.take(8)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (name in meant) Chip(name, false, { picked++; onChange(asked.copy(schools = schools.dropLast(1) + name)) })
-            if (typing.isEmpty()) for (name in planned) Chip("+ $name", false, { if (schools.size < 10) { picked++; onChange(asked.copy(schools = schools.filter { it.isNotBlank() } + name.take(30))) } })
+            if (typing.isEmpty()) for (name in planned) Chip(name, false, { if (schools.size < 10) { picked++; onChange(asked.copy(schools = schools.filter { it.isNotBlank() } + name.take(30))) } }, icon = Icons.Plus)
         }
     }
 }
