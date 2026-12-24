@@ -11,10 +11,10 @@ private fun note(id: Long, type: String, thread: Int?, floor: Int = 1, read: Boo
 class InboxTest {
     @Test
     fun `what happened to a known program comes before its college`() {
-        val moved = ClockMessage(1, "deadline_changed", "北辰大学 计算机学院「2027年夏令营通知」报名截止变了", "改为 7月5日，原为 6月30日；依据通知「延期通知」", "/programs/7", listOf(7), 0, false)
+        val moved = ClockMessage(1, "deadline_changed", "北辰大学 计算机学院「2027年夏令营通知」报名截止时间已变更", "改为 7月5日，原为 6月30日；依据通知「延期通知」", "/programs/7", listOf(7), 0, false)
         val program = Program(7, ProgramSchool("北辰大学"), ProgramCollege(3, "计算机学院"), "summer_camp", "", closes_at = 0, notice = NoticeRef("https://college.example/7"))
         assertEquals("北辰大学 报名截止时间已变更" to "计算机学院 夏令营：改为 7月5日，原为 6月30日", moved.told(program))
-        assertEquals("北辰大学 计算机学院报名截止变了", moved.told(null).first)
+        assertEquals("北辰大学 计算机学院报名截止时间已变更", moved.told(null).first)
     }
 
     @Test
@@ -28,7 +28,7 @@ class InboxTest {
     fun `a thread's new ones are one line that opens at the earliest, someone asking first`() {
         val entries = inbox(
             listOf(note(9, "like", 1, floor = 3), note(8, "reply", 1, floor = 12), note(7, "watching", 1, floor = 10), note(5, "reply", 1, read = true), note(4, "level", null)),
-            listOf(ClockMessage(6, "deadline_soon", "快截止了", link = "/programs/1", created_at = 6, seen = false)),
+            listOf(ClockMessage(6, "deadline_soon", "即将截止", link = "/programs/1", created_at = 6, seen = false)),
         )
         assertEquals(listOf("n9", "c6", "n5", "n4"), entries.map { it.key })
         val thread = entries[0] as Entry.OfThread
