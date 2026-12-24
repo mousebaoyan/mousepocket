@@ -89,7 +89,7 @@ object Icons {
     fun forum(on: Color?, ink: Color = Color.Black) = icon("M8.500 9h7M8.500 12.300h4", weight = 1.7f, fill = "M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6.500a3 3 0 0 1-3 3h-5.500L7 20.500v-4a3 3 0 0 1-3-3z", fillColor = on, ink = ink)
     fun schools(on: Color?, ink: Color = Color.Black) = icon("M6 11.500V16c1.500 1.700 3.500 2.500 6 2.500s4.500-.8 6-2.500v-4.500M21.500 9.200V15", weight = 1.7f, fill = "M12 4.500 2.500 9.200 12 14l9.500-4.800z", fillColor = on, ink = ink)
     fun me(on: Color?, ink: Color = Color.Black) = icon(
-        weight = 1.7f, fill = circle(7f, 8.3f, 3.2f) + circle(17f, 8.3f, 3.2f) + "M4.500 19.500a7.500 7.500 0 0 1 15 0z", fillColor = on, ink = ink,
-        dots = "M9.700 15.600h.01M14.300 15.600h.01",
+        "M7.10 10.00A2.7 2.7 0 1 1 9.67 8.40M14.33 8.40A2.7 2.7 0 1 1 16.90 10.00", weight = 1.7f, dots = "M9.600 14.600h.01M14.400 14.600h.01",
+        fill = "M5 18.500V15a7 7 0 0 1 14 0v3.500z", fillColor = on, ink = ink,
     )
 }

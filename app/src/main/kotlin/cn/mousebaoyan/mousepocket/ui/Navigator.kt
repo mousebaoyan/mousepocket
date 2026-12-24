@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import cn.mousebaoyan.mousepocket.core.BoardRef
 import cn.mousebaoyan.mousepocket.core.Thread
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -51,6 +52,8 @@ sealed interface Screen : NavKey {
         /** Brings nothing of its own to what was half written before. */
         val blank get() = tags.isEmpty() && title.isEmpty() && body.isEmpty() && images.isEmpty()
     }
+    /** What is being written, as it will stand in [board] with these [tags]. */
+    @Serializable data class Preview(val board: BoardRef, val tags: List<String>) : Screen
     @Serializable data object Inbox : Screen
     @Serializable data object Drafts : Screen
     @Serializable data object Follows : Screen
@@ -126,6 +129,12 @@ class Navigator(
     /** In place of this one, as a merged thread's is by the one it went to. */
     fun replace(screen: Screen) {
         stack[stack.size - 1] = screen
+    }
+
+    /** What was being written is a thread now, which takes the place of its page and of its preview. */
+    fun published(thread: Screen.Thread) {
+        stack.removeRange(stack.indexOfLast { it is Screen.Write }, stack.size)
+        stack.add(thread)
     }
 
     fun pick(to: Tab) {

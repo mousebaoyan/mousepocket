@@ -221,7 +221,6 @@ fun TodayPage() {
     fun open(thread: Thread, floor: Int? = null, reply: Boolean = false) = navigator.open(thread.screen(floor, reply))
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         RootBar("${today.monthValue}月${today.dayOfMonth}日", about = today.weekday) {
-            MidnightMouse(now)
             Tap(Icons.Search, "搜索", { navigator.open(Screen.Search()) })
             Tap(Icons.Bell, if (unread > 0) "消息，$unread 条未读" else "消息", { signIn.then { navigator.open(Screen.Inbox) } }, dot = unread > 0)
         }
@@ -578,16 +577,4 @@ private fun GoOnRow(thread: Thread, more: Int, onOpen: () -> Unit) {
             }, Alignment.Center,
         ) { Words("${(read * 100).toInt()}%", style = Type.tiny.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"), color = colors.soft) }
     }) { Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f)) }
-}
-
-/** Hickory, dickory, dock: at midnight a mouse goes up the clock beside the date, and at one it runs down. */
-@Composable
-private fun MidnightMouse(now: Long) {
-    val minutes = ((now + 8 * 3600) % 86_400 / 60).toInt()
-    if (minutes > 60) return
-    val up = if (minutes == 60) 0f else minutes / 59f
-    Box(Modifier.size(30.dp, 40.dp).semantics { contentDescription = "小鼠正在爬钟" }, Alignment.TopCenter) {
-        Mark(Icons.Clock, 20.dp, colors.soft)
-        Mouse(Modifier.padding(top = (24 * (1 - up)).dp), 16.dp, asleep = false)
-    }
 }

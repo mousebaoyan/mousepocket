@@ -64,6 +64,7 @@ import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.ForumPage
+import cn.mousebaoyan.mousepocket.forum.PreviewPage
 import cn.mousebaoyan.mousepocket.forum.ThreadPage
 import cn.mousebaoyan.mousepocket.forum.ThreadsPage
 import cn.mousebaoyan.mousepocket.forum.WritePage
@@ -226,6 +227,7 @@ private val pages: (NavKey) -> NavEntry<NavKey> = entryProvider {
     entry<Screen.User> { UserPage(it.id) }
     entry<Screen.Search>(metadata = mapOf(FADES to true)) { SearchPage(it.query) }
     entry<Screen.Write> { WritePage(it) }
+    entry<Screen.Preview> { PreviewPage(it) }
     entry<Screen.Inbox> { InboxPage() }
     entry<Screen.Drafts> { DraftsPage() }
     entry<Screen.Follows> { FollowsPage() }

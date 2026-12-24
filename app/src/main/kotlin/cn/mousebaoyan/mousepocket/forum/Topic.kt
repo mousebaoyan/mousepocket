@@ -39,7 +39,7 @@ fun ThreadLine.words(): String = text.replace('\n', ' ')
  * what was said and how much (docs/experience.md §4).
  */
 @Composable
-fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, created: Boolean = false) {
+fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, created: Boolean = false, pinned: Boolean = false) {
     val more = thread.unreadCount(seen)
     val fresh = thread.isFresh(seen)
     val read = thread.isRead(seen)
@@ -60,6 +60,7 @@ fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit,
                 val line = thread.line
                 if (line == null) Words(notes(thread) ?: if (thread.reply_count == 0) "暂无回复" else thread.board.name, Modifier.weight(1f), Type.small, colors.soft, lines = 1)
                 else Words(line.words(), Modifier.weight(1f), Type.small, colors.soft, lines = 1)
+                if (pinned) Mark(Icons.Pin, 15.dp, colors.clay, "置顶")
                 when {
                     more > 0 -> Words("+$more", Modifier.background(colors.tealWash, CircleShape).padding(horizontal = 8.dp, vertical = 1.dp), Type.tiny, colors.teal, weight = FontWeight.SemiBold)
                     thread.reply_count > 0 -> Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {

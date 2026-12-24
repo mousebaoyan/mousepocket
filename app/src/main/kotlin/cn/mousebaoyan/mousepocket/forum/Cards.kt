@@ -180,9 +180,9 @@ private fun scale(index: Int, of: Int): Color {
     return all[if (of <= 1) 0 else (index * (all.size - 1f) / (of - 1)).roundToInt()]
 }
 
-/** [barred] is why this person can't take part. */
+/** [barred] is why this person can't take part. Before it is one, there are no [onDetails] to see. */
 @Composable
-fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onDetails: () -> Unit) {
+fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onDetails: (() -> Unit)?) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp),
         Arrangement.spacedBy(9.dp),
@@ -213,7 +213,7 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
                 }
             }
         }
-        TextAction("参与名单和公平性说明", onDetails, color = colors.soft, to = To.ON)
+        onDetails?.let { TextAction("参与名单和公平性说明", it, color = colors.soft, to = To.ON) }
         if (lottery.drawn_at == null && !lottery.cancelled) {
             if (lottery.entry == "reply") Words("开奖前回复本帖即可参与" + if (lottery.min_level > 0) "，需要 L${lottery.min_level}" else "", style = Type.small, color = colors.soft)
             else if (barred != null) Words(barred, style = Type.small, color = colors.soft)

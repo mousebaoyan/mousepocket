@@ -451,13 +451,13 @@ fun ThreadPage(screen: Screen.Thread) {
         Stale(refresh, kept.values.minOfOrNull { it.at })
         Box(Modifier.weight(1f)) {
             if (!ready) Column {
-                if (screen.title.isNotEmpty()) ThreadHead(screen, null, now) {}
+                if (screen.title.isNotEmpty()) ThreadHead(screen.title, null, now)
                 Unfetched(refresh)
             } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list), contentPadding = PaddingValues(bottom = 18.dp)) {
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         when (row) {
-                            Piece.Head -> ThreadHead(screen, thread, now) { navigator.open(it) }
+                            Piece.Head -> ThreadHead(thread?.title ?: screen.title, thread, now) { navigator.open(it) }
                             Piece.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
                             Piece.Top -> best?.let { BestCard(it, actions::jump) }
                             is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }
@@ -601,10 +601,11 @@ private fun Bubble(text: String, onClick: () -> Unit) {
     )
 }
 
+/** Without [onOpen] what it is about leads nowhere yet. */
 @Composable
-private fun ThreadHead(screen: Screen.Thread, thread: ThreadDetail?, now: Long, onOpen: (Screen) -> Unit) {
+fun ThreadHead(title: String, thread: ThreadDetail?, now: Long, onOpen: ((Screen) -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = EDGE)) {
-        Words(thread?.title ?: screen.title, Modifier.semantics { heading() }, Type.page.copy(fontSize = 20.sp))
+        Words(title, Modifier.semantics { heading() }, Type.page.copy(fontSize = 20.sp))
         // Room for the board and tags until they come, so nothing moves when they do.
         if (thread == null) return@Column Spacer(Modifier.height(40.dp))
         FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -615,15 +616,17 @@ private fun ThreadHead(screen: Screen.Thread, thread: ThreadDetail?, now: Long, 
                 else -> thread.bounty_until?.let { "悬赏中，${timeLeft(it, now)}后结束" }
             }
             state?.let { Words(it, Modifier.background(if (thread.solved) colors.tealWash else colors.clayWash, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), Type.tiny, if (thread.solved) colors.teal else colors.clay, weight = FontWeight.Medium) }
-            About(thread.board.name) { onOpen(Screen.Threads(thread.board.name, board = thread.board.slug)) }
-            for (tag in thread.tags) About("#$tag") { onOpen(Screen.Threads(tag, tag = tag)) }
+            About(thread.board.name, onOpen?.let { { it(Screen.Threads(thread.board.name, board = thread.board.slug)) } })
+            for (tag in thread.tags) About("#$tag", onOpen?.let { { it(Screen.Threads(tag, tag = tag)) } })
         }
     }
 }
 
 /** What a thread is about, which leads to more of it. */
 @Composable
-private fun About(text: String, onClick: () -> Unit) = Press(onClick, CircleShape, height = 38.dp, inside = Modifier.background(colors.bubble).padding(horizontal = 10.dp, vertical = 3.dp)) { Words(text, style = Type.tiny, color = colors.soft, lines = 1) }
+private fun About(text: String, onClick: (() -> Unit)?) = Press(onClick ?: {}, CircleShape, enabled = onClick != null, height = 38.dp, inside = Modifier.background(colors.bubble).padding(horizontal = 10.dp, vertical = 3.dp)) {
+    Words(text, style = Type.tiny, color = colors.soft, lines = 1)
+}
 
 /** Where the post ends and what was answered begins. */
 @Composable

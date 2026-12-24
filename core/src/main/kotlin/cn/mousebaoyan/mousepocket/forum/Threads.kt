@@ -264,6 +264,9 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         }
     }
 
+    /** What the forum would make of [markdown]. */
+    suspend fun preview(markdown: String): String = ApiJson.decodeFromString<Rendered>(forum.write("POST", "/preview", json("markdown" to markdown))).html
+
     suspend fun markdownOf(post: Post): String = forum.get<Source>("/posts/${post.id}", "body" to "markdown").body
 
     suspend fun delete(post: Post) {
@@ -298,6 +301,9 @@ fun Write.repliesTo(): Int? = if (method == "POST") REPLY.matchEntire(path)?.gro
 
 @Serializable
 private data class Source(val body: String)
+
+@Serializable
+private data class Rendered(val html: String)
 
 fun Post.reacted(emoji: String?): Post {
     if (emoji == my_reaction) return this

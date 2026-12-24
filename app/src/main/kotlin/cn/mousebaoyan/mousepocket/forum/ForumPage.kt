@@ -205,8 +205,9 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
     val now = rememberNow()
 
     PickedAgain(Tab.FORUM, state, refresh, again)
-    // Kept at the top only until they are read.
-    val shown = remember(list, seen) { list?.value?.items?.filter { it.pinned == 0 || query.view != "latest" || !it.isRead(seen) } }
+    // Over all boards at once, what is kept at the top takes a line, and only until it is read.
+    val brief = query.view == "latest" && query.board == null
+    val shown = remember(list, seen) { list?.value?.items?.filter { it.pinned == 0 || !brief || !it.isRead(seen) } }
     val listed by rememberUpdatedState(shown)
     // Those in sight are fetched ahead; the next page as the end comes near.
     LaunchedEffect(query, list?.value?.items?.size) {
@@ -230,11 +231,11 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
                 LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = if (below != null) PaddingValues(top = 6.dp, bottom = below) else listPadding(top = 6.dp)) {
                     top()
                     if (items.isEmpty()) item { Blank("暂无帖子") }
-                    itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, it -> it.pinned > 0 }) { i, thread ->
+                    itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, it -> brief && it.pinned > 0 }) { i, thread ->
                         val open = { navigator.open(thread.screen()) }
                         Box(Modifier.animateItem().slice(i == 0, i == items.lastIndex)) {
-                            if (thread.pinned == 0 || query.view != "latest") TopicRow(thread, now, seen, open, onHold = { preview = thread }, created = created)
-                            else PinnedRow(thread, open)
+                            if (brief && thread.pinned > 0) PinnedRow(thread, open)
+                            else TopicRow(thread, now, seen, open, onHold = { preview = thread }, created = created, pinned = query.board != null && thread.pinned > 0)
                         }
                     }
                 }

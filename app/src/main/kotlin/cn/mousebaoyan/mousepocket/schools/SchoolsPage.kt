@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -75,6 +76,7 @@ import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Item
@@ -381,12 +383,16 @@ fun Program.closing(now: Long, year: Int, underDay: Boolean = false): String {
     }
 }
 
-/** Every school by its emblem, those followed first, then the most talked about. */
+/**
+ * Every school 鼠钟 has, by its emblem: those followed first, then the most talked about. The forum's tags
+ * for others hold much that is no school, such as 港校, and are found by searching.
+ */
 @Composable
 private fun SchoolGrid(cohort: Int, other: Int?, now: Long) {
     val pocket = LocalContext.current.pocket
     val navigator = LocalNavigator.current
-    val places by pocket.schools.places.collectAsStateWithLifecycle()
+    val all by pocket.schools.places.collectAsStateWithLifecycle()
+    val places = remember(all) { all.filter { it.school != null } }
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     val programs = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
     val talked by rememberKept(Keys.newThreads)
@@ -400,8 +406,8 @@ private fun SchoolGrid(cohort: Int, other: Int?, now: Long) {
         val tags = talked?.value?.items.orEmpty().flatMapTo(HashSet()) { it.tags }
         places.filter { place -> place.name in noticed || place.tags.any { it.name in tags } }.mapTo(HashSet()) { it.name }
     }
-    val sorted = remember(places, mine) { places.sortedWith(compareBy<Place>({ it.name !in mine }, { it.school == null }).thenByDescending { it.threads }) }
-    LazyVerticalGrid(GridCells.Adaptive(82.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 7.dp, 12.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val sorted = remember(places, mine) { places.sortedWith(compareBy<Place> { it.name !in mine }.thenByDescending { it.threads }) }
+    LazyVerticalGrid(GridCells.Adaptive(82.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 7.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         top()
         items(sorted, key = { it.name }) { place ->
             Column(
@@ -414,6 +420,9 @@ private fun SchoolGrid(cohort: Int, other: Int?, now: Long) {
                 }
                 Words(place.name, Modifier.heightIn(min = 34.dp), Type.tiny, if (place.name in mine) colors.teal else colors.ink, lines = 2, align = TextAlign.Center, weight = if (place.name in mine) FontWeight.SemiBold else null)
             }
+        }
+        item("more", { GridItemSpan(maxLineSpan) }) {
+            Card(Modifier.padding(top = 10.dp)) { Go("求收录", { navigator.open(Screen.Requests()) }, Icons.Plus, Tone.SUN, about = "可以提交未列出的学校和学院") }
         }
     }
 }

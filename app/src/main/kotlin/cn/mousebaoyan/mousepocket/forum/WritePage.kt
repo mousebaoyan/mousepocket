@@ -31,11 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.BoardRef
 import cn.mousebaoyan.mousepocket.core.Draft
 import cn.mousebaoyan.mousepocket.core.DraftLottery
 import cn.mousebaoyan.mousepocket.core.DraftPoll
@@ -108,6 +110,7 @@ fun WritePage(screen: Screen.Write) {
     var tagging by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val focused = LocalFocusManager.current
 
     // What this was opened with is put on it once. There is only one for what is new: with something half written on it, that is asked.
     var begun by rememberSaveable { mutableStateOf(screen.blank) }
@@ -139,7 +142,7 @@ fun WritePage(screen: Screen.Write) {
     LaunchedEffect(paper.became) {
         val thread = paper.became ?: return@LaunchedEffect
         paper.became = null
-        navigator.replace(Screen.Thread(thread.id, title = thread.title))
+        navigator.published(Screen.Thread(thread.id, title = thread.title))
     }
     LaunchedEffect(Unit) {
         snapshotFlow { title.text.toString().trim() }.collectLatest { words ->
@@ -195,10 +198,12 @@ fun WritePage(screen: Screen.Write) {
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(WRITINGS.toMap()[kind].orEmpty()) {
             if (!paper.going) TextAction("放弃", { dropping = true }, Modifier.padding(horizontal = 8.dp), colors.soft)
-            Pill(if (paper.going) "正在发布" else if (draft.author_anonymous && kind != "lottery") "匿名发布" else "发布", {
+            // It goes out from its preview only.
+            Pill(if (paper.going) "正在发布" else "预览", {
                 if (lacking != null) return@Pill pocket.say(lacking)
                 draft = draft.copy(kind = kind, positioning = positioning.takeIf { kind == "positioning" })
-                paper.publish(board!!.slug, shown)
+                focused.clearFocus()
+                navigator.open(Screen.Preview(board!!.let { BoardRef(it.slug, it.name, it.color) }, shown))
             }, Modifier.padding(end = EDGE - 4.dp), enabled = !paper.going)
         }
         Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
@@ -300,7 +305,7 @@ fun newThread(draft: Draft, board: String): JsonObject {
                 *common, *plain, "kind" to "poll",
                 "poll" to json(
                     "options" to options, "multiple" to poll.multiple, "max_choices" to poll.max_choices?.takeIf { poll.multiple && it < options.size },
-                    "anonymous" to poll.anonymous, "results" to poll.results, "closes_at" to (poll.days?.let { now() + it * 86_400L } ?: poll.closes_at ?: JsonNull),
+                    "anonymous" to poll.anonymous, "results" to poll.results, "closes_at" to (poll.end() ?: JsonNull),
                 ),
             )
         }
@@ -309,7 +314,7 @@ fun newThread(draft: Draft, board: String): JsonObject {
                 *common, *plain, "kind" to "lottery",
                 "lottery" to json(
                     "prizes" to lottery.prizes.filter { it.name.isNotBlank() }.map { json("name" to it.name.trim(), "winners" to it.winners) }, "entry" to lottery.entry, "min_level" to lottery.min_level,
-                    "draws_at" to (lottery.days?.let { now() + it * 86_400L } ?: lottery.draws_at ?: 0),
+                    "draws_at" to (lottery.end() ?: 0),
                 ),
             )
         }
@@ -324,6 +329,10 @@ fun newThread(draft: Draft, board: String): JsonObject {
         else -> json(*common, *plain, "kind" to (draft.kind ?: "discussion"))
     }
 }
+
+fun DraftPoll.end(): Long? = days?.let { now() + it * 86_400L } ?: closes_at
+
+fun DraftLottery.end(): Long? = days?.let { now() + it * 86_400L } ?: draws_at
 
 /** The background as a table, which is how the forum's own editor opens such a thread. */
 private fun positioningBody(asked: DraftPositioning, schools: List<String>, text: String): String {

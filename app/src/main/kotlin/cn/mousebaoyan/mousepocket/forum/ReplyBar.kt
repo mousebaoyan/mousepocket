@@ -51,9 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.ApiException
-import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Block
-import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.EDGE
@@ -73,7 +71,6 @@ import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import coil3.compose.AsyncImage
 import java.io.IOException
-import kotlinx.serialization.Serializable
 
 /** Pictures picked with the system's own picker, which needs no permission. */
 @Composable
@@ -215,9 +212,6 @@ fun ReplyBar(
     }
 }
 
-@Serializable
-private data class Rendered(val html: String)
-
 /** The whole screen to write on, with what formats it and a look at how it comes out. */
 @Composable
 fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> Unit, error: String? = null, busy: Boolean = false, onSend: () -> Unit) {
@@ -232,8 +226,7 @@ fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> U
         shown = null
         failed = null
         try {
-            val answer = pocket.forum.write("POST", "/preview", json("markdown" to pocket.pictures.settle(composer.markdown())))
-            shown = bodyOf(ApiJson.decodeFromString<Rendered>(answer).html)
+            shown = bodyOf(pocket.threads.preview(pocket.pictures.settle(composer.markdown())))
         } catch (_: IOException) {
             failed = "网络未连接，无法预览"
         } catch (e: ApiException) {

@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -273,6 +274,20 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
         filled++
     }
 
+    /** [written] as the forum takes it, which has its pictures by then. */
+    private suspend fun toSend(written: Draft, board: String, tags: List<String>): JsonObject {
+        val words = written.title.trim()
+        // A question may be all in its title, but no thread is without a text.
+        val body = written.body.ifEmpty { if (written.kind == "positioning") "" else words }
+        return newThread(written.copy(title = words, body = pocket.pictures.settle(body), tags = tags), board)
+    }
+
+    /** What [publish] would send. */
+    suspend fun toSend(board: String, tags: List<String>): JsonObject {
+        composer.copied()
+        return toSend(now(), board, tags)
+    }
+
     fun publish(board: String, tags: List<String>) {
         going = true
         pocket.scope.launch(Dispatchers.Main) {
@@ -280,9 +295,7 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
                 composer.copied()
                 val written = now()
                 last = written
-                val words = written.title.trim()
-                val new = written.copy(title = words, body = written.body.ifEmpty { if (written.kind == "positioning") "" else words }, tags = tags)
-                val thread = pocket.drafts.publish(written) { newThread(new.copy(body = pocket.pictures.settle(new.body)), board) }
+                val thread = pocket.drafts.publish(written) { toSend(written, board, tags) }
                 if (written.kind == "positioning") pocket.store.put(Keys.background, written.positioning.orDefault().fields)
                 show(null)
                 last = now()

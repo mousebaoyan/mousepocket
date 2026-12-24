@@ -258,17 +258,8 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
             .semantics { customActions = listOf(CustomAccessibilityAction("赞") { actions.react(post, "heart"); true }, CustomAccessibilityAction("回复") { actions.reply(post); true }) }
             .padding(top = 12.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).clickable(null, null, onClickLabel = "资料卡") { actions.card(post.author) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Avatar(post.author, 38.dp, seed = post.thread_id)
-            Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Words(post.author.display_name, Modifier.weight(1f, fill = false), Type.small.copy(fontSize = 14.sp), weight = FontWeight.SemiBold, lines = 1)
-                    if (standing.asker) Stamp("楼主", strong = true)
-                    roleName(post.author)?.let { Stamp(it) }
-                    if (!post.author.anonymous && post.author.role != "bot") Stamp("L${post.author.level}")
-                }
-                Words(moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else "", style = Type.tiny, color = colors.soft)
-            }
+        val at = moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else ""
+        Byline(post.author, at, Modifier.clickable(null, null, onClickLabel = "资料卡") { actions.card(post.author) }, post.thread_id, standing.asker) {
             if (numbered) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
@@ -284,6 +275,23 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
         }
     }
 }
+
+/** Who wrote something, and [at] when. */
+@Composable
+fun Byline(writer: Writer, at: String, modifier: Modifier = Modifier, seed: Int = 0, asker: Boolean = false, trail: @Composable () -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).then(modifier), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Avatar(writer, 38.dp, seed = seed)
+        Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Words(writer.display_name, Modifier.weight(1f, fill = false), Type.small.copy(fontSize = 14.sp), weight = FontWeight.SemiBold, lines = 1)
+                if (asker) Stamp("楼主", strong = true)
+                roleName(writer)?.let { Stamp(it) }
+                if (!writer.anonymous && writer.role != "bot") Stamp("L${writer.level}")
+            }
+            Words(at, style = Type.tiny, color = colors.soft)
+        }
+        trail()
+    }
 
 /** A reply not in the thread yet. */
 @Composable
