@@ -43,14 +43,10 @@ sealed class PlanWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         context.pocket.scope.launch {
-            try {
-                val now = now()
-                val ahead = agendaOf(context.pocket.store.get(Keys.plan)?.value.orEmpty(), now)
-                manager.updateAppWidget(ids, draw(context, ahead, now.beijingDay()))
-            } finally {
-                pending?.finish()
-            }
-        }
+            val now = now()
+            val ahead = agendaOf(context.pocket.store.get(Keys.plan)?.value.orEmpty(), now)
+            manager.updateAppWidget(ids, draw(context, ahead, now.beijingDay()))
+        }.invokeOnCompletion { pending?.finish() }
     }
 
     protected fun Context.program(due: Due) = pocket.notices.open("${BuildConfig.CLOCK}/programs/${due.planned.program.id}")

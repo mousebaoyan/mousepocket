@@ -162,11 +162,6 @@ class AlarmReceiver : BroadcastReceiver() {
 /** Goes on once the receiver has returned, for as long as the system lets it. */
 fun BroadcastReceiver.work(context: Context, work: suspend Pocket.() -> Unit) {
     val pending = goAsync()
-    context.pocket.scope.launch {
-        try {
-            context.pocket.work()
-        } finally {
-            pending.finish()
-        }
-    }
+    // Also of what never begins, as nothing does while someone is leaving: the system waits to be told.
+    context.pocket.scope.launch { context.pocket.work() }.invokeOnCompletion { pending.finish() }
 }
