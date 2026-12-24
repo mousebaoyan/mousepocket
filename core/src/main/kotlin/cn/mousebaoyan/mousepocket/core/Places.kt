@@ -1,0 +1,96 @@
+package cn.mousebaoyan.mousepocket.core
+
+// 学校 is what the app is arranged around (docs/design.md §5): 鼠钟's schools, the forum's tags for
+// them and the main site's experiences, matched by name.
+
+/** [school] is 鼠钟's, null while it hasn't taken it in; [tags] are the forum's, the school's own first. */
+data class Place(val name: String, val school: School?, val tags: List<Tag>) {
+    /** The tag for the school as a whole, which new questions about it get. */
+    val tag: Tag? get() = tags.firstOrNull { it.name == name }
+    val threads: Int get() = tags.sumOf { it.thread_count }
+}
+
+/** What a tag for part of a school calls that part: 软件学院 of 浙江大学软件学院. */
+fun Place.partOf(tag: Tag): String = tag.name.removePrefix(base(name))
+
+// The institutes are 中国科学院's by name, and its university's to apply to.
+private fun base(school: String) = if (school == "中国科学院大学") "中国科学院" else school
+
+fun places(schools: List<School>, tags: List<Tag>): List<Place> {
+    val byName = schools.associateBy { base(it.name) }
+    val names = byName.keys.sortedByDescending { it.length }
+    val mine = tags.filter { it.kind == "school" }.groupBy { tag -> names.find { tag.name.startsWith(it) } }
+    val both = schools.map { school ->
+        val found = mine[base(school.name)].orEmpty()
+        Place(school.name, school, found.sortedWith(compareBy({ it.name != school.name }, { -it.thread_count })))
+    }
+    val rest = mine[null].orEmpty().map { Place(it.name, null, listOf(it)) }
+    return both + rest
+}
+
+/** The names someone may write a school by. */
+val Place.names: List<String> get() = listOf(name) + school?.short_names.orEmpty()
+
+/** Experiences of those who ended up here: 去向 is written freely, 国科大信工所. */
+fun Place.experiences(all: List<Experience>): List<Experience> =
+    all.filter { experience -> names.any { it.length > 1 && experience.target.startsWith(it) } }
+
+data class Hits(
+    val places: List<Place>,
+    val colleges: List<Pair<School, College>>,
+    val programs: List<Program>,
+    val tags: List<Tag>,
+    val reads: List<Read>,
+)
+
+/** Something on the main site to read. */
+data class Read(val url: String, val title: String, val about: String, val kind: String)
+
+fun HomeContent.reads(): List<Read> =
+    experiences.map { Read(it.url, it.title, "${it.author}，去向 ${it.target}", "经验") } +
+        resources.map { Read(it.url, it.title, it.description, "资源") } +
+        talks.map { Read(it.url, it.title, it.summary, "直播") } +
+        faq.map { Read(it.url, it.title, "", "常见问题") }
+
+/**
+ * What the phone already has for what was typed: every word has to be found, each in any of a thing's
+ * names, so 「北辰 夏令营」 finds that school's summer camps. The closest first.
+ */
+fun find(query: String, places: List<Place>, programs: List<Program>, tags: List<Tag>, reads: List<Read>, now: Long): Hits {
+    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return Hits(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+    fun rank(vararg names: String): Int? {
+        var worst = 0
+        for (word in words) {
+            val best = names.minOf { name ->
+                val text = name.lowercase()
+                when {
+                    text == word -> 0
+                    text.startsWith(word) -> 1
+                    word in text -> 2
+                    else -> 9
+                }
+            }
+            if (best == 9) return null
+            worst = maxOf(worst, best)
+        }
+        return worst
+    }
+    fun <T> List<T>.ranked(names: (T) -> Array<String>): List<T> =
+        mapNotNull { item -> rank(*names(item))?.let { it to item } }.sortedBy { it.first }.map { it.second }
+
+    val found = places.ranked { it.names.toTypedArray() }
+    val colleges = places.mapNotNull { it.school }
+        .flatMap { school -> school.colleges.map { school to it } }
+        .ranked { (school, college) -> arrayOf(school.name + college.name, college.name, *school.short_names.toTypedArray()) }
+    return Hits(
+        places = found,
+        // A school's own name would list all of its colleges, which its page does.
+        colleges = colleges.filter { (school, _) -> found.none { it.name == school.name } },
+        programs = programs.ranked { p ->
+            arrayOf(p.school.name, *p.school.short_names.toTypedArray(), p.college.name, KINDS[p.kind].orEmpty(), p.name)
+        }.sortedWith(compareBy({ it.closes_at <= now }, { it.closes_at })),
+        tags = tags.filter { it.kind != "school" }.ranked { arrayOf(it.name) },
+        reads = reads.ranked { arrayOf(it.title, it.about) },
+    )
+}

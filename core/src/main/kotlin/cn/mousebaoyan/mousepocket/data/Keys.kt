@@ -1,0 +1,110 @@
+package cn.mousebaoyan.mousepocket.data
+
+import cn.mousebaoyan.mousepocket.core.Board
+import cn.mousebaoyan.mousepocket.core.ClockMe
+import cn.mousebaoyan.mousepocket.core.ClockMessage
+import cn.mousebaoyan.mousepocket.core.CollegePage
+import cn.mousebaoyan.mousepocket.core.Draft
+import cn.mousebaoyan.mousepocket.core.DraftBrief
+import cn.mousebaoyan.mousepocket.core.EmailSettings
+import cn.mousebaoyan.mousepocket.core.Expected
+import cn.mousebaoyan.mousepocket.core.ExtraAlarm
+import cn.mousebaoyan.mousepocket.core.Follow
+import cn.mousebaoyan.mousepocket.core.HomeContent
+import cn.mousebaoyan.mousepocket.core.LevelProgress
+import cn.mousebaoyan.mousepocket.core.Me
+import cn.mousebaoyan.mousepocket.core.MySettings
+import cn.mousebaoyan.mousepocket.core.NewThreads
+import cn.mousebaoyan.mousepocket.core.Notification
+import cn.mousebaoyan.mousepocket.core.Planned
+import cn.mousebaoyan.mousepocket.core.Post
+import cn.mousebaoyan.mousepocket.core.Program
+import cn.mousebaoyan.mousepocket.core.ProgramDetail
+import cn.mousebaoyan.mousepocket.core.ProgramVersion
+import cn.mousebaoyan.mousepocket.core.School
+import cn.mousebaoyan.mousepocket.core.Subscriptions
+import cn.mousebaoyan.mousepocket.core.Tag
+import cn.mousebaoyan.mousepocket.core.Thread
+import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.User
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class ThreadQuery(val view: String = "latest", val board: String? = null, val tag: String? = null)
+
+/** Several pages in a row; [next] fetches the one after. */
+@Serializable
+data class ThreadList(val items: List<Thread>, val next: String?)
+
+/** Reminders someone turned off, by [cn.mousebaoyan.mousepocket.core.Alarm.key], and those they added. */
+@Serializable
+data class AlarmChoices(val off: Set<String> = emptySet(), val extra: List<ExtraAlarm> = emptyList())
+
+/** A floor being changed, [from] what it says now [to] something else. */
+@Serializable
+data class Edit(val from: String, val to: String)
+
+/** A draft as the forum last said it has it, and as it was sent since: anything else there is from another device. */
+@Serializable
+data class Heard(val said: JsonObject? = null, val sent: JsonObject? = null)
+
+/** A new thread, as it was sent when no answer came: it may be there all the same. */
+@Serializable
+data class Attempt(val once: String, val written: Draft, val at: Long)
+
+/** The names everything is kept under. */
+object Keys {
+    val me = key<Me>("me")
+    /** Whose things these are, once their session has ended and until someone signs in. */
+    val lapsed = key<Int>("lapsed")
+    val level = key<LevelProgress>("level")
+    val clockMe = key<ClockMe>("clock-me")
+    val settings = key<MySettings>("settings")
+    val emails = key<EmailSettings>("emails")
+
+    val boards = key<List<Board>>("boards")
+    val tags = key<List<Tag>>("tags", mine = false)
+    val schools = key<List<School>>("schools", mine = false)
+    val home = key<HomeContent>("home", mine = false)
+    fun programs(cohort: Int) = key<List<Program>>("programs:$cohort", mine = false)
+    fun expected(cohort: Int) = key<List<Expected>>("expected:$cohort", mine = false)
+    fun expectedAt(cohort: Int, school: Int) = key<List<Expected>>("expected:$cohort:$school", mine = false)
+    fun program(id: Int) = key<ProgramDetail>("program:$id", mine = false)
+    fun versions(id: Int) = key<List<ProgramVersion>>("versions:$id", mine = false)
+    fun college(id: Int) = key<CollegePage>("college:$id")
+
+    fun threads(query: ThreadQuery) = key<ThreadList>("threads:${query.view}:${query.board.orEmpty()}:${query.tag.orEmpty()}")
+    val newThreads = key<NewThreads>("new-threads")
+    fun thread(id: Int) = key<ThreadDetail>("thread:$id")
+    fun posts(id: Int) = key<List<Post>>("posts:$id")
+    fun user(id: Int) = key<User>("user:$id")
+    fun draft(threadId: Int?) = key<Draft>("draft:${threadId ?: "new"}")
+    val drafts = key<List<DraftBrief>>("drafts")
+    fun heard(threadId: Int?) = key<Heard>("heard:${threadId ?: "new"}")
+    val attempt = key<Attempt>("attempt")
+    /** Only here, as the forum has no drafts of these. */
+    fun edit(postId: Int) = key<Edit>("edit:$postId")
+
+    val plan = key<List<Planned>>("plan")
+    /** What someone went off to apply to, to be asked how it went when they come back. */
+    val applying = key<Planned>("applying")
+    val subscriptions = key<Subscriptions>("subscriptions")
+    val follows = key<List<Follow>>("follows")
+    val alarms = key<AlarmChoices>("alarms")
+    fun materials(programId: Int) = key<Set<String>>("materials:$programId")
+
+    /** The web view was given the sessions, which it has to forget as they end. */
+    val lent = key<Boolean>("lent", mine = false)
+    /** Whether the sites were last told that this phone shows what they have to say. */
+    val phoneTold = key<Boolean>("phone-told")
+    val notifications = key<List<Notification>>("notifications")
+    val messages = key<List<ClockMessage>>("messages")
+
+    /** What was searched for lately, and how someone described themselves when last asking for a 定位. */
+    val searches = key<List<String>>("searches")
+    val background = key<Map<String, String>>("background")
+
+    /** Threads marked as looked at, on this phone alone: the floor count then. */
+    val seen = key<Map<Int, Int>>("seen")
+}

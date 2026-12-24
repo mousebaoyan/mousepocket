@@ -1,0 +1,453 @@
+@file:Suppress("PropertyName")
+
+package cn.mousebaoyan.mousepocket.core
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+// 鼠洞's API, as its docs/endpoints.md lists it: only the fields the app uses, under their own names.
+
+/** What people call themselves, without the marks that turn round the direction of whatever follows. */
+typealias Name = @Serializable(NameSerializer::class) String
+
+object NameSerializer : KSerializer<String> by String.serializer() {
+    override fun deserialize(decoder: Decoder): String = decoder.decodeString().filterNot { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
+}
+
+@Serializable
+data class Page<T>(val items: List<T>, val next_cursor: String? = null)
+
+@Serializable
+data class Items<T>(val items: List<T>)
+
+@Serializable
+data class Frame(val key: String, val moving: Boolean = false)
+
+@Serializable
+data class UserStatus(val emoji: String, val text: String = "")
+
+/** Whoever wrote something: a user, or with [anonymous], only their [number] in the thread. */
+@Serializable
+data class Writer(
+    val id: Int = 0,
+    val display_name: Name,
+    val avatar_url: String? = null,
+    val role: String = "user",
+    val level: Int = 0,
+    val title: String = "",
+    val user_status: UserStatus? = null,
+    val frame: Frame? = null,
+    val anonymous: Boolean = false,
+    val number: Int = 0,
+)
+
+@Serializable
+data class BoardRef(val slug: String, val name: String, val color: String)
+
+@Serializable
+data class Board(
+    val slug: String,
+    val name: String,
+    val description: String = "",
+    val color: String,
+    val default_kind: String = "discussion",
+    val can_read: Boolean = true,
+    val can_post: Boolean = false,
+)
+
+@Serializable
+data class Tag(val id: Int, val name: String, val kind: String, val thread_count: Int = 0)
+
+/** 一句话: the first sentence of an AI summary, or a reply and who said it. */
+@Serializable
+data class ThreadLine(val kind: String, val text: String, val author: Writer? = null, val floor: Int = 0)
+
+@Serializable
+data class Thread(
+    val id: Int,
+    val board: BoardRef,
+    val kind: String = "discussion",
+    val title: String,
+    val author: Writer,
+    val tags: List<String> = emptyList(),
+    val pinned: Int = 0,
+    val locked: Boolean = false,
+    val solved: Boolean = false,
+    val bounty_until: Long? = null,
+    val reply_count: Int = 0,
+    val floor_count: Int = 0,
+    val view_count: Int = 0,
+    val like_count: Int = 0,
+    val last_post_at: Long = 0,
+    val created_at: Long = 0,
+    val last_read_floor: Int? = null,
+    val line: ThreadLine? = null,
+)
+
+/** How much goes on in it, weighed as the forum's own hot list does (its docs/design.md §8.9). */
+val Thread.heat: Int get() = reply_count * 2 + like_count + view_count / 20
+
+@Serializable
+data class NewThreads(val items: List<Thread>, val total: Int)
+
+@Serializable
+data class PollOption(val id: Int, val row: Int = 0, val label: String, val votes: Int? = null, val abstain: Boolean = false)
+
+@Serializable
+data class Poll(
+    val multiple: Boolean = false,
+    val max_choices: Int? = null,
+    val anonymous: Boolean = false,
+    val results: String = "voted",
+    val rows: List<String>? = null,
+    val preset: String? = null,
+    val closes_at: Long? = null,
+    val closed: Boolean = false,
+    val voter_count: Int = 0,
+    val options: List<PollOption> = emptyList(),
+    val my_votes: List<Int>? = null,
+)
+
+@Serializable
+data class Prize(val name: String, val winners: Int, val won_by: List<Writer>? = null)
+
+@Serializable
+data class Lottery(
+    val prizes: List<Prize>,
+    val entry: String = "button",
+    val min_level: Int = 0,
+    val draws_at: Long,
+    val drawn_at: Long? = null,
+    val cancelled: Boolean = false,
+    val entry_count: Int = 0,
+    val entered: Boolean? = null,
+)
+
+@Serializable
+data class SummaryPoint(val text: String, val floors: List<Int> = emptyList())
+
+@Serializable
+data class Summary(val lead: String, val points: List<SummaryPoint> = emptyList(), val replies: Int = 0)
+
+@Serializable
+data class ThreadDetail(
+    val id: Int,
+    val board: BoardRef,
+    val kind: String = "discussion",
+    val title: String,
+    val author: Writer,
+    val tags: List<String> = emptyList(),
+    val locked: Boolean = false,
+    val solved: Boolean = false,
+    val bounty_until: Long? = null,
+    val reply_count: Int = 0,
+    val floor_count: Int = 0,
+    val view_count: Int = 0,
+    val created_at: Long = 0,
+    val url: String,
+    val status: String = "visible",
+    val author_anonymous: Boolean = false,
+    val anonymous_replies: Boolean = false,
+    val poll: Poll? = null,
+    val lottery: Lottery? = null,
+    val my_alias: Int? = null,
+    val my_anonymity: String? = null,
+    val read_floors: List<List<Int>> = emptyList(),
+    val bookmarked: Boolean = false,
+    val notify_level: String = "normal",
+    val can: List<String> = emptyList(),
+    val summary: Summary? = null,
+)
+
+@Serializable
+data class ReplyTo(val id: Int, val floor: Int, val author: Writer)
+
+@Serializable
+data class Boost(val id: Int, val user: Writer, val body: String)
+
+@Serializable
+data class Post(
+    val id: Int,
+    val thread_id: Int,
+    val floor: Int,
+    val author: Writer,
+    val html: String? = null,
+    val via: String = "web",
+    val reply_to: ReplyTo? = null,
+    val like_count: Int = 0,
+    val reactions: Map<String, Int> = emptyMap(),
+    val my_reaction: String? = null,
+    val boosts: List<Boost> = emptyList(),
+    val boost_count: Int = 0,
+    val my_boost: String? = null,
+    val my_archive_flag: Boolean? = null,
+    val deleted: Boolean = false,
+    val members_only: Boolean = false,
+    val status: String = "visible",
+    val accepted: Boolean = false,
+    val can: List<String> = emptyList(),
+    val edited_at: Long? = null,
+    val created_at: Long,
+)
+
+@Serializable
+data class SearchHit(val thread: Thread, val post: FloorRef, val snippet: String)
+
+@Serializable
+data class FloorRef(val id: Int, val floor: Int)
+
+@Serializable
+data class ThreadRef(val id: Int, val title: String)
+
+@Serializable
+data class Notification(
+    val id: Long,
+    val type: String,
+    val actor: Writer? = null,
+    val count: Int = 1,
+    val thread: ThreadRef? = null,
+    val post: FloorRef? = null,
+    val excerpt: String = "",
+    val data: Map<String, String> = emptyMap(),
+    val read: Boolean,
+    val created_at: Long,
+)
+
+@Serializable
+data class Restriction(val type: String, val until: Long? = null)
+
+@Serializable
+data class MyCounts(val posted: Int = 0, val bookmarked: Int = 0, val read: Int = 0, val badges: Int = 0)
+
+@Serializable
+data class Me(
+    val id: Int,
+    val display_name: Name,
+    val avatar_url: String? = null,
+    val role: String = "user",
+    val level: Int = 0,
+    val member_status: String = "member",
+    val restriction: Restriction? = null,
+    val coins: Int = 0,
+    val counts: MyCounts = MyCounts(),
+)
+
+@Serializable
+data class BadgeRef(val id: Int, val name: String, val tier: String)
+
+@Serializable
+data class Background(
+    val preset: String? = null,
+    val profile_url: String? = null,
+)
+
+@Serializable
+data class UserStats(
+    val threads: Int = 0,
+    val posts: Int = 0,
+    val likes: Int = 0,
+    val followers: Int = 0,
+    val following: Int = 0,
+    val endorsements: Int = 0,
+    val solved: Int = 0,
+    val badges: Int = 0,
+    val reads: Int = 0,
+)
+
+@Serializable
+data class User(
+    val id: Int,
+    val display_name: Name,
+    val avatar_url: String? = null,
+    val role: String = "user",
+    val level: Int = 0,
+    val title: String = "",
+    val user_status: UserStatus? = null,
+    val frame: Frame? = null,
+    val members_only: Boolean = false,
+    val bio: String = "",
+    val background: Background? = null,
+    val background_opacity: Int = 100,
+    val card: String? = null,
+    val followed: Boolean? = null,
+    val endorsed: Boolean? = null,
+    val badges: List<BadgeRef> = emptyList(),
+    val stats: UserStats = UserStats(),
+)
+
+@Serializable
+data class LevelItem(val key: String, val label: String, val have: Double, val need: Double)
+
+@Serializable
+data class NextLevel(val level: Int, val items: List<LevelItem>)
+
+@Serializable
+data class LevelProgress(val level: Int, val locked: Boolean = false, val next: NextLevel? = null)
+
+@Serializable
+data class UserPost(
+    val id: Int,
+    val floor: Int,
+    val thread: ThreadRef,
+    val excerpt: String = "",
+    val created_at: Long,
+)
+
+/** One of a list of whom someone follows. */
+@Serializable
+data class Relation(val user: Writer)
+
+@Serializable
+data class NotifyPref(val site: Boolean = true, val email: Boolean? = null)
+
+@Serializable
+data class MySettings(
+    val hide_from_guests: Boolean = false,
+    val relations_public: Boolean = true,
+    val allow_proxy: Boolean = true,
+    val notify_email: Boolean = true,
+    val weekly_email: Boolean = true,
+    val notify_prefs: Map<String, NotifyPref> = emptyMap(),
+)
+
+@Serializable
+data class LoginMethods(val code: Boolean = false, val link: Boolean = false, val email: Boolean = false)
+
+@Serializable
+data class LoginCode(val status: String = "pending", val code: String = "", val expires_at: Long = 0, val hint: String = "")
+
+@Serializable
+data class SessionInfo(
+    val id: Int,
+    val device: String,
+    val ip: String? = null,
+    val last_seen_at: Long,
+    val current: Boolean = false,
+)
+
+@Serializable
+data class Upload(val id: Int, val url: String, val width: Int, val height: Int)
+
+@Serializable
+data class DraftReplyTo(val id: Int, val floor: Int, val name: String)
+
+@Serializable
+data class DraftPoll(
+    val options: List<String> = listOf("", ""),
+    val multiple: Boolean = false,
+    val max_choices: Int? = null,
+    val anonymous: Boolean = false,
+    val results: String = "voted",
+    val days: Int? = null,
+    val closes_at: Long? = null,
+)
+
+@Serializable
+data class DraftPrize(val name: String = "", val winners: Int = 1)
+
+@Serializable
+data class DraftLottery(
+    val prizes: List<DraftPrize> = listOf(DraftPrize()),
+    val entry: String = "button",
+    val min_level: Int = 0,
+    val days: Int? = 3,
+    val draws_at: Long? = null,
+)
+
+@Serializable
+data class DraftPositioning(val fields: Map<String, String> = emptyMap(), val schools: List<String> = emptyList())
+
+@Serializable
+data class Draft(
+    val thread_id: Int? = null,
+    val title: String = "",
+    val board: String? = null,
+    val kind: String? = null,
+    val poll: DraftPoll? = null,
+    val lottery: DraftLottery? = null,
+    val positioning: DraftPositioning? = null,
+    val tags: List<String> = emptyList(),
+    val author_anonymous: Boolean = false,
+    val anonymous_replies: Boolean = false,
+    val body: String = "",
+    val reply_to: DraftReplyTo? = null,
+    val updated_at: Long = 0,
+)
+
+/** Only what kind it is to be has been picked. */
+val Draft.isEmpty: Boolean
+    get() = title.isBlank() && body.isBlank() && poll?.options.orEmpty().all(String::isBlank) && lottery?.prizes.orEmpty().all { it.name.isBlank() } &&
+        positioning?.schools.orEmpty().all(String::isBlank) && positioning?.fields.orEmpty().values.all(String::isBlank)
+
+/**
+ * This and what another device made of the same draft, neither knowing of the other, as one. What only one
+ * of them changed since [before], as both last had it, is as that one has it; where both did, the words of
+ * both stay, those from [there] first.
+ */
+fun Draft.with(there: Draft, before: JsonObject?): Draft {
+    val (mine, theirs) = toSave() to there.toSave()
+    fun inBoth(name: String) = mine[name] != before?.get(name) && theirs[name] != before?.get(name)
+    val all = together(before, mine, theirs).jsonObject
+    val made = ApiJson.decodeFromJsonElement(Draft.serializer(), all)
+    val words = if (!inBoth("body")) made.body else if (there.body in body) body else if (body in there.body) there.body else there.body + "\n\n" + body
+    // There is room for one title, so the other goes with the words.
+    val title = there.title.takeIf { inBoth("title") && it != made.title }
+    return made.copy(
+        thread_id = thread_id, body = listOfNotNull(title, words).filter { it.isNotBlank() }.joinToString("\n\n"),
+        // Of two kinds the one with something filled in.
+        kind = if (inBoth("kind") && poll == null && lottery == null && positioning == null) there.kind ?: kind else made.kind,
+        tags = made.tags.take(5), reply_to = listOfNotNull(reply_to, there.reply_to).find { JsonPrimitive(it.id) == all["reply_to_id"] },
+    )
+}
+
+/** Changed in both since [before]: of lists and of what has parts, all that either wrote stays; what is on in either is on; and of the rest [mine] goes. */
+private fun together(before: JsonElement?, mine: JsonElement, theirs: JsonElement): JsonElement {
+    fun JsonElement.isNothing() = this is JsonPrimitive && (this is JsonNull || isString && content.isBlank())
+    if (theirs == before || theirs.isNothing()) return mine
+    if (mine == before || mine.isNothing()) return theirs
+    if (mine is JsonObject && theirs is JsonObject) {
+        val old = before as? JsonObject
+        return JsonObject((theirs.keys + mine.keys).associateWith { together(old?.get(it), mine[it] ?: JsonNull, theirs[it] ?: JsonNull) })
+    }
+    if (mine is JsonArray && theirs is JsonArray) {
+        val old = before as? JsonArray
+        val lines = List(maxOf(mine.size, theirs.size, old?.size ?: 0)) { Triple(old?.getOrNull(it), mine.getOrNull(it), theirs.getOrNull(it)) }
+        // Line by line, unless one was changed in both.
+        val apart = lines.all { (was, here, there) -> here == was || there == was || here == there }
+        return JsonArray(if (apart) lines.mapNotNull { (was, here, there) -> if (there == was) here else there } else (theirs + mine).distinct())
+    }
+    return if (mine == JsonPrimitive(false)) theirs else mine
+}
+
+/** How the address of a picture starts that only this phone has yet. */
+const val HERE = "picture:"
+
+/** Nothing left out, as the forum takes a poll or a lottery only whole. */
+private val Whole = Json { encodeDefaults = true }
+
+/** What the forum is sent to keep: of a reply only what a reply has. */
+fun Draft.toSave(): JsonObject {
+    val all = Whole.encodeToJsonElement(Draft.serializer(), this).jsonObject
+    val own = if (thread_id == null) all - setOf("thread_id", "reply_to", "updated_at") else all.filterKeys { it == "body" || it == "author_anonymous" }
+    return JsonObject(own + ("reply_to_id" to JsonPrimitive(reply_to?.id)))
+}
+
+@Serializable
+data class DraftBrief(
+    val thread: ThreadRef? = null,
+    val title: String = "",
+    val excerpt: String = "",
+    val updated_at: Long,
+)
+
+@Serializable
+data class SimilarThread(val thread: Thread, val score: Double)
