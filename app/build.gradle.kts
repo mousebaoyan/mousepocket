@@ -78,9 +78,32 @@ android {
         informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 
-    // What only Kotlin's reflection and its debugger would read, and licences README names.
-    packaging { resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1,androidx/**,versions/**,*.version}", "/kotlin/**", "/DebugProbesKt.bin") } }
+    packaging {
+        // Each update is fetched whole: two fifths less that way, for nothing slower (docs/design.md §13).
+        dex { useLegacyPackaging = true }
+        // What only Kotlin's reflection and its debugger would read, and licences README names.
+        resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1,androidx/**,versions/**,*.version}", "/kotlin/**", "/DebugProbesKt.bin") }
+    }
 }
+
+/** The changelog goes along, for the app to tell what each version brought without a network. */
+abstract class Changelog : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val from: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val into: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        from.get().asFile.copyTo(into.file("CHANGELOG.md").get().asFile, overwrite = true)
+    }
+}
+
+val changelog = tasks.register<Changelog>("changelog") { from = rootProject.layout.projectDirectory.file("CHANGELOG.md") }
+
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(changelog, Changelog::into) } }
 
 /** Never the live sites: all of them run on this computer, reached through `adb reverse`. */
 fun com.android.build.api.dsl.ApplicationBuildType.local() {

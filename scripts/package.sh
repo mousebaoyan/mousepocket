@@ -6,12 +6,14 @@ cd "$(dirname "$0")/.."
 
 # Of the certificate every release has: a phone takes no update signed with another.
 SIGNER=$(<scripts/signer.sha256)
+# Versions before this one no longer work with the sites, and have to be updated before they go on.
+OLDEST=2
 
 value() { sed -n "s/^ *$1 = \"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" app/build.gradle.kts; }
 code=$(value versionCode)
 version=$(value versionName)
-if [[ $(jq -r '.notes[0] | "\(.code) \(.version)"' releases.json) != "$code $version" ]]; then
-  echo "releases.json 最上面不是 ${version}（${code}），先写好这一版改了什么" >&2
+if [[ $(sed -n '/^## /{p;q;}' CHANGELOG.md) != "## $version · "* ]]; then
+  echo "CHANGELOG.md 最上面一节不是 ${version}，先把「未发布」换成版本号和日期" >&2
   exit 1
 fi
 if ! MOUSEPOCKET_KEYSTORE_PASSWORD=$(security find-generic-password -s mousepocket-keystore -w); then
@@ -32,6 +34,10 @@ if [[ $signer != "$SIGNER" ]]; then
   echo "签名不对：安装包是 ${signer}，应当是 $SIGNER" >&2
   exit 1
 fi
-jq --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" \
-  '{code: .notes[0].code, version: .notes[0].version, file: $file, size: $size, oldest, notes: .notes[:10]}' releases.json > build/release/latest.json
+# The changelog of the last ten versions; as plain lists by code too, which is what those up to 0.1.4 read.
+log=$(awk '/^## / && ++n > 10 {exit} n' CHANGELOG.md)
+awk '/^## / {v = $2} /^- / {print v "\t" substr($0, 3)}' <<<"$log" | jq -Rn \
+  --argjson code "$code" --arg version "$version" --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" --argjson oldest "$OLDEST" --arg log "$log" '
+  [inputs / "\t"] | reduce .[] as [$v, $text] ([]; if .[-1].version == $v then .[-1].changes += [$text] else . + [{version: $v, changes: [$text]}] end)
+  | to_entries | map({code: ($code - .key)} + .value) | {code: $code, version: $version, file: $file, size: $size, oldest: $oldest, log: $log, notes: .}' > build/release/latest.json
 echo "打好了：build/release/$file，$(jq .size build/release/latest.json) 字节"

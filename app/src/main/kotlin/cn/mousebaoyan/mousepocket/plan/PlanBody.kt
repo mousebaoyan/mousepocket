@@ -96,6 +96,8 @@ fun PlanBody(now: Long, again: Boolean) {
     var byStage by rememberSaveable { mutableStateOf(false) }
     var past by rememberSaveable { mutableStateOf(false) }
     val refresh = rememberRefresh(signIn.signedIn) { if (pocket.account.signedIn()) pocket.plans.refresh() }
+    val choices by pocket.choices.flow.collectAsStateWithLifecycle()
+    val waiting = remember(plan, choices.putOff, now / 3600) { plan.waiting(choices, now) }
     val clashing = remember(plan) { clashes(plan) }
     val list = rememberLazyListState()
     PickedAgain(Tab.SCHOOLS, list, refresh, again)
@@ -108,6 +110,7 @@ fun PlanBody(now: Long, again: Boolean) {
         }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             top()
+            if (waiting.isNotEmpty()) item("waiting") { SettleCard(waiting) }
             item("events") { Events(plan, now) }
             item("order") {
                 Row(Modifier.padding(horizontal = SIDE + 4.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {

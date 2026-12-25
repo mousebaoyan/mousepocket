@@ -149,32 +149,102 @@ data class ExtraAlarm(val programId: Int, val at: Long, val about: String? = nul
 
 val MORNING: LocalTime = LocalTime.of(9, 0)
 val EVENING: LocalTime = LocalTime.of(20, 0)
+/** Before most things begin that day. */
+private val EARLY: LocalTime = LocalTime.of(8, 0)
 private const val HOUR = 3600L
 
+/** How long ahead of something the phone rings. [key] tells its alarms apart, and stays. */
+enum class Ahead(val key: String, private val days: Long) {
+    WEEK("7d", 7), DAYS("3d", 3), EVE("1d", 1), DAY("day", 0), SOON("3h", 0), LAST("1h", 0);
+
+    /** Before a deadline: that many days before at 9, or hours, but never at night. */
+    fun of(deadline: Moment): Long = when (this) {
+        SOON -> awake(deadline.at - 3 * HOUR)
+        LAST -> awake(deadline.at - HOUR)
+        else -> deadline.day.minusDays(days).atTime(MORNING).unix()
+    }
+
+    /** Before something begins: the evening before is time enough to pack, and on the day itself early. */
+    fun before(moment: Moment): Long = moment.day.minusDays(days).atTime(if (this == DAY) EARLY else EVENING).unix()
+
+    /** As someone picks it, before a [deadline] or before something begins. */
+    fun label(deadline: Boolean): String = when (this) {
+        SOON -> "截止前 3 小时"
+        LAST -> "截止前 1 小时"
+        DAY -> if (deadline) "当天 9:00" else "当天 8:00"
+        else -> (if (this == EVE) "前一天 " else "$days 天前 ") + if (deadline) "9:00" else "20:00"
+    }
+}
+
+/** Between 23 and 8 it is the evening before that rings. */
+private fun awake(at: Long): Long = at.beijing().let { time ->
+    if (time.hour in 8..22) at else time.toLocalDate().minusDays(if (time.hour < 8) 1 else 0).atTime(EVENING).unix()
+}
+
+/** When the phone rings where nothing else was chosen for a program: before its deadline, and before what follows once applied. */
+@Serializable
+data class Rings(val deadline: Set<Ahead> = setOf(Ahead.DAYS, Ahead.DAY, Ahead.SOON), val event: Set<Ahead> = setOf(Ahead.EVE)) {
+    companion object {
+        /** What there is to choose from. */
+        val DEADLINE = Ahead.entries.toList()
+        val EVENT = listOf(Ahead.DAYS, Ahead.EVE, Ahead.DAY)
+    }
+}
+
 /**
- * To apply: three days before at 9, on the day at 9, three hours before, or the evening before if
- * that falls at night. Once applied, what follows: the evening before. Times that have passed or come
+ * Until applied, before the deadline; from then on before what follows. Times that have passed or come
  * after what they remind of are left out, and only one is kept of those at the same time.
  */
-fun alarmsFor(planned: Planned, now: Long): List<Alarm> {
+fun alarmsFor(planned: Planned, now: Long, rings: Rings): List<Alarm> {
     val id = planned.program.id
     if (planned.stage.done) return emptyList()
     if (planned.stage == Stage.WANT) {
         val moment = planned.deadline ?: return emptyList()
-        val last = moment.at - 3 * HOUR
-        val hour = last.beijing().hour
-        // The evening of the day it ends, as 24:00 is the next day's first minute.
-        val evening = (moment.at - 1).beijingDay().let { if (hour >= 23) last.beijingDay() else it.minusDays(1) }
-        return listOf(
-            Alarm("$id:3d", moment.day.minusDays(3).atTime(MORNING).unix(), id, moment),
-            Alarm("$id:day", moment.day.atTime(MORNING).unix(), id, moment),
-            Alarm("$id:3h", if (hour >= 23 || hour < 8) evening.atTime(EVENING).unix() else last, id, moment),
-        ).filter { it.at > now && it.at < moment.at }.distinctBy { it.at }
+        return Rings.DEADLINE.filter { it in rings.deadline }.map { Alarm("$id:${it.key}", it.of(moment), id, moment) }
+            .filter { it.at > now && it.at < moment.at }.distinctBy { it.at }
     }
     return planned.dates.filter { it.value.exact && it.key != "event:end" }
-        .map { Alarm("$id:${it.key}", it.day.minusDays(1).atTime(EVENING).unix(), id, it) }
+        .flatMap { moment -> Rings.EVENT.filter { it in rings.event }.map { Alarm("$id:${moment.key}" + if (it == Ahead.EVE) "" else ":${it.key}", it.before(moment), id, moment) } }
         .filter { it.at > now }
         .distinctBy { it.at }
+}
+
+/** When someone may want to hear of it again, as long as that is some time before its [end]. */
+fun laters(now: Long, end: Long?): List<Pair<String, Long>> {
+    val today = now.beijingDay()
+    return listOf(
+        "15 分钟后" to now + HOUR / 4, "30 分钟后" to now + HOUR / 2, "1 小时后" to now + HOUR, "3 小时后" to now + 3 * HOUR,
+        "今晚 20:00" to today.atTime(EVENING).unix(), "明天 9:00" to today.plusDays(1).atTime(MORNING).unix(),
+    ).filter { (_, at) -> at > now + 600 && (end == null || at < end - 300) }.sortedBy { it.second }
+}
+
+/** A deadline that rang and that nobody has seen to: it rings again [at], and so many times in all as are [left]. */
+@Serializable
+data class Echo(val programId: Int, val at: Long, val left: Int)
+
+/** How often a deadline rings again at most. */
+const val ECHOES = 3
+
+/** What rings again now, and what is left to: those that [rang] just now start anew, [every] so many minutes; 0 is never. */
+fun echoed(before: List<Echo>, rang: Set<Int>, now: Long, every: Int): Pair<List<Int>, List<Echo>> {
+    if (every == 0) return emptyList<Int>() to emptyList()
+    val next = now + every * 60
+    val (due, waiting) = before.filter { it.programId !in rang }.partition { it.at <= now }
+    return due.map { it.programId } to waiting + due.filter { it.left > 1 }.map { it.copy(at = next, left = it.left - 1) } + rang.map { Echo(it, next, ECHOES) }
+}
+
+/** What a program's time having come and gone leaves to be told, and where each answer puts it. */
+enum class Unsettled(val question: String, val answers: List<Pair<String, Stage>>) {
+    APPLYING("报名已截止，是否已报名？", listOf("已报名" to Stage.APPLIED, "未报名" to Stage.GAVE_UP)),
+    COMING("活动已开始，是否入营？", listOf("已入营" to Stage.ADMITTED, "未入营" to Stage.FAILED)),
+    RESULT("活动已结束，结果如何？", listOf("优营" to Stage.EXCELLENT, "未通过" to Stage.FAILED)),
+}
+
+fun Planned.unsettled(now: Long): Unsettled? = when (stage) {
+    Stage.WANT -> Unsettled.APPLYING.takeIf { deadline?.let { it.at <= now } == true }
+    Stage.APPLIED, Stage.SUBMITTED -> Unsettled.COMING.takeIf { event?.run { start ?: end }?.let { it.exact && it.start() <= now } == true }
+    Stage.ADMITTED -> Unsettled.RESULT.takeIf { event?.run { end ?: start }?.let { it.exact && it.deadline() <= now } == true }
+    else -> null
 }
 
 /** Those of [extra] about this one, as long as they still matter: no deadline once applied, and nothing the notice no longer has. */

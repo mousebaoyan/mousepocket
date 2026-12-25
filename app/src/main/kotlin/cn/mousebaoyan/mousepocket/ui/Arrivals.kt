@@ -45,6 +45,7 @@ fun Navigator.receive(intent: Intent, signIn: SignIn, onShared: (String) -> Unit
         SEARCH -> arrive(Screen.Search())
         ASK -> signIn.then { arrive(Screen.Write()) }
         PLAN -> arrive(Screen.Schools)
+        Intent.ACTION_PROCESS_TEXT -> arrive(Screen.Search(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.trim()?.take(40)?.toString().orEmpty()))
         Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
             // Only what another app offers: a path could be to one of this app's own files.
             val images = (IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)))

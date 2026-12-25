@@ -17,7 +17,7 @@ class CopyTest {
         }.flatMap { row -> row.split("|")[2].split("、") }.map { it.trim() }
         assertTrue("both tables were found", words.containsAll(listOf("没", "上岸")))
         val ruledOut = Regex(words.joinToString("|", transform = Regex::escape) + """|\p{IsHan}(！|。(?=["<]))""")
-        val wrong = listOf("app/src/main/kotlin", "app/src/main/res/values", "core/src/main/kotlin", "releases.json").flatMap { File(root, it).walk().filter(File::isFile) }.flatMap { file ->
+        val wrong = listOf("app/src/main/kotlin", "app/src/main/res/values", "core/src/main/kotlin", "CHANGELOG.md").flatMap { File(root, it).walk().filter(File::isFile) }.flatMap { file ->
             // Outside its comments the code has Chinese only in what it says.
             val said = comment.replace(file.readText()) { it.value.filter { c -> c == '\n' } }
             said.lines().mapIndexedNotNull { i, line -> ruledOut.find(line)?.let { "${file.name}:${i + 1} ${it.value}" } }

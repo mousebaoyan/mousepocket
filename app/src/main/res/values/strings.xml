@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">鼠兜</string>
+    <string name="search_here">在鼠兜中搜索</string>
     <string name="weekday_1">一</string>
     <string name="weekday_2">二</string>
     <string name="weekday_3">三</string>

@@ -28,11 +28,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.EVENING
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
 import cn.mousebaoyan.mousepocket.core.MORNING
 import cn.mousebaoyan.mousepocket.core.Moment
 import cn.mousebaoyan.mousepocket.core.Planned
+import cn.mousebaoyan.mousepocket.core.Rings
 import cn.mousebaoyan.mousepocket.core.alarmsFor
 import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.clock
@@ -67,7 +69,8 @@ fun AlarmSheet(planned: Planned, onClose: () -> Unit) {
     val pocket = LocalContext.current.pocket
     val kept by rememberKept(Keys.alarms)
     val choices = kept?.value ?: AlarmChoices()
-    val alarms = remember(planned) { alarmsFor(planned, now()) }
+    val rings = pocket.choices.flow.collectAsStateWithLifecycle().value.rings
+    val alarms = remember(planned, rings) { alarmsFor(planned, now(), rings) }
     val added = choices.extra.filter { it.programId == planned.program.id && it.at > now() }.sortedBy { it.at }
     var adding by remember { mutableStateOf(false) }
     Sheet(onClose, "提醒时间", full = true) {
@@ -119,7 +122,8 @@ private fun Times(planned: Planned, moment: Moment) {
     val now = now()
     val kept by rememberKept(Keys.alarms)
     val choices = kept?.value ?: AlarmChoices()
-    val own = remember(planned) { alarmsFor(planned, now).filter { it.moment?.key == moment.key } }
+    val rings = pocket.choices.flow.collectAsStateWithLifecycle().value.rings
+    val own = remember(planned, rings) { alarmsFor(planned, now, rings).filter { it.moment?.key == moment.key } }
     val usual = listOf(3L to MORNING, 1L to EVENING, 0L to MORNING).map { (days, time) -> moment.day.minusDays(days).atTime(time).unix() }
     val added = choices.extra.filter { it.programId == id && it.about == moment.key && it.at > now }
     var adding by remember { mutableStateOf(false) }
@@ -144,16 +148,16 @@ private fun Times(planned: Planned, moment: Moment) {
 }
 
 private fun before(at: Long, moment: Moment): String = when (val days = ChronoUnit.DAYS.between(at.beijingDay(), moment.day)) {
-    0L -> if (moment.ends && moment.at - at <= 3 * 3600) "截止前 3 小时" else "当天"
+    0L -> if (moment.ends && moment.at - at <= 3 * 3600) "截止前 ${(moment.at - at) / 3600} 小时" else "当天"
     else -> "提前 $days 天"
 }
 
 /** What of this program will be told of as things stand, by the keys of its moments. */
-fun Planned.rung(choices: AlarmChoices, notices: Notices): Set<String> = now().let { now ->
-    (alarmsFor(this, now).filter { it.key !in choices.off } + extrasFor(this, choices.extra, now)).filter { notices.shows(kindOf(it.moment)) }.mapNotNullTo(HashSet()) { it.moment?.key }
+fun Planned.rung(choices: AlarmChoices, rings: Rings, notices: Notices): Set<String> = now().let { now ->
+    (alarmsFor(this, now, rings).filter { it.key !in choices.off } + extrasFor(this, choices.extra, now)).filter { notices.shows(kindOf(it.moment)) }.mapNotNullTo(HashSet()) { it.moment?.key }
 }
 
-private fun whenText(at: Long): String = at.beijingDay().let { "${it.text(now().beijingDay().year)} ${it.weekday} ${clock(at)}" }
+fun whenText(at: Long): String = at.beijingDay().let { "${it.text(now().beijingDay().year)} ${it.weekday} ${clock(at)}" }
 
 /** A switch with what it is for, all of which turns it. */
 @Composable

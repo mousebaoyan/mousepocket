@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 node --test --test-reporter=dot contract/
 ./gradlew --console=plain --quiet :core:test :app:lintDebug :app:assembleTrial
 
-most=6000000
+most=4000000
 size=$(wc -c < app/build/outputs/apk/trial/app-trial.apk | tr -d ' ')
 if ((size > most)); then
   echo "The package has grown to $size bytes; $most is the most" >&2

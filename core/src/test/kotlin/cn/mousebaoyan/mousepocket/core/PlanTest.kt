@@ -46,7 +46,7 @@ private fun event(start: String, end: String) =
 class PlanTest {
     @Test
     fun `a deadline rings three days before, on the day and three hours before`() {
-        val alarms = alarmsFor(planned(Stage.WANT, day("2027-06-30", "17:00")), NOW)
+        val alarms = alarmsFor(planned(Stage.WANT, day("2027-06-30", "17:00")), NOW, Rings())
         assertEquals(
             listOf(at("2027-06-27T09:00"), at("2027-06-30T09:00"), at("2027-06-30T14:00")),
             alarms.map { it.at },
@@ -55,9 +55,9 @@ class PlanTest {
 
     @Test
     fun `three hours before at night becomes the evening before`() {
-        fun last(end: TimeValue) = alarmsFor(planned(Stage.WANT, end), NOW).last().at
+        fun last(end: TimeValue) = alarmsFor(planned(Stage.WANT, end), NOW, Rings()).last().at
         // 7:00 is too early.
-        assertEquals(listOf(at("2027-06-27T09:00"), at("2027-06-30T09:00"), at("2027-06-29T20:00")), alarmsFor(planned(Stage.WANT, day("2027-06-30", "10:00")), NOW).map { it.at })
+        assertEquals(listOf(at("2027-06-27T09:00"), at("2027-06-30T09:00"), at("2027-06-29T20:00")), alarmsFor(planned(Stage.WANT, day("2027-06-30", "10:00")), NOW, Rings()).map { it.at })
         // 23:00 the day before.
         assertEquals(at("2027-06-29T20:00"), last(day("2027-06-30", "02:00")))
         // To the end of the day: 21:00 is fine.
@@ -67,10 +67,10 @@ class PlanTest {
 
     @Test
     fun `「前」 counts from the day before, and what has passed is left out`() {
-        val alarms = alarmsFor(planned(Stage.WANT, day("2027-06-22", mark = "before")), NOW)
+        val alarms = alarmsFor(planned(Stage.WANT, day("2027-06-22", mark = "before")), NOW, Rings())
         assertEquals(listOf(at("2027-06-21T09:00"), at("2027-06-21T21:00")), alarms.map { it.at })
-        assertEquals(emptyList<Alarm>(), alarmsFor(planned(Stage.WANT, day("2027-06-19")), NOW))
-        assertEquals(emptyList<Alarm>(), alarmsFor(planned(Stage.WANT), NOW))
+        assertEquals(emptyList<Alarm>(), alarmsFor(planned(Stage.WANT, day("2027-06-19")), NOW, Rings()))
+        assertEquals(emptyList<Alarm>(), alarmsFor(planned(Stage.WANT), NOW, Rings()))
     }
 
     @Test
@@ -89,11 +89,59 @@ class PlanTest {
                 "活动开始" to at("2027-07-09T20:00"), "资格审核开始" to at("2027-06-30T20:00"), "资格审核结束" to at("2027-07-02T20:00"),
                 "推免服务系统报名" to at("2027-09-27T20:00"),
             ),
-            alarmsFor(applied, NOW).map { it.moment?.label to it.at },
+            alarmsFor(applied, NOW, Rings()).map { it.moment?.label to it.at },
         )
         assertEquals("资格审核开始", applied.next(NOW)?.label)
         assertEquals("报名截止", applied.copy(stageKey = "want").next(NOW)?.label)
         assertNull(applied.copy(stageKey = "gave_up").next(NOW))
+    }
+
+    @Test
+    fun `it rings as long ahead as was chosen`() {
+        val want = planned(Stage.WANT, day("2027-06-30", "17:00"))
+        assertEquals(
+            listOf(at("2027-06-23T09:00"), at("2027-06-29T09:00"), at("2027-06-30T16:00")),
+            alarmsFor(want, NOW, Rings(deadline = setOf(Ahead.LAST, Ahead.WEEK, Ahead.EVE))).map { it.at },
+        )
+        assertEquals("nothing was chosen", emptyList<Alarm>(), alarmsFor(want, NOW, Rings(deadline = emptySet())))
+        val applied = planned(Stage.APPLIED, fields = event("2027-07-10", "2027-07-12"))
+        assertEquals(
+            listOf("event:start:3d" to at("2027-07-07T20:00"), "event:start" to at("2027-07-09T20:00"), "event:start:day" to at("2027-07-10T08:00")),
+            alarmsFor(applied, NOW, Rings(event = Rings.EVENT.toSet())).map { it.key.substringAfter(':') to it.at },
+        )
+    }
+
+    @Test
+    fun `it can be put off to a time before it is over`() {
+        assertEquals(listOf("15 分钟后", "30 分钟后", "1 小时后", "3 小时后", "今晚 20:00", "明天 9:00"), laters(NOW, null).map { it.first })
+        assertEquals("closes at noon", listOf("15 分钟后", "30 分钟后", "1 小时后"), laters(NOW, at("2027-06-20T12:00")).map { it.first })
+        assertEquals("in the evening the evening is past", listOf("15 分钟后", "30 分钟后", "1 小时后", "3 小时后", "明天 9:00"), laters(at("2027-06-20T20:00"), null).map { it.first })
+        assertEquals("too late", emptyList<Any>(), laters(NOW, NOW + 900))
+    }
+
+    @Test
+    fun `a deadline nobody saw to rings again, three times at most`() {
+        var (due, left) = echoed(emptyList(), setOf(7), NOW, every = 10)
+        assertEquals(emptyList<Int>() to listOf(Echo(7, NOW + 600, 3)), due to left)
+        assertEquals("not yet", emptyList<Int>() to left, echoed(left, emptySet(), NOW + 599, 10))
+        val rang = generateSequence(NOW + 600) { it + 600 }.take(5).count { now ->
+            echoed(left, emptySet(), now, 10).also { left = it.second }.first == listOf(7)
+        }
+        assertEquals(3, rang)
+        assertEquals("rung by its next alarm it starts anew", listOf(Echo(7, NOW + 600, 3)), echoed(listOf(Echo(7, NOW, 1)), setOf(7), NOW, 10).second)
+        assertEquals("turned off meanwhile", emptyList<Int>() to emptyList<Echo>(), echoed(listOf(Echo(7, NOW, 1)), setOf(8), NOW, 0))
+    }
+
+    @Test
+    fun `once its time has come and gone it is asked how it went`() {
+        assertNull(planned(Stage.WANT, day("2027-06-20", "17:00")).unsettled(NOW))
+        assertNull("no deadline was given", planned(Stage.WANT).unsettled(NOW))
+        assertEquals(Unsettled.APPLYING, planned(Stage.WANT, day("2027-06-20", "09:00")).unsettled(NOW))
+        val fields = event("2027-06-19", "2027-06-21")
+        assertEquals(Unsettled.COMING, planned(Stage.APPLIED, day("2027-06-01"), fields = fields).unsettled(NOW))
+        assertNull("still going on", planned(Stage.ADMITTED, fields = fields).unsettled(NOW))
+        assertEquals(Unsettled.RESULT, planned(Stage.ADMITTED, fields = fields).unsettled(at("2027-06-22T00:00")))
+        assertNull(planned(Stage.EXCELLENT, fields = fields).unsettled(at("2027-06-30T00:00")))
     }
 
     @Test

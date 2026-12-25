@@ -18,9 +18,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.PendingIntentCompat
 import androidx.core.app.ServiceCompat
+import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.json
@@ -115,6 +115,7 @@ class Listener(private val pocket: Pocket) {
         while (true) {
             try {
                 pocket.forum.stream("/stream", SILENCE, "app" to true).collect { (event, data) ->
+                    if (!connected.value) Journal.say("line: open")
                     failures = 0
                     connected.value = true
                     // The phone may sleep again the moment this is handled.
@@ -127,8 +128,10 @@ class Listener(private val pocket: Pocket) {
                         }
                     }
                 }
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                Journal.failed("line: closed", e)
             } catch (e: ApiException) {
+                Journal.say("line: refused, ${e.status}")
                 if (e.status == 401) return pocket.account.refresh()
             }
             connected.value = false
@@ -145,9 +148,9 @@ class Listener(private val pocket: Pocket) {
         try {
             work()
         } catch (e: IOException) {
-            Log.i("Mousepocket", "News couldn't be fetched", e)
+            Journal.failed("news", e)
         } catch (e: ApiException) {
-            Log.i("Mousepocket", "News was refused", e)
+            Journal.failed("news", e)
         } finally {
             if (lock.isHeld) lock.release()
         }
@@ -182,7 +185,7 @@ class Listener(private val pocket: Pocket) {
                 context.startForegroundService(Intent(context, LiveService::class.java))
             } catch (e: IllegalStateException) {
                 // Not allowed from the background just now: the watch tries again.
-                Log.i("Mousepocket", "The service can't start now", e)
+                Journal.failed("service: can't start now", e)
             }
         }
         if (pocket.account.signedIn()) tellSites(notifies = how != Hearing.NEVER && !pocket.choices.now.mailToo)
@@ -201,12 +204,15 @@ class Listener(private val pocket: Pocket) {
     /** The watch: brings the service back when it was ended, and sees what was missed meanwhile. */
     suspend fun watched() {
         val ended = !standing.value
+        if (ended) Journal.say("service: was ended, starting it again")
         if (ended) pocket.choices.change { copy(cutOff = cutOff + 1) }
         start()
         // The system gives a receiver a minute.
         withTimeoutOrNull(30_000) {
             if (ended) look() else if (!pocket.store.isFresh(Keys.plan, PLAN_FRESH)) awake { pocket.plans.refresh() }
         }
+        // The package may take longer, which the service standing leaves it time for.
+        pocket.always.launch { pocket.updates.alone() }
     }
 
     /** The sites hold an email back only for a phone that will really show it, and where that is enough. */
@@ -238,7 +244,7 @@ class LiveService : Service() {
             ServiceCompat.startForeground(this, 2, pocket.notices.standing(pocket.notices.nextIn(pocket.plans.plan.value)), type)
         } catch (e: IllegalStateException) {
             // Brought back by the system when it may not stand: the watch starts it again.
-            Log.i("Mousepocket", "The service can't stand now", e)
+            Journal.failed("service: can't stand now", e)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -280,7 +286,10 @@ class SyncJob : JobService() {
             var again = false
             try {
                 val sent = pocket.sync.flush()
-                if (params.jobId == LOOK) pocket.listener.look()
+                if (params.jobId == LOOK) {
+                    pocket.listener.look()
+                    pocket.updates.alone()
+                }
                 again = params.jobId == SEND && !sent
             } finally {
                 jobFinished(params, again)

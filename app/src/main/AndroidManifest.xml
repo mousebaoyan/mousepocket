@@ -81,6 +81,12 @@
                 <data android:pathPrefix="/colleges" />
                 <data android:path="/messages" />
             </intent-filter>
+            <!-- Among what the phone offers for words someone has selected in another app. -->
+            <intent-filter android:label="@string/search_here">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -93,6 +99,15 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- Over the app someone is in, and gone once they have picked. -->
+        <activity
+            android:name=".remind.LaterActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Over" />
 
         <receiver
             android:name=".remind.AlarmReceiver"
@@ -147,6 +162,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_month" />
         </receiver>
+        <!-- For another app to read the journal someone passes on to it, and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/files" />
+        </provider>
         <service
             android:name=".remind.LiveService"
             android:exported="false"

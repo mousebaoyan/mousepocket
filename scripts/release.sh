@@ -15,7 +15,8 @@ if [[ $commit != $(git rev-parse origin/main) || -n $(git status --porcelain) ]]
   echo "先把改动提交并推送到 main，再发布" >&2
   exit 1
 fi
-version=$(jq -r '.notes[0].version' releases.json)
+version=$(sed -n '/^## /{s/^## \([0-9.]*\) .*/\1/p;q;}' CHANGELOG.md)
+[[ -n $version ]] || { echo "CHANGELOG.md 最上面一节还没有版本号" >&2; exit 1; }
 # Built again, it would differ from what is out. 2: no such tag.
 if git ls-remote --exit-code --quiet origin "refs/tags/v$version" >/dev/null; then
   echo "v$version 发布过了" >&2
@@ -30,7 +31,7 @@ if ! token=$(security find-generic-password -s mousebaoyan-atomgit -w); then
 fi
 ./check.sh
 scripts/package.sh
-body=$(jq -r '.notes[0].changes[] | "- \(.)"' releases.json)
+body=$(awk '/^## / && ++n > 1 {exit} n && !/^## /' CHANGELOG.md)
 files=(build/release/*)
 
 echo "传到 GitHub 的草稿"

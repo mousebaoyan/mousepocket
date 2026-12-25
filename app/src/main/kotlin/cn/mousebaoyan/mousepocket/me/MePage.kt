@@ -53,6 +53,7 @@ import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.update.Update
 
 /** 我的 (docs/experience.md §10). */
 @Composable
@@ -63,6 +64,7 @@ fun MePage() {
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val user by rememberKept(Keys.user(me?.id ?: 0))
     val level by rememberKept(Keys.level)
+    val update by pocket.updates.state.collectAsStateWithLifecycle()
     rememberRefresh(me?.id) {
         val id = me?.id ?: return@rememberRefresh
         pocket.account.refresh()
@@ -70,7 +72,7 @@ fun MePage() {
         pocket.store.take(ask = { pocket.forum.get<LevelProgress>("/users/$id/level") }) { put(Keys.level, it) }
     }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
-        RootBar("我的") { Tap(Icons.Gear, "设置", { navigator.open(Screen.Settings()) }, size = 24.dp) }
+        RootBar("我的") { Tap(Icons.Gear, if (update is Update.None) "设置" else "设置，有新版本", { navigator.open(Screen.Settings()) }, size = 24.dp, dot = update !is Update.None) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             val mine = me
             if (mine == null) Card {

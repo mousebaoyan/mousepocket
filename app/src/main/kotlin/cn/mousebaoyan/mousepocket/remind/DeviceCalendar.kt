@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
-import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
@@ -47,7 +46,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val ACCOUNT = "鼠兜"
 private const val HOUR = 3600L
 
 /** One thing as a calendar has it. Its [address] tells it from another of the same name at the same time. */
@@ -62,38 +60,12 @@ data class Synced(val id: Long, val name: String, val account: String)
  */
 class DeviceCalendar(private val pocket: Pocket) {
     private val resolver = pocket.context.contentResolver
+    private val ours = OwnCalendar(resolver, "鼠兜", "鼠兜：报名和活动")
     private val one = Mutex()
 
     /** Not turned down by the system's app ops either, as HyperOS may do to reads alone: with none coming back, all would be written again each time. */
     val allowed get() = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         .all { PermissionChecker.checkSelfPermission(pocket.context, it) == PermissionChecker.PERMISSION_GRANTED }
-
-    // An app may make and remove calendars of an account that is only on the phone as if it synced them.
-    private fun Uri.own() = buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
-        .appendQueryParameter(Calendars.ACCOUNT_NAME, ACCOUNT).appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL).build()
-
-    private fun find(): Long? = resolver.query(
-        Calendars.CONTENT_URI, arrayOf(Calendars._ID), "${Calendars.ACCOUNT_NAME} = ? AND ${Calendars.ACCOUNT_TYPE} = ?", arrayOf(ACCOUNT, CalendarContract.ACCOUNT_TYPE_LOCAL), null,
-    )?.use { if (it.moveToFirst()) it.getLong(0) else null }
-
-    private fun make(): Long = ContentUris.parseId(
-        checkNotNull(
-            resolver.insert(
-                Calendars.CONTENT_URI.own(),
-                ContentValues().apply {
-                    put(Calendars.ACCOUNT_NAME, ACCOUNT)
-                    put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
-                    put(Calendars.NAME, ACCOUNT)
-                    put(Calendars.CALENDAR_DISPLAY_NAME, "鼠兜：报名和活动")
-                    put(Calendars.CALENDAR_COLOR, 0xFFA64E2A.toInt())
-                    put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
-                    put(Calendars.OWNER_ACCOUNT, ACCOUNT)
-                    put(Calendars.SYNC_EVENTS, 1)
-                    put(Calendars.VISIBLE, 1)
-                },
-            ),
-        ) { "The calendar can't be made" },
-    )
 
     /** Those of accounts on this phone that can be written to. */
     suspend fun synced(): List<Synced> = withContext(Dispatchers.IO) {
@@ -109,8 +81,8 @@ class DeviceCalendar(private val pocket: Pocket) {
         withContext(Dispatchers.IO) {
             if (!allowed) return@withContext
             val choices = pocket.choices.now
-            val own = find()
-            val calendar = if (!choices.calendar) null else choices.calendarId?.takeIf { id -> synced().any { it.id == id } } ?: own ?: make()
+            val own = ours.find()
+            val calendar = if (!choices.calendar) null else choices.calendarId?.takeIf { id -> synced().any { it.id == id } } ?: own ?: ours.make()
             val wanted = if (calendar == null) emptySet() else plan.filter { !it.stage.done }.flatMapTo(LinkedHashSet(), ::entries)
             val stay = HashSet<Entry>()
             val operations = arrayListOf<ContentProviderOperation>()
@@ -120,22 +92,19 @@ class DeviceCalendar(private val pocket: Pocket) {
             for (entry in wanted) if (entry !in stay) operations += ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(entry.values(calendar!!)).build()
             if (operations.isNotEmpty()) resolver.applyBatch(CalendarContract.AUTHORITY, operations)
             // What someone put there themselves stays, and the calendar with it.
-            if (own != null && own != calendar && isEmpty(own)) resolver.delete(ContentUris.withAppendedId(Calendars.CONTENT_URI, own).own(), null, null)
+            if (own != null && own != calendar) ours.drop(own)
         }
     }
 
     /** Everything of the app's, by its ID and calendar. */
     private fun written(): List<Triple<Long, Long, Entry>> = resolver.query(
         Events.CONTENT_URI, arrayOf(Events._ID, Events.CALENDAR_ID, Events.CUSTOM_APP_URI, Events.TITLE, Events.DTSTART, Events.DTEND, Events.ALL_DAY),
-        "${Events.CUSTOM_APP_PACKAGE} = ? AND ${Events.DELETED} = 0", arrayOf(pocket.context.packageName), null,
+        "${Events.CUSTOM_APP_PACKAGE} = ? AND ${Events.CUSTOM_APP_URI} LIKE 'http%' AND ${Events.DELETED} = 0", arrayOf(pocket.context.packageName), null,
     )?.use { rows ->
         buildList {
             while (rows.moveToNext()) add(Triple(rows.getLong(0), rows.getLong(1), Entry(rows.getString(2).orEmpty(), rows.getString(3).orEmpty(), rows.getLong(4), rows.getLong(5), rows.getInt(6) == 1)))
         }
     }.orEmpty()
-
-    private fun isEmpty(calendar: Long) =
-        resolver.query(Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0", arrayOf("$calendar"), null)?.use { it.count == 0 } == true
 
     private fun entries(planned: Planned): List<Entry> {
         val program = planned.program

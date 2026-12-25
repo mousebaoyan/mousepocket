@@ -94,9 +94,11 @@ import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.forum.bodyOf
 import cn.mousebaoyan.mousepocket.forum.unreadCount
 import cn.mousebaoyan.mousepocket.forum.words
+import cn.mousebaoyan.mousepocket.plan.SettleCard
 import cn.mousebaoyan.mousepocket.plan.WantButton
 import cn.mousebaoyan.mousepocket.plan.applied
 import cn.mousebaoyan.mousepocket.plan.goApply
+import cn.mousebaoyan.mousepocket.plan.waiting
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.remind.openNotificationSettings
@@ -210,6 +212,7 @@ fun TodayPage() {
     }
 
     val agenda = remember(plan, now / 60) { agendaOf(plan, now) }
+    val waiting = remember(plan, choices.putOff, now / 3600) { plan.waiting(choices, now) }
     val mySchools = remember(follows, choices.picked) { mySchools(follows, choices) }
     val news = remember(entries) { entries.filterIsInstance<Entry.OfClock>().map { it.message }.filter { it.kind == "college_news" && it.created_at > since } }
     val calls = remember(entries) { entries.filter { it.unread && it is Entry.OfThread && it.fits(InboxFilter.ME) } }
@@ -240,6 +243,7 @@ fun TodayPage() {
                     TodayBlock.WEEK -> Unit
                     TodayBlock.TODO -> {
                         todo(agenda, now, today, onOpen = { navigator.open(Screen.Program(it)) })
+                        if (waiting.isNotEmpty()) item("waiting") { SettleCard(waiting) }
                         if (calls.isNotEmpty()) item("calls") {
                             Card(title = "与我相关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
                                 for (entry in calls.take(3)) key(entry.key) {

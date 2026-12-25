@@ -8,47 +8,22 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.os.Build
-import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.app.PendingIntentCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
+import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.PhoneDns
+import cn.mousebaoyan.mousepocket.core.Version
+import cn.mousebaoyan.mousepocket.core.changelog
 import cn.mousebaoyan.mousepocket.core.newestVersion
-import cn.mousebaoyan.mousepocket.lastCrash
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.remind.Toggle
-import cn.mousebaoyan.mousepocket.ui.Card
-import cn.mousebaoyan.mousepocket.ui.Cell
-import cn.mousebaoyan.mousepocket.ui.Go
-import cn.mousebaoyan.mousepocket.ui.Icons
-import cn.mousebaoyan.mousepocket.ui.Item
-import cn.mousebaoyan.mousepocket.ui.Lead
-import cn.mousebaoyan.mousepocket.ui.Mouse
-import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.To
-import cn.mousebaoyan.mousepocket.ui.Tone
-import cn.mousebaoyan.mousepocket.ui.Type
-import cn.mousebaoyan.mousepocket.ui.Words
-import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.leaveFor
+import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.share
 import java.io.File
 import java.io.FileOutputStream
@@ -56,31 +31,41 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** What a version changed, for people. */
+/** latest.json beside each release's package. Versions before [oldest] no longer work with the sites; [log] is the changelog of the last ones. */
 @Serializable
-data class Notes(val code: Int, val version: String, val changes: List<String>)
-
-/** latest.json beside each release's package. Versions before [oldest] no longer work with the sites. */
-@Serializable
-data class Release(val code: Int, val version: String, val file: String, val size: Long, val oldest: Int = 0, val notes: List<Notes> = emptyList())
-
-sealed interface Update {
-    data object None : Update
-    data class Found(val release: Release) : Update
-    data class Loading(val release: Release, val share: Float) : Update
-    data class Ready(val release: Release) : Update
-    data class Failed(val release: Release) : Update
+data class Release(val code: Int, val version: String, val file: String, val size: Long, val oldest: Int = 0, val log: String = "") {
+    /** The versions someone gets by it, the newest first. */
+    fun brings(): List<Version> = changelog(log).take(code - BuildConfig.VERSION_CODE)
 }
 
-private const val EVERY = 6 * 3600_000L
+sealed interface Update {
+    val release: Release?
+
+    data object None : Update {
+        override val release = null
+    }
+    data class Found(override val release: Release) : Update
+    data class Loading(override val release: Release, val share: Float) : Update
+    data class Ready(override val release: Release) : Update
+    data class Failed(override val release: Release) : Update
+}
+
+/** When someone last looked for a new version, in Unix seconds; or with an [error], why the last try came to nothing. */
+data class Looked(val at: Long, val error: String? = null)
+
+/** How old the last look may be as someone opens the app, and while nobody does. */
+private const val OPENED = 3600L
+private const val ALONE = 6 * 3600L
+/** For how long a version that was put off isn't offered again. */
+private const val PUT_OFF = 86_400L
 
 /** Every release is put in both places, the same files under the same names. */
 private enum class Source(val files: String) { GITHUB(BuildConfig.GITHUB), ATOMGIT(BuildConfig.ATOMGIT) }
@@ -94,7 +79,12 @@ class Updates(private val pocket: Pocket) {
     private val saved = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     val latest = MutableStateFlow(saved.getString("latest", null)?.let { runCatching { ApiJson.decodeFromString<Release>(it) }.getOrNull() })
     val state = MutableStateFlow(latest.value?.let(::known) ?: Update.None)
+    val looked = MutableStateFlow(Looked(saved.getLong("checked", 0) / 1000))
+    private val looking = Mutex()
     private val working = Mutex()
+
+    /** Whether what goes over the network now may cost something. */
+    private val metered get() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     // Neither the sites' cookies nor what phone this is goes to either.
     private val client = OkHttpClient.Builder().dns(PhoneDns()).connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
@@ -115,7 +105,7 @@ class Updates(private val pocket: Pocket) {
                 return ask(source, last).also { saved.edit { putString("source", source.name) } }
             } catch (e: IOException) {
                 if (last) throw e
-                Log.i("Mousepocket", "$what from ${source.name}: ${e.message}")
+                Journal.failed("$what from ${source.name}", e)
             }
         }
         error("No sources")
@@ -141,32 +131,81 @@ class Updates(private val pocket: Pocket) {
         else -> Update.Found(release)
     }
 
-    /** Now and then by itself, or when someone asks; throws when neither can be reached. */
-    suspend fun check(asked: Boolean = false) {
-        if (asked || System.currentTimeMillis() - saved.getLong("checked", 0) > EVERY) {
-            val release = fetch()
-            saved.edit { putLong("checked", System.currentTimeMillis()).putString("latest", ApiJson.encodeToString(Release.serializer(), release)) }
-            latest.value = release
-            state.value = known(release)
+    /** Looks for a new version, unless that was done within [after] seconds, and gets it ready where that costs nothing. */
+    suspend fun check(after: Long = 0) {
+        looking.withLock {
+            // One yet to come was made with the phone's clock wrong.
+            if (now() - looked.value.at in 0..<after) return@withLock
+            try {
+                val release = fetch()
+                saved.edit { putLong("checked", System.currentTimeMillis()).putString("latest", ApiJson.encodeToString(Release.serializer(), release)) }
+                latest.value = release
+                if ((state.value as? Update.Loading)?.release?.code != release.code) state.value = known(release)
+                looked.value = Looked(now())
+                Journal.say("updates: the latest is ${release.version}")
+            } catch (e: IOException) {
+                Journal.failed("updates: neither answers", e)
+                looked.value = looked.value.copy(error = if (pocket.listener.network.value == null) "网络未连接，无法检查更新" else "暂时无法检查更新，请稍后重试")
+            }
         }
         when (val found = state.value) {
             is Update.None -> withContext(Dispatchers.IO) { file.delete() }
-            // Over a network that isn't paid for by the byte, it is got ready at once.
-            is Update.Found -> if (asked || !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) download(found.release)
+            is Update.Found, is Update.Failed -> if (!metered) found.release?.let { download(it) }
             else -> Unit
         }
     }
 
-    suspend fun download(release: Release) {
-        if (!working.tryLock()) return
-        try {
+    /** Someone has the app in front of them, which may have been in the background for days. */
+    suspend fun opened() {
+        if (pocket.choices.now.looksForUpdates) check(after = OPENED)
+    }
+
+    /** Nobody has: a new version is got ready, and told of once. */
+    suspend fun alone() {
+        if (!pocket.choices.now.looksForUpdates || metered) return
+        check(after = ALONE)
+        val release = (state.value as? Update.Ready)?.release ?: return
+        if (context.visible.value || saved.getInt("told", 0) == release.code || !pocket.notices.open(Kind.UPDATE)) return
+        saved.edit { putInt("told", release.code) }
+        pocket.notices.updatable(release)
+    }
+
+    /** Whether to offer it: it is here, or can be had for some of someone's data, and wasn't put off just now. */
+    fun offers(update: Update): Boolean {
+        val release = update.release ?: return false
+        val there = update is Update.Ready || update is Update.Found && metered
+        return there && !(saved.getInt("putOff", 0) == release.code && now() - saved.getLong("putOffAt", 0) < PUT_OFF)
+    }
+
+    fun putOff() {
+        val release = state.value.release ?: return
+        saved.edit { putInt("putOff", release.code).putLong("putOffAt", now()) }
+    }
+
+    /** Of one that isn't the latest any more there is nothing to tell. */
+    private fun tell(update: Update) {
+        if (update.release?.code == latest.value?.code) state.value = update
+    }
+
+    /** Whether it is ready to be installed then. Where a newer one came out meanwhile, that is the one it goes on with. */
+    suspend fun download(release: Release): Boolean {
+        val got = bring(release)
+        val newer = latest.value?.takeIf { it.code > release.code }
+        return if (newer != null) download(newer) else got
+    }
+
+    private suspend fun bring(release: Release): Boolean {
+        if (!working.tryLock()) return false
+        return try {
             withContext(Dispatchers.IO) { if (saved.getInt("file", 0) != release.code) file.delete() }
             saved.edit { putInt("file", release.code) }
             from("The package") { source, last -> take("${source.files}/download/v${release.version}/${release.file}", release, patient = last) }
-            state.value = Update.Ready(release)
+            tell(Update.Ready(release))
+            true
         } catch (e: IOException) {
-            Log.i("Mousepocket", "Neither had the package", e)
-            state.value = Update.Failed(release)
+            Journal.failed("updates: neither has the package", e)
+            tell(Update.Failed(release))
+            false
         } finally {
             working.unlock()
         }
@@ -195,7 +234,7 @@ class Updates(private val pocket: Pocket) {
                     if (read < 0) break
                     out.write(buffer, 0, read)
                     have += read
-                    state.value = Update.Loading(release, have / release.size.toFloat())
+                    tell(Update.Loading(release, have / release.size.toFloat()))
                     val spent = System.currentTimeMillis() - began
                     if (!patient && spent > 10_000 && (release.size - have) / ((have - start) / spent.toFloat()).coerceAtLeast(0.001f) > 120_000) throw IOException("Too slow")
                 }
@@ -223,12 +262,15 @@ class Updates(private val pocket: Pocket) {
         }
     }
 
-    /** What has changed since the version last used, once after an update. */
-    fun news(): List<Notes> {
+    /** Every version up to this one, from the changelog that came along. */
+    val versions: List<Version> by lazy { changelog(context.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }) }
+
+    /** The versions since the one last used, once after an update. */
+    fun news(): List<Version> {
         val seen = pocket.choices.now.seenVersion
-        val notes = latest.value?.notes.orEmpty().filter { it.code in seen + 1..BuildConfig.VERSION_CODE }
-        if (seen != BuildConfig.VERSION_CODE) pocket.choices.change { copy(seenVersion = BuildConfig.VERSION_CODE) }
-        return if (seen == 0) emptyList() else notes
+        if (seen == BuildConfig.VERSION_CODE) return emptyList()
+        pocket.choices.change { copy(seenVersion = BuildConfig.VERSION_CODE) }
+        return if (seen in 1..<BuildConfig.VERSION_CODE) versions.take(BuildConfig.VERSION_CODE - seen) else emptyList()
     }
 
     /** The sites have moved on past this version. */
@@ -244,71 +286,5 @@ class InstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
             else -> context.pocket.say("安装失败：${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()}")
         }
-    }
-}
-
-@Composable
-fun AboutBody() {
-    val context = LocalContext.current
-    val pocket = context.pocket
-    val choices by pocket.choices.flow.collectAsStateWithLifecycle()
-    val state by pocket.updates.state.collectAsStateWithLifecycle()
-    val latest by pocket.updates.latest.collectAsStateWithLifecycle()
-    var checking by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-        Mouse(size = 84.dp, asleep = false)
-        Words("鼠兜", Modifier.padding(top = 6.dp), Type.page)
-        Words("版本 ${BuildConfig.VERSION_NAME}", style = Type.small, color = colors.soft)
-    }
-    Card {
-        if (state is Update.None) Item("检查更新", onClick = {
-            checking = true
-            pocket.always.launch {
-                try {
-                    pocket.updates.check(asked = true)
-                    if (pocket.updates.state.value is Update.None) pocket.say("已是最新版本")
-                } catch (_: IOException) {
-                    pocket.say("暂时无法检查更新，请稍后重试")
-                } finally {
-                    checking = false
-                }
-            }
-        }, lead = { Lead(Icons.Download) }) { if (checking) Words("正在检查", style = Type.small, color = colors.soft) }
-        else Cell { UpdateCard(state) }
-        Toggle("自动检查更新", "使用无线网络时自动下载，安装前由你确认", choices.looksForUpdates) { pocket.choices.change { copy(looksForUpdates = it) } }
-    }
-    val notes = latest?.notes.orEmpty().filter { it.code <= BuildConfig.VERSION_CODE }.take(5)
-    if (notes.isNotEmpty()) Card(title = "更新记录") { notes.forEach { Cell { NotesView(it) } } }
-    val crash = remember { context.lastCrash() }
-    if (crash != null) Card { Go("发送意外退出记录", { context.share(crash) }, Icons.Info, Tone.ROSE, about = "仅保存在本机，发送后便于维护者排查") }
-    Card(title = "开源") {
-        Go("鼠兜的源代码", { context.leaveFor("https://github.com/mousebaoyan/mousepocket") }, Icons.Code, about = "MIT 许可证", to = To.OUT)
-        Go("鼠群的 GitHub 组织", { context.leaveFor("https://github.com/mousebaoyan") }, Icons.Pack, Tone.PLUM, about = "官网、鼠洞、鼠钟等项目", to = To.OUT)
-    }
-}
-
-@Composable
-fun UpdateCard(state: Update) {
-    val pocket = LocalContext.current.pocket
-    when (state) {
-        is Update.None -> Unit
-        is Update.Found -> Pill("下载 ${state.release.version}（${state.release.size / 1_000_000} MB）", { pocket.always.launch { pocket.updates.download(state.release) } }, Modifier.fillMaxWidth(), wide = true)
-        is Update.Loading -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-            Words("正在下载 ${state.release.version}", style = Type.small)
-            LinearProgressIndicator({ state.share }, Modifier.fillMaxWidth(), colors.teal, colors.line)
-        }
-        is Update.Ready -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            state.release.notes.filter { it.code > BuildConfig.VERSION_CODE }.forEach { NotesView(it) }
-            Pill("安装 ${state.release.version}", { pocket.always.launch { pocket.updates.install() } }, Modifier.fillMaxWidth(), wide = true)
-        }
-        is Update.Failed -> Pill("下载失败，点击重试", { pocket.always.launch { pocket.updates.download(state.release) } }, Modifier.fillMaxWidth(), wide = true)
-    }
-}
-
-@Composable
-fun NotesView(notes: Notes) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Words(notes.version, style = Type.section)
-        for (change in notes.changes) Words("• $change", style = Type.small)
     }
 }

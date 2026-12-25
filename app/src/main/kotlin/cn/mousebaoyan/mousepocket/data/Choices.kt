@@ -1,14 +1,22 @@
 package cn.mousebaoyan.mousepocket.data
 
 import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.core.content.edit
 import cn.mousebaoyan.mousepocket.core.ApiJson
+import cn.mousebaoyan.mousepocket.core.Rings
 import cn.mousebaoyan.mousepocket.remind.Kind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
-enum class Theme(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
+enum class Theme(val label: String) {
+    SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色");
+
+    @Composable
+    fun isDark(): Boolean = if (this == SYSTEM) isSystemInDarkTheme() else this == DARK
+}
 
 /** How the phone hears of news (docs/reminders.md §4.1). */
 enum class Hearing(val label: String, val about: String) {
@@ -56,6 +64,15 @@ data class Choices(
     val quietTo: Int = 8,
     val showOnLock: Boolean = false,
     val asAlarmClock: Boolean = false,
+    /** When the phone rings where nothing else was chosen for a program. */
+    val rings: Rings = Rings(),
+    /** How many minutes after a deadline rang and nobody saw to it it rings again; 0 is never. */
+    val again: Int = 0,
+    /** A deadline rings on until someone looks, and stays when all else in the shade is cleared. */
+    val insists: Boolean = false,
+    val stays: Boolean = false,
+    /** The phone's calendar tells of what the app was kept from telling. */
+    val byCalendar: Boolean = false,
     /** A reminder rang long after its time, and how often the live connection was found ended: 今天 says so once. */
     val rangLate: Boolean = false,
     val cutOff: Int = 0,
@@ -74,6 +91,8 @@ data class Choices(
     val offeredDaily: Boolean = false,
     /** The cohort that was asked how it went, once its year was over. */
     val askedAfter: Int? = null,
+    /** Programs whose time has come and gone that someone would rather be asked about later, and from when. */
+    val putOff: Map<Int, Long> = emptyMap(),
     /** Whether new versions are looked for without being asked. */
     val looksForUpdates: Boolean = true,
     /** The version whose changes were last shown. */

@@ -139,6 +139,7 @@ fun ProgramPage(screen: Screen.Program) {
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val planned = plan.find { it.program.id == id }
     val refresh = rememberRefresh(id) { pocket.schools.openProgram(id) }
+    LaunchedEffect(id) { pocket.alarms.seen(id) }
     var staging by remember { mutableStateOf(false) }
     var ringing by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(emptyList<Moment>()) }
@@ -184,7 +185,7 @@ fun ProgramPage(screen: Screen.Program) {
             }
             item("times") {
                 val here = planned ?: Planned(program.asProgram(), Stage.WANT.key, detail = program)
-                val rung = remember(planned, alarms, choices, look) { planned?.rung(alarms?.value ?: AlarmChoices(), pocket.notices).orEmpty() }
+                val rung = remember(planned, alarms, choices, look) { planned?.rung(alarms?.value ?: AlarmChoices(), choices.rings, pocket.notices).orEmpty() }
                 Times(here, program, now, year, rung) { moments ->
                     signIn.then {
                         // Only what is in the plan is reminded of.

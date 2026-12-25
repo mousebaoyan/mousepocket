@@ -21,8 +21,8 @@ fun Context.copy(text: String) {
 fun Context.share(text: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
 /** A picture among the phone's own. */
-fun Context.share(picture: Uri) =
-    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+fun Context.share(file: Uri, type: String = "image/png") =
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
 
 @Composable
 fun rememberCopy(): (String) -> Unit {

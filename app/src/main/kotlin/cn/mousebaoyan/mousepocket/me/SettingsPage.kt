@@ -60,10 +60,12 @@ import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.EmailSettings
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.MySettings
+import cn.mousebaoyan.mousepocket.core.Rings
 import cn.mousebaoyan.mousepocket.core.SessionInfo
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.remind.inWords
 import cn.mousebaoyan.mousepocket.data.Choices
 import cn.mousebaoyan.mousepocket.data.Hearing
 import cn.mousebaoyan.mousepocket.data.Key
@@ -76,6 +78,7 @@ import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.CalendarChoice
 import cn.mousebaoyan.mousepocket.remind.Kind
+import cn.mousebaoyan.mousepocket.remind.RingsBody
 import cn.mousebaoyan.mousepocket.remind.Toggle
 import cn.mousebaoyan.mousepocket.remind.openNotificationSettings
 import cn.mousebaoyan.mousepocket.schools.DIRECTIONS
@@ -118,13 +121,15 @@ import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.toggleable
 import cn.mousebaoyan.mousepocket.ui.upTo
 import cn.mousebaoyan.mousepocket.update.AboutBody
+import cn.mousebaoyan.mousepocket.update.ChangesBody
+import cn.mousebaoyan.mousepocket.update.Update
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 private val PAGES = mapOf(
     "profile" to "个人资料", "privacy" to "隐私", "devices" to "登录设备",
-    "remind" to "提醒", "today" to "「今天」页面", "look" to "外观", "who" to "届别和方向", "about" to "关于和更新",
+    "remind" to "提醒", "rings" to "截止和活动提醒", "today" to "「今天」页面", "look" to "外观", "who" to "届别和方向", "about" to "关于和更新", "changes" to "更新日志",
 )
 
 @Composable
@@ -135,12 +140,14 @@ fun SettingsPage(page: String?) {
             when (page) {
                 "profile" -> ProfileBody()
                 "remind" -> Reminders()
+                "rings" -> RingsBody()
                 "today" -> TodayChoices()
                 "look" -> Looks()
                 "privacy" -> Privacy()
                 "devices" -> Devices()
                 "who" -> Who()
                 "about" -> AboutBody()
+                "changes" -> ChangesBody()
                 else -> Contents()
             }
         }
@@ -153,6 +160,7 @@ private fun Contents() {
     val navigator = LocalNavigator.current
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
+    val update by pocket.updates.state.collectAsStateWithLifecycle()
     var leaving by remember { mutableStateOf(false) }
     val look = rememberLook()
     val held = remember(look, choices.notify) { !pocket.notices.allowed }
@@ -170,7 +178,7 @@ private fun Contents() {
         Page("who", Icons.Cap, Tone.TEAL, choices.cohort?.let { "$it 届" } ?: if (choices.landed) "已录取" else "未设置")
     }
     Card(title = "其他") {
-        Page("about", Icons.Info, Tone.SKY, BuildConfig.VERSION_NAME)
+        if (update is Update.None) Page("about", Icons.Info, Tone.SKY, BuildConfig.VERSION_NAME) else Page("about", Icons.Info, Tone.SKY, "有新版本", colors.teal)
         if (me != null) Item("退出登录", onClick = { leaving = true }, lead = { Lead(Icons.Leave, Tone.ROSE) }, color = colors.red)
     }
     if (leaving) {
@@ -190,7 +198,7 @@ private fun Contents() {
 
 /** Said under a card, of what is in it. */
 @Composable
-private fun Remark(text: String) = Words(text, Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 4.dp), Type.small, colors.soft)
+fun Remark(text: String) = Words(text, Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 4.dp), Type.small, colors.soft)
 
 /** What each kind is called on the two sites, whose emails it stands for. */
 private class Mails(val forum: List<String> = emptyList(), val clock: List<String> = emptyList())
@@ -211,6 +219,7 @@ private val MAILS = mapOf(
 @Composable
 private fun Reminders() {
     val context = LocalContext.current
+    val navigator = LocalNavigator.current
     val pocket = context.pocket
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
@@ -226,6 +235,7 @@ private fun Reminders() {
     Card {
         if (allowed) Go("手机设置", { pocket.guide.value = true }, Icons.Phone, note = "通知已开启", about = "检查自启动和省电")
         else Go("通知未开启", { pocket.guide.value = true }, Icons.Bell, Tone.ROSE, "无权限", colors.red, "无法收到任何提醒")
+        Go("截止和活动提醒", { navigator.open(Screen.Settings("rings")) }, Icons.Clock, Tone.SUN, about = "提醒时间、再次提醒和准时提醒")
     }
     Card(title = "接收方式") {
         for (hearing in Hearing.entries) PickRow(hearing.label, choices.hearing == hearing, { pocket.choices.change { copy(hearing = hearing) }; pocket.scope.launch { pocket.listener.start() } }, hearing.about)
@@ -247,7 +257,12 @@ private fun Reminders() {
             Row(Modifier.fillMaxWidth().cell().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "设置铃声和震动") { if (allowed) context.openNotificationSettings(kind) else pocket.guide.value = true }.heightIn(min = 56.dp).padding(start = EDGE, top = 9.dp, bottom = 9.dp), Arrangement.Center) {
                     Words(kind.label, style = Type.item)
-                    if (kind.about.isNotEmpty()) Words(kind.about, style = Type.small, color = colors.soft)
+                    val about = when (kind) {
+                        Kind.DEADLINE -> Rings.DEADLINE.inWords(choices.rings.deadline, true)
+                        Kind.EVENT -> Rings.EVENT.inWords(choices.rings.event, false)
+                        else -> kind.about
+                    }
+                    if (about.isNotEmpty()) Words(about, style = Type.small, color = colors.soft)
                 }
                 Tap("${kind.label}，手机提醒", shown) { on ->
                     if (on) return@Tap pocket.letThrough(kind)
@@ -272,7 +287,6 @@ private fun Reminders() {
             pocket.scope.launch { pocket.listener.start() }
         }
         Toggle("锁屏时显示内容", "关闭后仅显示「有人回复了你」", choices.showOnLock) { pocket.choices.change { copy(showOnLock = it) } }
-        Toggle("使用闹钟发送截止提醒", "部分手机会推迟提醒，开启后更加准时。状态栏会显示闹钟图标", choices.asAlarmClock) { pocket.choices.change { copy(asAlarmClock = it) }; pocket.scope.launch { pocket.alarms.set() } }
         val quiet = choices.quietFrom != choices.quietTo
         Toggle("夜间静音", "夜间仅显示提醒，不发出声音，12 小时内截止的除外", quiet) { pocket.choices.change { if (it) copy(quietFrom = 23, quietTo = 8) else copy(quietFrom = 0, quietTo = 0) } }
         Folds(quiet) {
@@ -438,6 +452,7 @@ private fun Devices() {
     val refresh = rememberRefresh(Unit) { sessions = pocket.forum.get<Items<SessionInfo>>("/me/sessions").items }
     val all = sessions ?: return Unfetched(refresh)
     var more by rememberSaveable { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
     val sorted = all.sortedWith(compareBy({ !it.current }, { -it.last_seen_at }))
     val some = if (more) sorted else sorted.upTo(DEVICES)
     Card {
@@ -446,6 +461,12 @@ private fun Devices() {
             else TextAction("下线", { pocket.act { pocket.forum.write("DELETE", "/me/sessions/${session.id}"); refresh.go() } }, color = colors.red)
         }
         if (some.size < sorted.size) Unfold("展开其余 ${sorted.size - some.size} 个", false, { more = true })
+        val others = sorted.filter { !it.current }
+        if (others.size > 1) Item("下线其他所有设备", onClick = { leaving = true }, lead = { Lead(Icons.Leave, Tone.ROSE) }, color = colors.red)
+        if (leaving) Ask("下线其他 ${others.size} 个设备？", "下线", {
+            leaving = false
+            pocket.act { for (session in others) pocket.forum.write("DELETE", "/me/sessions/${session.id}"); refresh.go() }
+        }, { leaving = false }, "这些设备需要重新登录", danger = true)
     }
 }
 

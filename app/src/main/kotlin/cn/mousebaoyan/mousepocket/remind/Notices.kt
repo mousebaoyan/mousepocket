@@ -21,6 +21,7 @@ import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.R
 import cn.mousebaoyan.mousepocket.core.ClockMessage
+import cn.mousebaoyan.mousepocket.core.DEADLINE
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Moment
 import cn.mousebaoyan.mousepocket.core.Notification
@@ -41,6 +42,7 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.ui.siteUrl
+import cn.mousebaoyan.mousepocket.update.Release
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -54,8 +56,8 @@ import coil3.transform.CircleCropTransformation
  * app. [locked] is all it says on a locked screen. In the order of what matters.
  */
 enum class Kind(val id: String, val label: String, val about: String, val locked: String, val importance: Int) {
-    DEADLINE("deadline", "截止提醒", "截止前 3 天、当天上午和截止前 3 小时", "有项目即将截止", NotificationManager.IMPORTANCE_HIGH),
-    EVENT("event", "活动提醒", "活动、资格审核等安排的前一天晚上", "明天有安排", NotificationManager.IMPORTANCE_HIGH),
+    DEADLINE("deadline", "截止提醒", "计划中的项目报名截止前", "有项目即将截止", NotificationManager.IMPORTANCE_HIGH),
+    EVENT("event", "活动提醒", "已报名的项目有活动、资格审核等安排之前", "明天有安排", NotificationManager.IMPORTANCE_HIGH),
     MOVED("moved", "截止时间变更", "计划中的项目更改了报名截止时间", "有项目更改了截止时间", NotificationManager.IMPORTANCE_HIGH),
     REPLY("reply", "回复我、@我", "可以直接在通知中回复", "有人回复了你", NotificationManager.IMPORTANCE_HIGH),
     WON("won", "中奖、回答被采纳", "", "有中奖或采纳通知", NotificationManager.IMPORTANCE_DEFAULT),
@@ -172,31 +174,50 @@ class Notices(private val pocket: Pocket) {
 
     // ---- From the phone's own alarms
 
-    /** [moment] is null for a time someone added about what has none in the notice. */
-    fun due(planned: Planned, moment: Moment?) {
+    /** What is said of [moment], as things stand [at] that time; it is null for a time someone added about what has none in the notice. */
+    fun told(planned: Planned, moment: Moment?, at: Long): Pair<String, String> {
         val program = planned.program
-        val today = now().beijingDay()
-        val kind = planned.kindOf(moment)
-        val applying = kind == Kind.DEADLINE
-        if (!shows(kind)) return
-        val tag = "due ${program.id}"
-        val title = "${program.school.name} ${program.college.name}"
-        val left = moment?.let { it.at - now() }
-        val text = when {
-            left == null -> "「${KINDS[program.kind]}」你设置的提醒时间已到，通知未注明时间"
-            applying -> "「${KINDS[program.kind]}」${moment.value.text(today.year)} 截止，" + (if (left < 86_400) "还有 ${timeLeft(moment.at, now())}" else daysAway(moment.day, today)) +
-                if (planned.rolling) "，额满即止" else ""
+        val today = at.beijingDay()
+        return "${program.school.name} ${program.college.name}" to when {
+            moment == null -> "「${KINDS[program.kind]}」你设置的提醒时间已到，通知未注明时间"
+            planned.kindOf(moment) == Kind.DEADLINE -> "「${KINDS[program.kind]}」${moment.value.text(today.year)} 截止，" +
+                (if (moment.at - at < 86_400) "还有 ${timeLeft(moment.at, at)}" else daysAway(moment.day, today)) + if (planned.rolling) "，额满即止" else ""
             else -> "${daysAway(moment.day, today)} ${moment.value.text(today.year)}：${moment.label}"
         }
+    }
+
+    /** What was told of a program is taken back once that is done with, or the program is out of the plan. */
+    fun settleDue(plan: Map<Int, Planned>) {
+        for (shown in manager.activeNotifications) {
+            val id = shown.tag?.takeIf { it.startsWith(DUE) }?.removePrefix(DUE)?.toInt() ?: continue
+            val planned = plan[id]
+            if (planned == null || planned.stage.done || shown.notification.extras.getString(ABOUT) == DEADLINE && planned.stage != Stage.WANT) cancelDue(id)
+        }
+    }
+
+    fun cancelDue(program: Int) = cancel("$DUE$program")
+
+    /** Whether it was told of. */
+    fun due(planned: Planned, moment: Moment?): Boolean {
+        val program = planned.program
+        val kind = planned.kindOf(moment)
+        val applying = kind == Kind.DEADLINE
+        if (!shows(kind)) return false
+        val tag = "$DUE${program.id}"
+        val left = moment?.let { it.at - now() }
+        val (title, text) = told(planned, moment, now())
+        val choices = pocket.choices.now
+        val silent = quiet() && (left == null || left > 12 * 3600)
         val built = builder(kind, title, text).setContentIntent(open("${BuildConfig.CLOCK}/programs/${program.id}"))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSilent(quiet() && (left == null || left > 12 * 3600))
+            .setSilent(silent).setOngoing(applying && choices.stays).addExtras(Bundle().apply { putString(ABOUT, moment?.key) })
         if (applying) {
             if (planned.detail?.applyUrl != null) built.addAction(0, "前往报名", open("${BuildConfig.CLOCK}/programs/${program.id}#$APPLY"))
             built.addAction(0, "已报名", act("applied", tag, "program" to "${program.id}"))
-            if (moment != null) built.addAction(0, "稍后提醒", act("later", tag, "program" to "${program.id}"))
+            if (moment != null) built.addAction(0, "稍后提醒", LaterActivity.intent(context, program.id, tag))
         }
-        show(tag, built.build())
+        show(tag, built.build().apply { if (applying && choices.insists && !silent) flags = flags or android.app.Notification.FLAG_INSISTENT })
+        return true
     }
 
     /** [old] is when it closed before. */
@@ -397,8 +418,11 @@ class Notices(private val pocket: Pocket) {
         )
     }
 
+    /** Found while nobody had the app open, and got ready. */
+    fun updatable(release: Release) = show("update", builder(Kind.UPDATE, "新版本 ${release.version} 可以安装", "点击查看更新内容").setContentIntent(open(TODAY)).build())
+
     /** The system ends an app to replace it, so whoever was using it finds it gone. */
-    fun updated() = show("updated", builder(Kind.UPDATE, "更新完成", "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容").setContentIntent(open(TODAY)).build())
+    fun updated() = show("update", builder(Kind.UPDATE, "更新完成", "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容").setContentIntent(open(TODAY)).build())
 
     /** Nothing of anyone's is in it, so a locked screen shows it as it is. */
     fun test() = show("test", builder(Kind.DEADLINE, "测试提醒", "提醒功能正常").setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setContentIntent(open("${BuildConfig.CLOCK}/")).build())
@@ -410,6 +434,9 @@ class Notices(private val pocket: Pocket) {
         const val TODAY = "mousepocket:today"
         private const val SUMMARY = "group"
         private const val THREAD = "thread "
+        private const val DUE = "due "
+        /** The key of the moment one was about. */
+        private const val ABOUT = "about"
         /** The IDs of what one for a thread is made of. */
         private const val ITEMS = "items"
         private val TALK = setOf("reply", "thread_reply", "mention", "watching", "boost")

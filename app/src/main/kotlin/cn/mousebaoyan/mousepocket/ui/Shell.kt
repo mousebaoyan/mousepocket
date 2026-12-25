@@ -60,6 +60,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
+import cn.mousebaoyan.mousepocket.core.Version
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.ForumPage
 import cn.mousebaoyan.mousepocket.forum.PreviewPage
@@ -95,10 +96,9 @@ import cn.mousebaoyan.mousepocket.schools.SnapshotPage
 import cn.mousebaoyan.mousepocket.search.SearchPage
 import cn.mousebaoyan.mousepocket.today.TodayPage
 import cn.mousebaoyan.mousepocket.today.Welcome
-import cn.mousebaoyan.mousepocket.update.Notes
-import cn.mousebaoyan.mousepocket.update.NotesView
+import cn.mousebaoyan.mousepocket.update.NewsSheet
 import cn.mousebaoyan.mousepocket.update.Update
-import cn.mousebaoyan.mousepocket.update.UpdateCard
+import cn.mousebaoyan.mousepocket.update.UpdateSheet
 import cn.mousebaoyan.mousepocket.web.WebPage
 import cn.mousebaoyan.mousepocket.widgets.PlanWidget
 import kotlinx.coroutines.Dispatchers
@@ -168,13 +168,13 @@ private fun Besides() {
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     val asking by pocket.asking.collectAsStateWithLifecycle()
     val guide by pocket.guide.collectAsStateWithLifecycle()
-    var news by remember { mutableStateOf(emptyList<Notes>()) }
+    var news by remember { mutableStateOf(emptyList<Version>()) }
     val update by pocket.updates.state.collectAsStateWithLifecycle()
-    var later by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        news = pocket.updates.news()
-        if (pocket.choices.now.looksForUpdates) pocket.always.launch { pocket.updates.check() }
-    }
+    var offered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { news = pocket.updates.news() }
+    // Where nobody is in the middle of anything.
+    val idle = navigator.here == navigator.tab.root
+    LaunchedEffect(update, idle) { if (idle && pocket.updates.offers(update)) offered = true }
     LifecycleResumeEffect(Unit) {
         // Kept on the way out to the form, so in front again with it is coming back from there.
         val looking = pocket.scope.launch {
@@ -204,13 +204,12 @@ private fun Besides() {
         }
     }
     if (guide) GuideSheet { pocket.guide.value = false }
-    if (news.isNotEmpty()) Sheet({ news = emptyList() }, "更新内容", full = true) { Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) { news.forEach { NotesView(it) } } }
-    if (pocket.updates.tooOld) Sheet({}, "需要更新才能继续使用", full = true) {
-        Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(10.dp)) {
-            Words("网站已更新，当前版本不再兼容", style = Type.small, color = colors.soft)
-            UpdateCard(update)
-        }
-    } else if (update is Update.Ready && !later) Sheet({ later = true }, "新版本可以安装", full = true) { Column(Modifier.padding(horizontal = 22.dp)) { UpdateCard(update) } }
+    if (pocket.updates.tooOld) UpdateSheet(update, null)
+    else if (news.isNotEmpty()) NewsSheet(news) { news = emptyList() }
+    else if (offered && idle && update !is Update.None) UpdateSheet(update) {
+        offered = false
+        pocket.updates.putOff()
+    }
 }
 
 private val pages: (Screen) -> NavEntry<Screen> = entryProvider {

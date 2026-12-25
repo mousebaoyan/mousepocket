@@ -2,7 +2,6 @@ package cn.mousebaoyan.mousepocket.ui
 
 import android.system.ErrnoException
 import android.system.OsConstants
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Forbidden
@@ -73,7 +75,7 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
                 block()
                 error = null
             } catch (e: Unreachable) {
-                Log.i("Mousepocket", "Not refreshed", e)
+                Journal.failed("page: not refreshed", e)
                 error = pocket.why(e)
             } catch (e: ApiException) {
                 error = e.message
@@ -174,9 +176,10 @@ fun PickedAgain(tab: Tab, list: LazyListState, refresh: Refresh, on: Boolean = t
 fun Stale(refresh: Refresh, keptAt: Long?, other: Boolean = false) {
     val error = refresh.error ?: return
     if (keptAt == null && !other) return
+    val waiting by LocalContext.current.pocket.store.waiting.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxWidth().background(colors.bubble).clickable(onClickLabel = "重试", onClick = refresh::go).padding(horizontal = EDGE, vertical = 5.dp)) {
         // A space goes between a number and the characters around it.
         val time = keptAt?.let { ago(it, now()) }?.let { (if (it.first().isDigit()) " $it" else it) + if (it.last().isDigit()) " " else "" }
-        Words(error + time?.let { "，当前显示${it}的内容" }.orEmpty(), style = Type.tiny, color = colors.soft)
+        Words(error + time?.let { "，当前显示${it}的内容" }.orEmpty() + if (waiting.isEmpty()) "" else "，${waiting.size} 项改动待同步", style = Type.tiny, color = colors.soft)
     }
 }

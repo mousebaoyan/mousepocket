@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
-import android.util.Log
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
@@ -31,6 +30,7 @@ import cn.mousebaoyan.mousepocket.me.People
 import cn.mousebaoyan.mousepocket.plan.Plans
 import cn.mousebaoyan.mousepocket.remind.Alarms
 import cn.mousebaoyan.mousepocket.remind.DeviceCalendar
+import cn.mousebaoyan.mousepocket.remind.Fallback
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.remind.Listener
 import cn.mousebaoyan.mousepocket.remind.Notices
@@ -61,6 +61,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -81,7 +82,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        keepCrashes()
+        Journal.open(this)
         warming = thread { pocket.warm() }
         // For the pages after the first, which doesn't wait for it.
         thread {
@@ -91,8 +92,12 @@ class App : Application(), SingletonImageLoader.Factory {
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var shown = 0
-            override fun onActivityStarted(activity: Activity) { visible.value = ++shown > 0 }
-            override fun onActivityStopped(activity: Activity) { visible.value = --shown > 0 }
+            override fun onActivityStarted(activity: Activity) { if (++shown == 1) seen(true) }
+            override fun onActivityStopped(activity: Activity) { if (--shown == 0) seen(false) }
+            private fun seen(on: Boolean) {
+                visible.value = on
+                Journal.say(if (on) "in front" else "out of sight")
+            }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
@@ -136,7 +141,7 @@ class Pocket(val context: App) {
                 is IOException -> Unit
                 is ApiException -> say(e.message)
                 else -> {
-                    Log.e("Mousepocket", "Background work failed", e)
+                    Journal.failed("work in the background", e)
                     throw e
                 }
             }
@@ -193,6 +198,7 @@ class Pocket(val context: App) {
     val alarms = Alarms(this)
     val listener by lazy { Listener(this) }
     val calendar = DeviceCalendar(this)
+    val fallback = Fallback(this)
     val updates = Updates(this)
 
     /** The files of the emblems that came with the app. */
@@ -217,6 +223,8 @@ class Pocket(val context: App) {
             }
             notices.clock(news, store.get(Keys.plan)?.value.orEmpty().associateBy { it.program.id })
         }
+        // Once the first page is up, which it isn't to wait for.
+        always.launch { context.visible.collect { if (it) always.launch { delay(2000); updates.opened() } } }
         always.launch(Dispatchers.Main) { store.watch(Keys.me).map { it?.value?.id }.distinctUntilChanged().collect { signIn.know(it) } }
         account.onSignedIn = {
             start()

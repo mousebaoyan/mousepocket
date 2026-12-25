@@ -4,12 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
-import cn.mousebaoyan.mousepocket.core.DEADLINE
-import cn.mousebaoyan.mousepocket.core.ExtraAlarm
 import cn.mousebaoyan.mousepocket.core.FloorRef
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.data.Keys
-import cn.mousebaoyan.mousepocket.data.now
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -27,15 +24,10 @@ class ActionReceiver : BroadcastReceiver() {
             when (intent.action) {
                 "applied" -> if (program != null) {
                     plans.of(program)?.let { plans.set(it.program, Stage.APPLIED) }
+                    alarms.seen(program)
                     store.remove(Keys.applying)
                     notices.cancel(tag)
                     notices.cancel("countdown")
-                }
-                "later" -> {
-                    // In two hours, or halfway to the deadline when that is sooner.
-                    val end = program?.let { plans.of(it) }?.deadline?.at
-                    if (end != null) alarms.add(ExtraAlarm(program, now() + minOf(2 * 3600L, (end - now()) / 2), DEADLINE))
-                    notices.cancel(tag)
                 }
                 "want" -> {
                     val wanted = program?.let { withTimeoutOrNull(8000) { schools.program(it) } }

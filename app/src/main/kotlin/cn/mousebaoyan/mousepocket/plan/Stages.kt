@@ -68,7 +68,7 @@ fun Pocket.want(program: Program) = signIn.then {
                 if (notices.held(Kind.DEADLINE) == null) say("提醒已开启，截止前会提醒你")
             }
             besides != null -> say(besides)
-            alarmsFor(planned, now()).isNotEmpty() -> say("已加入计划，截止前会提醒你")
+            alarmsFor(planned, now(), choices.now.rings).isNotEmpty() -> say("已加入计划，截止前会提醒你")
             end == null -> say("已加入计划。通知未注明截止时间，注明后会提醒你")
             end > now() -> say("已加入计划，${timeLeft(end, now())}后截止")
             else -> say("已加入计划")
@@ -101,7 +101,7 @@ fun StageSheet(planned: Planned, onClose: () -> Unit) {
         pocket.signIn.then { pocket.scope.launch { act() } }
     }
     Sheet(onClose, "${planned.program.school.name} ${planned.program.college.name}", full = true) {
-        for (stage in Stage.entries) SheetPick(stage.label, stage == planned.stage, { leave { pocket.plans.set(planned.program, stage) } })
+        for (stage in Stage.entries) SheetPick(stage.label, stage == planned.stage, { onClose(); if (stage != planned.stage) pocket.move(planned.program, stage, "进度已改为「${stage.label}」") })
         Rule(Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
         SheetItem(if (planned.note.isBlank()) "添加备注" else "修改备注", { noting = true }, Icons.Edit, note = planned.note.ifBlank { "仅自己可见" })
         SheetItem("移出计划", {
