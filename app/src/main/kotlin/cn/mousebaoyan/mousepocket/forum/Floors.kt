@@ -16,7 +16,7 @@ data class Floor(
     val wide: Boolean,
     /** Goes on under the same name as the one before. */
     val follows: Boolean,
-    /** Long after the one before, so when it was said comes first. */
+    /** Long after the one before, so when it was said stands beside it. */
     val timed: Boolean,
     /** Answers one that isn't right above. */
     val quotes: Boolean,

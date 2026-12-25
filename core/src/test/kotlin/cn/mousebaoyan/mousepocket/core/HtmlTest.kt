@@ -28,6 +28,14 @@ class HtmlTest {
     }
 
     @Test
+    fun `thousands of one in another are not followed all the way down`() {
+        val html = parseHtml("<strong>".repeat(7000) + "深" + "</strong>".repeat(7000) + "<p>后</p>")
+        assertEquals(201, generateSequence(html) { it.elements.firstOrNull() }.count())
+        assertEquals("深后", html.text)
+        assertEquals("p(后)", outline(html.nodes.last()))
+    }
+
+    @Test
     fun `an element knows how it was written`() {
         val inner = """<div class="math"><math>x</math></div>"""
         assertEquals(inner, parseHtml("<div>前$inner 后</div>").elements.single().first("div")?.html)

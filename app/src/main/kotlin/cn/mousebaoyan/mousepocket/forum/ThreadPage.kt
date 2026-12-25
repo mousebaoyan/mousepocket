@@ -137,8 +137,6 @@ sealed interface Piece {
     /** Of [only] the asker's, or of everyone's. */
     data class Replies(val count: Int, val only: Boolean) : Piece { override val key = "replies" }
 
-    data class Time(val at: Long, val floor: Int) : Piece { override val key = "time $floor" }
-
     data class Said(val floor: Floor) : Piece { override val key = floor.post.floor }
 
     /** A floor that hasn't been fetched yet, in the place it will have. */
@@ -155,7 +153,7 @@ private val Piece.floor get() = when (this) {
 }
 
 /** [count] is how many floors there are; of those [laid] has the parts that are here. Of [only] the asker's, none is missing. */
-private fun rowsOf(detail: ThreadDetail?, count: Int, laid: Map<Int, List<Floor>>, unsent: List<Waiting>, newFrom: Int?, byFloor: Boolean, only: Boolean, strip: Boolean, top: Boolean): List<Piece> = buildList {
+private fun rowsOf(detail: ThreadDetail?, count: Int, laid: Map<Int, List<Floor>>, unsent: List<Waiting>, newFrom: Int?, only: Boolean, strip: Boolean, top: Boolean): List<Piece> = buildList {
     add(Piece.Head)
     for (part in 0..partOf(count.coerceAtLeast(1))) {
         val floors = laid[part]
@@ -166,7 +164,6 @@ private fun rowsOf(detail: ThreadDetail?, count: Int, laid: Map<Int, List<Floor>
         for (floor in floors) {
             val first = floor.post.floor == 1
             if (floor.post.floor == newFrom) add(Piece.New)
-            if (!byFloor && !first && floor.timed && floor.blocks.isNotEmpty()) add(Piece.Time(floor.post.created_at, floor.post.floor))
             add(Piece.Said(floor))
             if (!first) continue
             if (detail?.poll != null || detail?.lottery != null) add(Piece.Card)
@@ -302,8 +299,8 @@ fun ThreadPage(screen: Screen.Thread) {
     val cohort = choices.cohort ?: currentCohort(now)
     val programs = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
     val open = remember(programs, school, now / 3600) { programs.filter { it.school.name == school?.name && it.status(now) == Status.OPEN }.sortedBy { it.closes_at } }
-    val rows = remember(thread, count, laid, unsent, newFrom, choices.byFloor, open.isEmpty()) {
-        rowsOf(thread, count, laid?.parts.orEmpty(), unsent, newFrom, choices.byFloor, onlyAsker, open.isNotEmpty(), best != null)
+    val rows = remember(thread, count, laid, unsent, newFrom, open.isEmpty()) {
+        rowsOf(thread, count, laid?.parts.orEmpty(), unsent, newFrom, onlyAsker, open.isNotEmpty(), best != null)
     }
     val ready = laid?.parts?.containsKey(partOf(start)) == true
     var placed by remember(id) { mutableStateOf(false) }
@@ -475,7 +472,6 @@ fun ThreadPage(screen: Screen.Thread) {
                             Piece.Top -> best?.let { BestCard(it, actions::jump) }
                             is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }
                             Piece.New -> NewLine()
-                            is Piece.Time -> TimeLine(row.at, now)
                             Piece.Card -> {
                                 thread?.poll?.let { poll ->
                                     PollCard(
@@ -687,7 +683,7 @@ private fun BestCard(best: Best, onJump: (Int) -> Unit) {
                     Words("• ${point.text}", style = Type.small)
                     Row(Modifier.padding(start = 9.dp), Arrangement.spacedBy(12.dp)) { for (floor in point.floors.take(4)) TextAction("$floor 楼", { onJump(floor) }) }
                 }
-                Words("AI 根据 ${best.summary.replies} 条回复生成，请以原帖为准", Modifier.padding(top = 6.dp), Type.tiny, colors.soft)
+                Words("AI 生成，请以原帖为准", Modifier.padding(top = 6.dp), Type.tiny, colors.soft)
             }
         }
         is Best.Said -> Column(modifier.clickable(onClickLabel = "跳转到本层") { onJump(best.post.floor) }.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(3.dp)) {

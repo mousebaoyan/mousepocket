@@ -6,11 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -32,6 +29,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -121,9 +121,13 @@ private fun BlockView(block: Block, style: TextStyle, all: List<Block>) {
                 }
             }
         }
-        is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.line, RoundedCornerShape(2.dp)))
-            BodyView(block.blocks, Modifier.padding(start = 10.dp), style.copy(color = colors.soft))
+        is Block.Quote -> {
+            val line = colors.line
+            // Drawn, not laid out beside it: asking how high a quote gets costs twice as much for each one inside another.
+            BodyView(
+                block.blocks, Modifier.drawBehind { drawRoundRect(line, size = Size(3.dp.toPx(), size.height), cornerRadius = CornerRadius(2.dp.toPx())) }.padding(start = 13.dp),
+                style.copy(color = colors.soft),
+            )
         }
         is Block.Callout -> Callout(block, style)
         is Block.Code -> CodeView(block)
@@ -238,7 +242,7 @@ private fun TableView(block: Block.Table, style: TextStyle) {
             .then(if (narrow) Modifier else Modifier.horizontalScroll(rememberScrollState())),
     ) {
         block.rows.forEachIndexed { r, row ->
-            Row(Modifier.height(IntrinsicSize.Min).then(if (r == 0) Modifier.background(inset) else Modifier)) {
+            Row(if (r == 0) Modifier.background(inset) else Modifier) {
                 for (c in 0 until columns) {
                     val cell = row.getOrNull(c) ?: Rich("")
                     RichText(

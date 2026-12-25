@@ -1,8 +1,8 @@
 package cn.mousebaoyan.mousepocket.core
 
-// What a floor says, as blocks the app draws itself. The forum renders and sanitizes Markdown
-// (its server/platform/markdown.ts); these are the tags its allowlist lets through, and one not
-// known here keeps its text.
+// What a floor or a college's notice says, as blocks the app draws itself. Both sites let through only
+// tags of an allowlist (鼠洞's server/platform/markdown.ts, 鼠钟's server/modules/programs/sanitize.ts):
+// these are they, and one not known here keeps its text.
 
 sealed interface Style {
     data object Bold : Style
@@ -45,7 +45,7 @@ sealed interface Block {
 /** [origin] is the forum's, for the addresses it writes without it. */
 fun parseBody(html: String, origin: String): List<Block> = Reader(origin).blocks(parseHtml(html).nodes)
 
-private val INLINE = setOf("a", "br", "code", "em", "mark", "s", "span", "strong", "sup", "img", "math", "input")
+private val INLINE = setOf("a", "b", "br", "code", "em", "i", "mark", "s", "span", "strong", "sub", "sup", "u", "img", "math", "input")
 private val MENTION = Regex(""".*/u/(\d+)""")
 
 private class Reader(private val origin: String) {
@@ -180,8 +180,8 @@ private class Reader(private val origin: String) {
     }
 
     private fun style(element: Element, pre: Boolean): Style? = when (element.name) {
-        "strong" -> Style.Bold
-        "em" -> Style.Italic
+        "strong", "b" -> Style.Bold
+        "em", "i" -> Style.Italic
         "s" -> Style.Strike
         "mark" -> Style.Mark
         "code", "math" -> if (pre) null else Style.Code

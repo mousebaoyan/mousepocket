@@ -54,6 +54,9 @@ private fun String.decoded(): String = if ('&' !in this) this else ENTITY.replac
     Regex.escapeReplacement(if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else NAMED[name] ?: found.value)
 }
 
+/** How deep one can lie in others: more than the forum nests quotes and lists. Bold in bold goes on for thousands, if someone writes it so, and reading that would overflow the stack. */
+private const val DEEPEST = 200
+
 /** One whose end hasn't come yet. */
 private class Open(val name: String, val attributes: Map<String, String>, val from: Int) {
     val nodes = mutableListOf<Node>()
@@ -80,7 +83,8 @@ fun parseHtml(html: String): Element {
                 if (name in BLOCKS && open.last().name == "p") close(open.lastIndex, tag.range.first)
                 val attributes = ATTRIBUTE.findAll(tag.groupValues[3]).associate { it.groupValues[1].lowercase() to it.groupValues.drop(2).joinToString("").decoded() }
                 // As drawings, which are written the same way, close their shapes.
-                if (name in VOID || tag.groupValues[3].endsWith("/")) open.last().nodes += Element(name, attributes, emptyList(), html, tag.range) else open += Open(name, attributes, tag.range.first)
+                if (name in VOID || tag.groupValues[3].endsWith("/")) open.last().nodes += Element(name, attributes, emptyList(), html, tag.range)
+                else if (open.size <= DEEPEST) open += Open(name, attributes, tag.range.first)
             }
         }
     }

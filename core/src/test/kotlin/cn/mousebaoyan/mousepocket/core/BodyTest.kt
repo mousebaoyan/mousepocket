@@ -126,6 +126,14 @@ class BodyTest {
     }
 
     @Test
+    fun `a college's own page says bold and italic its way, in the middle of a line too`() {
+        assertEquals(
+            listOf(Block.Paragraph(Rich("报名截止：9月1日，H2O", listOf(Span(5, 9, Style.Bold), Span(5, 9, Style.Italic))))),
+            parse("<div>报名<u>截止</u>：<i><b>9月1日</b></i>，H<sub>2</sub>O</div>"),
+        )
+    }
+
+    @Test
     fun `what isn't known keeps its words`() {
         assertEquals(listOf(Block.Paragraph(Rich("以后的新格式"))), parse("<figure><figcaption>以后的新格式</figcaption></figure>"))
     }

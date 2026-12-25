@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -24,11 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +51,7 @@ import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.REACTIONS
 import cn.mousebaoyan.mousepocket.core.Style
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.core.text
@@ -85,11 +89,6 @@ interface FloorActions {
 
 /** Who wrote a floor, towards the thread and whoever reads it, who may have asked. */
 data class Standing(val asker: Boolean, val mine: Boolean, val iAsked: Boolean = false)
-
-@Composable
-fun TimeLine(at: Long, now: Long) {
-    Words(moment(at, now), Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), Type.tiny, colors.soft, align = TextAlign.Center)
-}
 
 /** Where someone left off. */
 @Composable
@@ -130,10 +129,11 @@ fun roleName(writer: Writer): String? = when (writer.role) {
     else -> null
 }
 
-/** What someone answered, in a bubble as in a chat, one's own on the right. */
+/** What someone answered, in a bubble as in a chat, one's own on the right. Tapped, it says to the minute when. */
 @Composable
 fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActions, modifier: Modifier = Modifier) {
     val post = floor.post
+    var exact by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val like = {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -149,13 +149,14 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
                 else Avatar(post.author, FACE, Modifier.clip(CircleShape).clickable(onClickLabel = "资料卡") { actions.card(post.author) }, seed = post.thread_id)
             }
             Column(Modifier.widthIn(max = if (floor.wide) 620.dp else 300.dp).weight(1f, fill = false), horizontalAlignment = if (standing.mine) Alignment.End else Alignment.Start) {
-                if (!floor.follows) Row(Modifier.padding(bottom = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-                    if (!standing.mine) {
+                if (!floor.follows || exact) Row(Modifier.padding(bottom = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                    if (!standing.mine && !floor.follows) {
                         Words(post.author.display_name, Modifier.weight(1f, fill = false), Type.tiny, colors.soft, lines = 1)
                         if (standing.asker) Stamp("楼主", strong = true)
                         roleName(post.author)?.let { Stamp(it) }
                     }
-                    Words("${post.floor} 楼", style = Type.tiny.copy(fontSize = 11.sp), color = colors.soft.copy(alpha = 0.75f))
+                    val at = if (exact) moment(post.created_at, now()) else if (floor.timed) ago(post.created_at, now()) else null
+                    Words(listOfNotNull("${post.floor} 楼", at).joinToString("  "), style = Type.tiny.copy(fontSize = 11.sp), color = colors.soft.copy(alpha = 0.75f), lines = 1)
                 }
                 val first = if (floor.follows) 16.dp else 5.dp
                 val shape = if (standing.mine) RoundedCornerShape(16.dp, first, 16.dp, 16.dp) else RoundedCornerShape(first, 16.dp, 16.dp, 16.dp)
@@ -165,7 +166,7 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
                 CompositionLocalProvider(LocalInset provides colors.paper) {
                     Column(
                         Modifier.clip(shape).background(back)
-                            .combinedClickable(onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多")
+                            .combinedClickable(onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多") { exact = !exact }
                             .spokenAs(floor, standing, actions, like)
                             .then(if (bare) Modifier else Modifier.padding(horizontal = 13.dp, vertical = if (floor.wide) 11.dp else 8.dp)),
                     ) {
@@ -186,9 +187,12 @@ private val FACE = 34.dp
 @Composable
 private fun QuoteLine(post: Post, actions: FloorActions, modifier: Modifier = Modifier) {
     val to = post.reply_to ?: return
-    Row(modifier.height(IntrinsicSize.Min).clickable(shows = false, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(2.dp).fillMaxHeight().background(colors.teal))
-        Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 7.dp, end = 4.dp), Type.tiny, colors.soft, lines = 1)
+    val line = colors.teal
+    Row(
+        modifier.clickable(shows = false, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }.drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 9.dp, end = 4.dp), Type.tiny, colors.soft, lines = 1)
         Words(
             "对话", Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "查看对话") { actions.conversation(post) }.padding(horizontal = 8.dp, vertical = 5.dp),
             Type.tiny, colors.teal, weight = FontWeight.Medium,
@@ -327,6 +331,7 @@ private fun Block.hasLinks() = this is Block.Image || this is Block.Paragraph &&
 private fun Floor.spoken(standing: Standing): String = buildString {
     append(if (standing.mine) "我" else post.author.display_name)
     if (standing.asker) append("，楼主")
+    if (timed) append("，${ago(post.created_at, now())}")
     if (quotes) append("，回复 ${post.reply_to?.author?.display_name}")
     append("：").append(blocks.plain())
     if (post.like_count > 0) append("，${post.like_count} 个赞")

@@ -134,7 +134,7 @@ fun FloorBar(list: LazyListState, rows: List<Piece>, count: Int, now: Long, onHo
                     Piece.Card -> 260.dp.roundToPx()
                     Piece.Top -> 84.dp.roundToPx()
                     Piece.Strip, is Piece.Unsent -> 60.dp.roundToPx()
-                    is Piece.Replies, Piece.New, is Piece.Time -> 42.dp.roundToPx()
+                    is Piece.Replies, Piece.New -> 42.dp.roundToPx()
                 }
             }
         }
