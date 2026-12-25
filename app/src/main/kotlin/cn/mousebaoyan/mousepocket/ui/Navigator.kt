@@ -81,8 +81,8 @@ sealed interface Screen {
 
     @Serializable data object Coins : Screen
 
-    /** Asking 鼠钟 to watch a college, of [school] where that is known. */
-    @Serializable data class Requests(val school: String = "") : Screen
+    /** Asking 鼠钟 to watch a college, of [school] and with [site] where that is known. */
+    @Serializable data class Requests(val school: String = "", val site: String = "") : Screen
 
     /** A notice as 鼠钟 found it. */
     @Serializable data class Snapshot(val id: Int) : Screen

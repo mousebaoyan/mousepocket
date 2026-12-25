@@ -12,8 +12,8 @@ android {
         applicationId = "cn.mousebaoyan.mousepocket"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
         androidResources { localeFilters += "zh-rCN" }
         // All there are but 32-bit x86, which nothing with Android 10 has.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

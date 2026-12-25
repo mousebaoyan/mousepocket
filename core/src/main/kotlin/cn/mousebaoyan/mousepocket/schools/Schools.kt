@@ -120,7 +120,7 @@ class Schools(
     /** The colleges asked for and not watched yet, those most asked for first. */
     suspend fun requests(): List<InclusionRequest> = account.onClock { clock.get<InclusionRequests>("/inclusion-requests").items }
 
-    /** Asks for a college by the names it has, or by its ID where 鼠钟 has it on its list; [site] is a page of the school's. */
+    /** Asks for a college by the names it has, or by its ID where 鼠钟 has it on its list; [site] is the college's own, where its notices are looked for. */
     suspend fun request(school: String, college: String, site: String?) {
         val known = store.get(Keys.schools)?.value.orEmpty().find { it.name == school }
         val listed = known?.colleges?.find { it.name == college }

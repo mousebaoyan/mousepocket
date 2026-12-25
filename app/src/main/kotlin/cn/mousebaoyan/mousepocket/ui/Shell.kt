@@ -238,7 +238,7 @@ private val pages: (Screen) -> NavEntry<Screen> = entryProvider {
     entry<Screen.Join> { JoinPage() }
     entry<Screen.Badges> { BadgesPage(it.id) }
     entry<Screen.Coins> { CoinsPage() }
-    entry<Screen.Requests> { RequestsPage(it.school) }
+    entry<Screen.Requests> { RequestsPage(it) }
     entry<Screen.Snapshot> { SnapshotPage(it.id) }
     entry<Screen.Web> { WebPage(it.url) }
 }

@@ -35,6 +35,7 @@ import cn.mousebaoyan.mousepocket.ui.Item
 import cn.mousebaoyan.mousepocket.ui.Labelled
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Pill
+import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Still
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
@@ -54,14 +55,14 @@ private const val WHOLE = 4
 
 /** 求收录: which college 鼠钟 should watch next, and what others have asked for. */
 @Composable
-fun RequestsPage(start: String) {
+fun RequestsPage(screen: Screen.Requests) {
     val pocket = LocalContext.current.pocket
     val signIn = rememberSignIn()
     val focus = LocalFocusManager.current
     val places by pocket.schools.places.collectAsStateWithLifecycle()
-    val school = rememberTextFieldState(start)
+    val school = rememberTextFieldState(screen.school)
     val college = rememberTextFieldState()
-    val site = rememberTextFieldState()
+    val site = rememberTextFieldState(screen.site)
     var requests by remember { mutableStateOf<List<InclusionRequest>?>(null) }
     val refresh = rememberRefresh(Unit) { if (signIn.signedIn) requests = pocket.schools.requests() }
     val sending = rememberSending()
@@ -69,7 +70,7 @@ fun RequestsPage(start: String) {
     val lacking = when {
         name.length < WHOLE -> "请填写学校全称"
         part.length < WHOLE -> "请填写学院全称"
-        link.isNotEmpty() && siteOf(link) == null -> "请填写完整的官网链接"
+        link.isNotEmpty() && siteOf(link) == null -> "请填写完整的学院官网链接"
         else -> null
     }
     // Said once someone means to send it, and gone as soon as it is mended.
@@ -79,7 +80,9 @@ fun RequestsPage(start: String) {
         if (lacking == null) signIn.then {
             sending.go {
                 pocket.schools.request(name, part, link.ifEmpty { null }?.let(::siteOf))
+                // Another college of the same school may be next, which has a site of its own.
                 college.clearText()
+                site.clearText()
                 focus.clearFocus()
                 pocket.say("已提交，收录后会提醒你")
                 refresh.go()
@@ -101,8 +104,8 @@ fun RequestsPage(start: String) {
                                     if (meant.isNotEmpty() && places.none { it.name == name }) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (one in meant) Chip(one, false, { school.setTextAndPlaceCursorAtEnd(one) }) }
                                 }
                                 Labelled("学院全称") { Field(college, "如「计算机科学与技术学院」", Modifier.fillMaxWidth(), keys = NEXT) }
-                                Labelled("学校官网链接", optional = true) {
-                                    Field(site, "如 https://www.xidian.edu.cn", Modifier.fillMaxWidth(), keys = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), onGo = ::send)
+                                Labelled("学院官网链接", optional = true) {
+                                    Field(site, "如 https://cs.xidian.edu.cn", Modifier.fillMaxWidth(), keys = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), onGo = ::send)
                                 }
                             }
                         }
