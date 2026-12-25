@@ -39,10 +39,12 @@ import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.REACTIONS
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.data.Edit
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Ask
@@ -71,7 +73,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** What can be done to one floor: reactions to tap at once, the rest under them. */
+/** Which floor it is and when it was said, and what can be done to it: reactions to tap at once, the rest under them. */
 @Composable
 fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: FloorActions, onClose: () -> Unit, onRefresh: () -> Unit) {
     val context = LocalContext.current
@@ -86,6 +88,7 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
         pocket.act(act)
     }
     if (asking == null) Sheet(onClose, full = true) {
+        Words("${post.floor} 楼，${moment(post.created_at, now())}", Modifier.padding(horizontal = 22.dp).padding(bottom = 8.dp), Type.small, colors.soft)
         if (!mine) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.SpaceBetween) {
                 for ((key, face) in REACTIONS) {

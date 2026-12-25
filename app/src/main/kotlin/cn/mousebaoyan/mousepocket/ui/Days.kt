@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -22,14 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,13 +60,13 @@ import cn.mousebaoyan.mousepocket.core.weekday
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.remind.whenText
 import java.time.LocalDate
-import java.time.LocalTime
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.launch
 
 /** Nothing in any of the lists is from before that. */
 private val OLDEST = LocalDate.of(2024, 1, 1)
+/** How many minutes one step of the wheel is. */
+private const val STEP = 5
 private val DAY = 42.dp
 private val ROW = 40.dp
 
@@ -95,15 +94,17 @@ fun DaysPicker(before: Period, onClose: () -> Unit, onPick: (Period) -> Unit) {
 fun WhenPicker(onClose: () -> Unit, start: Long = now() + 86_400, hour: Int = 9, before: Moment? = null, onPick: (Long) -> Unit) {
     val today = rememberToday()
     var day by remember { mutableStateOf(start.beijingDay()) }
-    var time by remember { mutableStateOf(LocalTime.of(hour, 0)) }
-    val at = day.atTime(time).unix()
+    val hours = rememberLazyListState(hour)
+    val minutes = rememberLazyListState()
+    // As the wheels stand, for whoever is done before they have come to rest.
+    val at by remember { derivedStateOf { day.atTime(hours.firstVisibleItemIndex, minutes.firstVisibleItemIndex * STEP).unix() } }
     val wrong = if (at <= now()) "该时间已过" else if (before != null && at >= before.over) "请选择 ${before.text(today.year)} 之前的时间" else null
     Picking(whenText(at), onClose, { onPick(at) }, enabled = wrong == null) {
-        Month(day..day, today..(before?.day ?: today.plusYears(1)), day) { day = it }
+        Month(remember(day) { day..day }, remember(today) { today..(before?.day ?: today.plusYears(1)) }, day) { day = it }
         Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Wheel("小时", (0..23).toList(), hour) { time = time.withHour(it) }
+            Wheel("小时", hours, 24)
             Words(":", Modifier.padding(horizontal = 8.dp), Type.title)
-            Wheel("分钟", (0..55 step 5).toList(), 0) { time = time.withMinute(it) }
+            Wheel("分钟", minutes, 60 / STEP, STEP)
         }
         Words(wrong.orEmpty(), Modifier.fillMaxWidth(), Type.small, colors.clay, align = TextAlign.Center)
     }
@@ -167,24 +168,22 @@ private fun RowScope.Day(day: LocalDate, open: Boolean, today: Boolean, picked: 
 
 /** Numbers to turn, of which the one in the middle holds. */
 @Composable
-private fun Wheel(label: String, numbers: List<Int>, start: Int, onTurn: (Int) -> Unit) {
-    val list = rememberLazyListState(numbers.indexOf(start))
+private fun Wheel(label: String, list: LazyListState, count: Int, step: Int = 1) {
     val scope = rememberCoroutineScope()
     val at by remember { derivedStateOf { list.firstVisibleItemIndex } }
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress to at }.filterNot { (turning, _) -> turning }.collect { (_, at) -> onTurn(numbers[at]) } }
     Box(
         Modifier.width(76.dp).height(ROW * 3).nestedScroll(Kept).clearAndSetSemantics {
             contentDescription = label
-            stateDescription = "${numbers[at]}"
-            progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..numbers.lastIndex.toFloat(), numbers.size - 2)
-            setProgress { to -> scope.launch { list.scrollToItem(to.roundToInt().coerceIn(numbers.indices)) }; true }
+            stateDescription = "${at * step}"
+            progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..count - 1f, count - 2)
+            setProgress { to -> scope.launch { list.scrollToItem(to.roundToInt().coerceIn(0..<count)) }; true }
         },
         Alignment.Center,
     ) {
         Box(Modifier.fillMaxWidth().height(ROW).background(colors.bubble, RoundedCornerShape(12.dp)))
         LazyColumn(state = list, contentPadding = PaddingValues(vertical = ROW), verticalArrangement = Arrangement.Top, flingBehavior = rememberSnapFlingBehavior(list)) {
-            items(numbers) { number ->
-                Box(Modifier.fillMaxWidth().height(ROW), Alignment.Center) { Words("$number".padStart(2, '0'), style = Type.title.copy(fontFeatureSettings = "tnum"), color = if (number == numbers[at]) colors.ink else colors.soft) }
+            items(count) { one ->
+                Box(Modifier.fillMaxWidth().height(ROW), Alignment.Center) { Words("${one * step}".padStart(2, '0'), style = Type.title.copy(fontFeatureSettings = "tnum"), color = if (one == at) colors.ink else colors.soft) }
             }
         }
     }

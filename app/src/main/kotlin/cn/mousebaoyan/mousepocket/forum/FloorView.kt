@@ -163,7 +163,7 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
                 // Pictures alone need nothing around them.
                 val bare = !floor.quotes && floor.blocks.all { it is Block.Image }
                 val back by animateColorAsState(if (lit) colors.clayWash else if (bare) colors.paper else if (standing.mine) colors.tealWash else colors.bubble, label = "lit")
-                CompositionLocalProvider(LocalInset provides colors.paper) {
+                CompositionLocalProvider(LocalInset provides colors.paper, LocalHold provides { actions.menu(floor) }) {
                     Column(
                         Modifier.clip(shape).background(back)
                             .combinedClickable(onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多") { exact = !exact }
@@ -267,7 +267,7 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
             if (post.reply_to != null) QuoteLine(post, actions)
-            BodyView(floor.blocks)
+            CompositionLocalProvider(LocalHold provides { actions.menu(floor) }) { BodyView(floor.blocks) }
             Said(post, standing, actions)
         }
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -318,7 +318,7 @@ fun UnsentFloor(waiting: Waiting, signedIn: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** To a screen reader a bubble says who and to whom as well; a tap, which does nothing to a finger, opens what a long one does. */
+/** To a screen reader a bubble says who and to whom as well; a tap opens what a long press does, which says when, too. */
 private fun Modifier.spokenAs(floor: Floor, standing: Standing, actions: FloorActions, like: () -> Unit) = semantics {
     // Links inside are only offered while the words are the text's own.
     if (floor.blocks.none { it.hasLinks() }) contentDescription = floor.spoken(standing)

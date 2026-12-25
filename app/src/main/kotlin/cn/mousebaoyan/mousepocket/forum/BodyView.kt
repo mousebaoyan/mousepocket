@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -71,6 +72,7 @@ import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.combinedClickable
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import coil3.compose.AsyncImage
@@ -80,6 +82,9 @@ import kotlin.math.roundToInt
 val LocalInset = compositionLocalOf<Color?> { null }
 
 private val inset: Color @Composable get() = LocalInset.current ?: colors.bubble
+
+/** What a long press does around here, for a picture, which takes all presses on it, to do the same. */
+val LocalHold = compositionLocalOf<(() -> Unit)?> { null }
 
 /** How large someone likes floors, on top of the phone's own size. */
 val LocalTextScale = staticCompositionLocalOf { 1f }
@@ -283,7 +288,7 @@ private fun ImageView(block: Block.Image, all: List<Block>) {
             // A screenshot of a whole chat is shown by its top; tapping shows it all.
             Modifier.framed(ratio, if (block.width in 1..240) block.width.dp else 520.dp)
                 .clip(RoundedCornerShape(12.dp)).background(inset)
-                .clickable(onClickLabel = "查看大图") { navigator.open(Screen.Images(images, images.indexOfFirst { it.large == block.large }.coerceAtLeast(0))) },
+                .combinedClickable(onClickLabel = "查看大图", onLongClick = LocalHold.current, onLongClickLabel = "更多") { navigator.open(Screen.Images(images, images.indexOfFirst { it.large == block.large }.coerceAtLeast(0))) },
             contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
             onSuccess = { it.painter.intrinsicSize.run { if (width > 0 && height > 0) found = width / height } },
         )

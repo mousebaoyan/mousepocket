@@ -76,8 +76,10 @@ fun Modifier.clickable(enabled: Boolean = true, onClickLabel: String? = null, ro
     clicked(null, if (shows) Focused(shade) else null, enabled, onClickLabel, role, onClick = onClick).pressed(enabled, shows, shade)
 
 /** With no [onClick] a tap does nothing, and shows nothing. */
-fun Modifier.combinedClickable(shows: Boolean = true, onLongClickLabel: String? = null, onLongClick: (() -> Unit)? = null, onDoubleClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null) =
-    clickedOrHeld(null, if (shows) Focused(null) else null, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onDoubleClick = onDoubleClick, onClick = onClick ?: {}).pressed(true, shows, taps = onClick != null)
+fun Modifier.combinedClickable(
+    shows: Boolean = true, onClickLabel: String? = null, onLongClickLabel: String? = null, onLongClick: (() -> Unit)? = null, onDoubleClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null,
+) = clickedOrHeld(null, if (shows) Focused(null) else null, onClickLabel = onClickLabel, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onDoubleClick = onDoubleClick, onClick = onClick ?: {})
+    .pressed(true, shows, taps = onClick != null)
 
 fun Modifier.toggleable(value: Boolean, enabled: Boolean = true, role: Role? = null, onValueChange: (Boolean) -> Unit) =
     toggled(value, null, Focused(null), enabled, role, onValueChange).pressed(enabled)
