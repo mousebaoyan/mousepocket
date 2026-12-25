@@ -12,6 +12,11 @@ import org.junit.Test
 
 class ForumTest {
     @Test
+    fun `moderators and up aren't held by levels`() {
+        assertEquals(listOf(true, false, true), listOf(Me(1, "阿岚", role = "admin"), Me(1, "阿岚", level = 1), Me(1, "阿岚", level = 2)).map { it.reaches(2) })
+    }
+
+    @Test
     fun `a name turns nothing round that comes after it`() {
         val writer = ApiJson.decodeFromString<Writer>("""{"display_name": "小满\u2067(\u202E"}""")
         assertEquals("小满(", writer.display_name)

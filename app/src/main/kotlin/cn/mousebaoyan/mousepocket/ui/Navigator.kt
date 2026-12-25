@@ -23,6 +23,7 @@ import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.BoardRef
 import cn.mousebaoyan.mousepocket.core.Thread
+import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.me.Circle
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Notices
@@ -258,6 +259,7 @@ fun screenFor(address: String): Screen? {
             "drafts" -> Screen.Drafts
             "badges" -> Screen.Badges(id)
             "coins" -> Screen.Coins
+            "frequent" -> Screen.Threads("高频问题", view = FREQUENT, tag = url.getQueryParameter("tag"))
             "search" -> Screen.Search(url.getQueryParameter("q").orEmpty())
             "login", "settings" -> Screen.Settings()
             null -> url.getQueryParameter("tag")?.let { Screen.Threads(it, tag = it) } ?: Screen.Forum

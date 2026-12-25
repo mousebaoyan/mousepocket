@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -48,6 +47,7 @@ import cn.mousebaoyan.mousepocket.core.MySettings
 import cn.mousebaoyan.mousepocket.core.User
 import cn.mousebaoyan.mousepocket.core.UserStatus
 import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.together
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -194,9 +194,16 @@ private fun Tiles(keys: List<String?>, picked: String?, name: (String?) -> Strin
 private fun StatusSheet(now: UserStatus?, onClose: () -> Unit, onDone: (UserStatus?) -> Unit) {
     val text = rememberTextFieldState(now?.text.orEmpty())
     var face by remember { mutableStateOf(now?.emoji ?: FACES[0]) }
-    var days by remember { mutableStateOf<Int?>(null) }
-    Sheet(onClose, "状态", full = true) {
-        Column(Modifier.imePadding().padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
+    var until by remember { mutableStateOf(now?.until) }
+    // One that ends keeps doing so when only its words are changed.
+    val ends = remember { listOf("不清除" to null) + listOfNotNull(now?.until?.let { moment(it, now()) to it }) + listOf(1, 3, 7).map { "$it 天后" to now() + it * 86_400L } }
+    Sheet(onClose, "状态", foot = {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            if (now != null) Pill("清除状态", { onDone(null) }, Modifier.weight(1f), Look.QUIET, wide = true)
+            Pill("保存", { onDone(UserStatus(face, text.text.toString().trim(), until)) }, Modifier.weight(1f), enabled = text.text.isNotBlank(), wide = true)
+        }
+    }) {
+        Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 6) {
                 for (item in FACES + listOfNotNull(now?.emoji?.takeIf { it !in FACES })) Box(
                     Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (item == face) colors.tealWash else Color.Transparent).selectable(item == face, role = Role.RadioButton) { face = item }, Alignment.Center,
@@ -205,11 +212,7 @@ private fun StatusSheet(now: UserStatus?, onClose: () -> Unit, onDone: (UserStat
             Field(text, "如「夏令营冲刺中」", Modifier.fillMaxWidth(), only = InputTransformation.maxLengthTrim(30))
             Column {
                 Words("自动清除", style = Type.small, color = colors.soft)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((label, value) in listOf("不清除" to null, "1 天后" to 1, "3 天后" to 3, "7 天后" to 7)) Chip(label, days == value, { days = value }) }
-            }
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                if (now != null) Pill("清除状态", { onDone(null) }, Modifier.weight(1f), Look.QUIET, wide = true)
-                Pill("保存", { onDone(UserStatus(face, text.text.toString().trim(), days?.let { now() + it * 86_400L })) }, Modifier.weight(1f), wide = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((label, at) in ends) Chip(label, until == at, { until = at }) }
             }
         }
     }

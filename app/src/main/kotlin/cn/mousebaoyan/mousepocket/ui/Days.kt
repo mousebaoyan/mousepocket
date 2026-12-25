@@ -18,10 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -111,10 +109,8 @@ fun WhenPicker(onClose: () -> Unit, start: Long = now() + 86_400, hour: Int = 9,
 }
 
 @Composable
-private fun Picking(title: String, onClose: () -> Unit, onDone: () -> Unit, enabled: Boolean, content: @Composable ColumnScope.() -> Unit) = Sheet(onClose, title, full = true) {
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
-    Pill("确定", onDone, Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 10.dp), wide = true, enabled = enabled)
-}
+private fun Picking(title: String, onClose: () -> Unit, onDone: () -> Unit, enabled: Boolean, content: @Composable ColumnScope.() -> Unit) =
+    Sheet(onClose, title, foot = { Pill("确定", onDone, Modifier.fillMaxWidth(), wide = true, enabled = enabled) }, content = content)
 
 /** The days of a month, with others to either side. What is [picked] is one stretch, and only days that are [open] can be. */
 @Composable

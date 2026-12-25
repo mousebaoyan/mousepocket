@@ -16,8 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -37,8 +39,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -146,10 +150,11 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look:
         // On a strong colour as much ink is hardly seen.
         depth = if (look == Look.FILLED || look == Look.CLAY) 0.2f else 0.09f,
         inside = (if (wide) Modifier.fillMaxWidth().heightIn(min = 50.dp) else Modifier.heightIn(min = 34.dp)).background(if (enabled) back else back.copy(alpha = back.alpha * 0.45f)).border(1.dp, line, CircleShape)
-            .padding(horizontal = if (wide) 22.dp else 15.dp, vertical = 5.dp),
+            .padding(horizontal = if (wide) 12.dp else 15.dp, vertical = 5.dp),
     ) {
         (icon ?: Icons.Check.takeIf { look == Look.DONE })?.let { Mark(it, if (wide) 20.dp else 16.dp, front) }
-        Words(text, style = Type.button.copy(fontSize = if (wide) 16.sp else 14.sp), color = front, lines = 1)
+        // With large letters one of two side by side takes two lines.
+        Words(text, style = Type.button.copy(fontSize = if (wide) 16.sp else 14.sp, lineBreak = LineBreak.Heading), color = front, lines = if (wide) 2 else 1, align = TextAlign.Center)
     }
 }
 
@@ -468,10 +473,16 @@ fun SchoolLogo(name: String, logo: String?, size: Dp, modifier: Modifier = Modif
     }
 }
 
-/** Nothing to show, and what to do about it. */
+/** Words at the two ends of a line, or one under the other where they don't fit. */
 @Composable
-fun Blank(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}, mouse: Boolean = true) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+fun Ends(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    FlowRow(modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) { content() }
+
+/** Nothing to show, and what to do about it. Alone on a page it scrolls, so that all of it can be reached and the page pulled at; in a list that is the list's. */
+@Composable
+fun Blank(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}, mouse: Boolean = true) = BoxWithConstraints(modifier) {
+    val alone = if (constraints.hasBoundedHeight) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier
+    Column(alone.fillMaxWidth().padding(horizontal = 40.dp, vertical = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
         if (mouse) Mouse()
         // Balanced, so no single character is left on a line.
         Words(text, style = Type.small.copy(lineBreak = LineBreak.Heading), color = colors.soft, align = TextAlign.Center)

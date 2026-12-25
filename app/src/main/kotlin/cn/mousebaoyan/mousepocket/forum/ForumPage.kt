@@ -17,9 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +43,7 @@ import cn.mousebaoyan.mousepocket.core.Between
 import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
+import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.data.now
@@ -161,8 +160,8 @@ private fun ViewSheet(view: View, tag: String?, period: Period, onClose: () -> U
     val tags by rememberKept(Keys.tags)
     val typed = rememberTextFieldState()
     val query = typed.text.toString().trim()
-    Sheet(onClose, "筛选", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Sheet(onClose, "筛选") {
+        Column(Modifier.padding(horizontal = 22.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (item in View.entries) Chip(item.label, item == view, { onPick(item, tag) })
             }
@@ -205,7 +204,8 @@ fun ThreadsPage(screen: Screen.Threads) {
     val today = rememberToday()
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(title)
-        Filters { PeriodChip(period) { period = it } }
+        // Those are the ones asked lately as it is.
+        if (screen.view != FREQUENT) Filters { PeriodChip(period) { period = it } }
         ThreadListBody(ThreadQuery(screen.view, screen.board, screen.tag, period.on(today)))
     }
 }

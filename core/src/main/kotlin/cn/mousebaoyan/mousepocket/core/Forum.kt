@@ -95,6 +95,10 @@ data class Thread(
     val listed_at: Long? = null,
 )
 
+/** A question several people asked, on several days; [lead] is the first sentence of its summary. */
+@Serializable
+data class Frequent(val thread: Thread, val askers: Int, val lead: String? = null)
+
 /** How much goes on in it, weighed as the forum's own hot list does (its docs/design.md §8.9). */
 val Thread.heat: Int get() = reply_count * 2 + like_count + view_count / 20
 
@@ -188,6 +192,7 @@ data class Post(
     val html: String? = null,
     val via: String = "web",
     val reply_to: ReplyTo? = null,
+    val reply_count: Int = 0,
     val like_count: Int = 0,
     val reactions: Map<String, Int> = emptyMap(),
     val my_reaction: String? = null,
@@ -245,6 +250,9 @@ data class Me(
     val coins: Int = 0,
     val counts: MyCounts = MyCounts(),
 )
+
+/** Whether they have what a level gives; moderators and up aren't held by levels. */
+fun Me.reaches(level: Int): Boolean = this.level >= level || role in setOf("moderator", "admin", "owner")
 
 @Serializable
 data class BadgeRef(val id: Int, val name: String, val tier: String)

@@ -72,6 +72,7 @@ import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.near
 import cn.mousebaoyan.mousepocket.core.plain
+import cn.mousebaoyan.mousepocket.core.reaches
 import cn.mousebaoyan.mousepocket.core.status
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.timeLeft
@@ -83,6 +84,7 @@ import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Loading
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Press
@@ -250,6 +252,7 @@ fun ThreadPage(screen: Screen.Thread) {
     // Where it opens. Of a long thread only the parts looked at are here, and those are watched.
     val start = left.firstOrNull() ?: screen.floor ?: lastRead?.plus(1) ?: 1
     var wanted by remember(id) { mutableStateOf(setOf(0, partOf(start))) }
+    var refused by remember(id) { mutableStateOf(emptySet<Int>()) }
     var onlyAsker by rememberSaveable { mutableStateOf(false) }
     val kept = wanted.sorted().mapNotNull { part -> key(part) { rememberKept(Keys.posts(id, part)).value?.let { part to it } } }.toMap()
     val parts = kept.mapValues { it.value.value }
@@ -266,8 +269,10 @@ fun ThreadPage(screen: Screen.Thread) {
                 return@LaunchedEffect pocket.threads.refreshFloors(id, part)
             } catch (_: IOException) {
                 delay(5000)
-            } catch (_: ApiException) {
-                return@LaunchedEffect
+            } catch (e: ApiException) {
+                // For good, unless there was too much asked or something wrong there just now.
+                if (e.status != 429 && e.status < 500) return@LaunchedEffect run { refused += part }
+                delay((e.retryAfterSeconds ?: 5) * 1000)
             }
         }
     }
@@ -275,12 +280,14 @@ fun ThreadPage(screen: Screen.Thread) {
     val before = remember(id) { HashMap<Int, Pair<List<Any?>, List<Floor>>>() }
     fun lay(all: Map<Int, List<Post>>): Laid {
         var last: Floor? = null
+        fun shown(posts: List<Post>) = if (onlyAsker) posts.filter { same(it.author, thread?.author ?: posts[0].author) } else posts
         val laid = all.mapValues { (part, posts) ->
             // One nothing has changed in is as it was.
             val from = last?.takeIf { it.post.floor == part * PART }
-            val of = listOf(posts, title, onlyAsker, from?.post?.id)
+            val next = shown(all[part + 1].orEmpty().take(BELOW))
+            val of = listOf(posts, title, onlyAsker, from?.post?.id, next)
             val same = synchronized(before) { before[part] }?.takeIf { it.first == of }
-            (same?.second ?: layOut(if (onlyAsker) posts.filter { same(it.author, thread?.author ?: posts[0].author) } else posts, title, from)).also {
+            (same?.second ?: layOut(shown(posts), title, from, next)).also {
                 synchronized(before) { before[part] = of to it }
                 last = it.lastOrNull()
             }
@@ -342,7 +349,6 @@ fun ThreadPage(screen: Screen.Thread) {
             lit = null
         }
     }
-    if (signIn.signedIn && ready) TrackReading(id, list, readBefore.orEmpty()) { key -> (key as? Int)?.takeIf { laid?.parts?.containsKey(partOf(it)) == true } }
     LifecycleResumeEffect(id) {
         pocket.listener.openThread = id
         onPauseOrDispose { pocket.listener.openThread = null }
@@ -391,6 +397,7 @@ fun ThreadPage(screen: Screen.Thread) {
 
     // ---- Writing
     val paper = rememberPaper(Papers.nameOf(id)) { ReplyPaper(it, id) }
+    if (signIn.signedIn && ready) TrackReading(id, list, { paper.composer.text.text }) { key -> (key as? Int)?.takeIf { it !in readBefore.orEmpty() && laid?.parts?.containsKey(partOf(it)) == true } }
     val focus = remember { FocusRequester() }
     var following by remember { mutableStateOf(false) }
     val mayHide = thread?.my_anonymity == "optional"
@@ -464,7 +471,7 @@ fun ThreadPage(screen: Screen.Thread) {
                 if (title.isNotEmpty()) ThreadHead(title, null, now)
                 Unfetched(refresh)
             } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list), contentPadding = PaddingValues(bottom = 18.dp)) {
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list, paper.ready), contentPadding = PaddingValues(bottom = 18.dp)) {
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         when (row) {
                             Piece.Head -> ThreadHead(title, thread, now) { navigator.open(it) }
@@ -485,9 +492,9 @@ fun ThreadPage(screen: Screen.Thread) {
                                     LotteryCard(
                                         lottery, now,
                                         barred = when {
-                                            me == null || "enter_lottery" in thread.can && me!!.level >= lottery.min_level -> null
+                                            me == null || "enter_lottery" in thread.can && me!!.reaches(lottery.min_level) -> null
                                             mine(thread.author) -> "发起人不能参与自己的抽奖"
-                                            me!!.level < lottery.min_level -> "参与需要 L${lottery.min_level}，你目前是 L${me!!.level}"
+                                            !me!!.reaches(lottery.min_level) -> "参与需要 L${lottery.min_level}，你目前是 L${me!!.level}"
                                             else -> "暂时无法参与"
                                         },
                                         onEnter = { enter ->
@@ -498,6 +505,7 @@ fun ThreadPage(screen: Screen.Thread) {
                                         },
                                         onUser = { navigator.open(Screen.User(it)) },
                                         onDetails = { drawing = true },
+                                        onCancel = if ("cancel_lottery" in thread.can) ({ pocket.act { pocket.threads.cancelLottery(id) } }) else null,
                                     )
                                 }
                             }
@@ -549,17 +557,17 @@ fun ThreadPage(screen: Screen.Thread) {
         FloorMenu(floor, thread, mine(floor.post.author), actions, onClose = { menu = null }, onRefresh = refresh::go)
     }
     talk?.let { from ->
-        Sheet({ talk = null }, "对话", full = true) {
-            val part = remember(from, floors) { layOut(conversation(floors.map { it.post }, from)) }
-            // What was answered may be in a part not here yet, and that may answer another.
-            val above = part.firstOrNull()?.post?.reply_to?.floor?.let(::partOf)
-            LaunchedEffect(above) { if (above != null) wanted += above }
+        Sheet({ talk = null }, "对话", lazy = true) {
+            // Any part may have what it answers, or what answers it.
+            LaunchedEffect(partOf(count.coerceAtLeast(1))) { wanted += (0..partOf(count.coerceAtLeast(1))).toSet() }
+            val said = remember(from, parts) { layOut(conversation(parts.values.flatten(), from)) }
             LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
-                items(part, key = { it.post.floor }) { floor ->
+                items(said, key = { it.post.floor }) { floor ->
                     floor.post.gone()?.let { GoneLine(it) } ?: ChatFloor(
                         floor, Standing(asker = same(floor.post.author, thread?.author ?: floor.post.author), mine = mine(floor.post.author)), floor.post.floor == from.floor, actions,
                     )
                 }
+                if (wanted.any { it !in parts && it !in refused }) item("more") { Loading(rows = 2) }
             }
         }
     }
@@ -584,10 +592,10 @@ fun ThreadPage(screen: Screen.Thread) {
     }
 }
 
-/** What is at the foot of the list stays there as the keyboard makes it shorter, and longer again. */
+/** What is at the foot of the list stays there as the keyboard makes it shorter, and longer again; not as a draft [ready] beneath does, which comes after the floor it opens at. */
 @Composable
-private fun Modifier.standsOnItsFoot(list: LazyListState): Modifier {
-    val before = remember(list) { IntArray(2) }
+private fun Modifier.standsOnItsFoot(list: LazyListState, ready: Boolean): Modifier {
+    val before = remember(list, ready) { IntArray(2) }
     return layout { measurable, constraints ->
         val (width, height) = before
         // Turned on its side, it stays by what is at the top.

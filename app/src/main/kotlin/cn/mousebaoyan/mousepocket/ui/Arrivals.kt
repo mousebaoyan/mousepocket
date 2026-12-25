@@ -97,7 +97,7 @@ fun Shared(text: String, onClose: () -> Unit) {
         navigator.arrive(Screen.Program(only.id))
     }
     val words = text.replace(LINK, "").trim()
-    Sheet(onClose, "选择操作", full = true) {
+    Sheet(onClose, "选择操作") {
         Words(text, Modifier.padding(horizontal = 22.dp), Type.small, colors.soft, lines = 3)
         val found = programs
         when {

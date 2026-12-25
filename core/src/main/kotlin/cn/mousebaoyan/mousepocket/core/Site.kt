@@ -20,6 +20,7 @@ import kotlinx.serialization.serializer
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -75,6 +76,14 @@ class PhoneDns(private val system: Dns = Dns.SYSTEM) : Dns {
     }
 }
 
+private fun Request.Builder.ahead() = header("Sec-Purpose", "prefetch")
+
+/** While the app isn't [visible] nobody looks at what it fetches, which the sites are told too: 鼠洞 takes only what is looked at for a visit (its docs/design.md §6.8). */
+fun outOfSight(visible: () -> Boolean) = Interceptor { chain ->
+    val request = chain.request()
+    chain.proceed(if (visible() || request.method != "GET") request else request.newBuilder().ahead().build())
+}
+
 /** One of the group's sites and its API. [holds] is what of the app comes from there, for people. */
 class Site(val origin: String, val holds: String, private val client: OkHttpClient) {
     /** As sites are told apart in news, with its port when that isn't the usual one. */
@@ -111,7 +120,7 @@ class Site(val origin: String, val holds: String, private val client: OkHttpClie
     }
 
     suspend fun getText(url: HttpUrl, ahead: Boolean = false): String =
-        text(request(url).apply { if (ahead) header("Sec-Purpose", "prefetch") }.build())
+        text(request(url).apply { if (ahead) ahead() }.build())
 
     /** The answer and its tag, or null while it is still what was tagged [etag]. */
     suspend fun getUnlessSame(path: String, etag: String?, vararg query: Pair<String, Any?>): Pair<String, String?>? {

@@ -99,7 +99,29 @@ private fun SettleSheet(waiting: List<Pair<Planned, Unsettled>>, onClose: () -> 
         told = null
         at = index
     }
-    Sheet(onClose, "更新进度", full = true) {
+    Sheet(onClose, "更新进度", foot = {
+        val (planned, asked) = all[at]
+        val program = planned.program
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((label, stage) in asked.answers.reversed()) Pill(label, {
+                pocket.scope.launch { pocket.plans.set(program, stage) }
+                told = at to stage
+                if (at == all.lastIndex) pocket.say("进度已改为「${stage.label}」", "撤销") { back(all.lastIndex) }
+                next()
+            }, Modifier.weight(1f), if (stage.done) Look.QUIET else Look.FILLED, wide = true)
+        }
+        TextAction("暂不处理", {
+            pocket.choices.change { copy(putOff = putOff + (program.id to now())) }
+            told = null
+            next()
+        }, Modifier.align(Alignment.CenterHorizontally), colors.soft)
+        told?.let { (index, stage) ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                Words("${all[index].first.program.school.name}已改为「${stage.label}」", style = Type.small, color = colors.soft, lines = 1)
+                TextAction("撤销", { back(index) })
+            }
+        }
+    }) {
         AnimatedContent(at, transitionSpec = { (slideInHorizontally(quick()) { it / 4 } + fadeIn(quick())) togetherWith (slideOutHorizontally(quick()) { -it / 4 } + fadeOut(quick())) }, label = "program") { i ->
             val (planned, asked) = all[i]
             val program = planned.program
@@ -116,25 +138,6 @@ private fun SettleSheet(waiting: List<Pair<Planned, Unsettled>>, onClose: () -> 
                     Words(asked.question, style = Type.item)
                     planned.passed(asked)?.let { Words(it.text(now().beijingDay().year), style = Type.small, color = colors.soft) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for ((label, stage) in asked.answers.reversed()) Pill(label, {
-                        pocket.scope.launch { pocket.plans.set(program, stage) }
-                        told = i to stage
-                        if (i == all.lastIndex) pocket.say("进度已改为「${stage.label}」", "撤销") { back(i) }
-                        next()
-                    }, Modifier.weight(1f), if (stage.done) Look.QUIET else Look.FILLED, wide = true)
-                }
-                TextAction("暂不处理", {
-                    pocket.choices.change { copy(putOff = putOff + (program.id to now())) }
-                    told = null
-                    next()
-                }, Modifier.align(Alignment.CenterHorizontally), colors.soft)
-            }
-        }
-        told?.let { (index, stage) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                Words("${all[index].first.program.school.name}已改为「${stage.label}」", style = Type.small, color = colors.soft, lines = 1)
-                TextAction("撤销", { back(index) })
             }
         }
     }

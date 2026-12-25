@@ -61,6 +61,7 @@ import androidx.navigation3.runtime.entryProvider
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.core.Version
+import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.ForumPage
 import cn.mousebaoyan.mousepocket.forum.PreviewPage
@@ -129,6 +130,8 @@ fun Shell(arrivals: Channel<Intent>) {
         signIn.know(pocket.store.get(Keys.me)?.value?.id)
         for (intent in arrivals) {
             intent.origin?.let { pocket.usage.count("from.$it") }
+            // 鼠洞 counts how many of its mails lead someone on (its docs/design.md §8.6).
+            intent.data?.takeIf { it.isHierarchical }?.getQueryParameter("m")?.let { mail -> pocket.scope.launch { pocket.forum.write("POST", "/mail/clicks", json("mail" to mail)) } }
             navigator.receive(intent, signIn) { shared = it }
             val to = navigator.here
             if (intent.data?.fragment == Notices.APPLY && to is Screen.Program) context.goApply(to.id)

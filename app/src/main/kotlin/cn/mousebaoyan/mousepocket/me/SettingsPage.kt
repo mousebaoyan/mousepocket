@@ -400,9 +400,8 @@ private fun Who() {
     Remark(if (choices.landed) "「今天」优先显示相关的提问" else "院校页面默认只显示所选方向的项目")
     // Whoever applies follows colleges instead.
     if (choices.landed) Card { Go("熟悉的学校", { picking = true }, Icons.Cap, note = if (choices.picked.isEmpty()) "未选择" else "${choices.picked.size} 所") }
-    if (picking) Sheet({ picking = false }, "熟悉的学校", full = true) {
-        SchoolPicks(choices.picked, { name -> pocket.choices.change { copy(picked = if (name in picked) picked - name else picked + name) } }, Modifier.weight(1f, fill = false)) {}
-        Pill("完成", { picking = false }, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), wide = true)
+    if (picking) Sheet({ picking = false }, "熟悉的学校", lazy = true, foot = { Pill("完成", { picking = false }, Modifier.fillMaxWidth(), wide = true) }) {
+        SchoolPicks(choices.picked, { name -> pocket.choices.change { copy(picked = if (name in picked) picked - name else picked + name) } }) {}
     }
 }
 

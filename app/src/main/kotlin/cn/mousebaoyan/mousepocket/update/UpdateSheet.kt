@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,20 +96,18 @@ fun UpdateButton(update: Update) {
 @Composable
 fun UpdateSheet(update: Update, onLater: (() -> Unit)?) {
     val release = update.release
-    Sheet(onLater ?: {}, if (onLater == null) "需要更新才能继续使用" else "新版本 ${release?.version.orEmpty()}", full = true) {
+    Sheet(onLater, if (onLater == null) "需要更新才能继续使用" else "新版本 ${release?.version.orEmpty()}", foot = {
+        UpdateButton(update)
+        if (onLater != null) TextAction("暂不更新", onLater, Modifier.align(Alignment.CenterHorizontally), colors.soft)
+    }) {
         Words(if (onLater == null) "网站已更新，当前版本不再兼容" else "当前版本 ${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 22.dp).padding(bottom = 14.dp), Type.small, colors.soft)
-        if (release != null) Changes(release.brings(), Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp))
-        Column(Modifier.padding(horizontal = 22.dp).padding(top = 18.dp)) {
-            UpdateButton(update)
-            if (onLater != null) TextAction("暂不更新", onLater, Modifier.align(Alignment.CenterHorizontally), colors.soft)
-        }
+        if (release != null) Changes(release.brings(), Modifier.padding(horizontal = 22.dp))
     }
 }
 
 /** Once after an update: what came with all the versions since the one before. */
 @Composable
-fun NewsSheet(versions: List<Version>, onClose: () -> Unit) = Sheet(onClose, "已更新到 ${versions.first().name}", full = true) {
+fun NewsSheet(versions: List<Version>, onClose: () -> Unit) = Sheet(onClose, "已更新到 ${versions.first().name}", foot = { Pill("完成", onClose, Modifier.fillMaxWidth(), wide = true) }) {
     if (versions.size > 1) Words("以下是 ${versions.size} 个版本的更新", Modifier.padding(horizontal = 22.dp).padding(bottom = 14.dp), Type.small, colors.soft)
-    Changes(versions, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp))
-    Pill("完成", onClose, Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp), wide = true)
+    Changes(versions, Modifier.padding(horizontal = 22.dp))
 }

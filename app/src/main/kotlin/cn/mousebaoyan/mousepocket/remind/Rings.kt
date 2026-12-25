@@ -49,7 +49,7 @@ fun RingsCard() {
     }
     picking?.let { closing ->
         val (all, some) = if (closing) Rings.DEADLINE to deadline else Rings.EVENT to event
-        Sheet({ picking = null }, if (closing) "报名截止提醒" else "后续活动提醒", full = true) {
+        Sheet({ picking = null }, if (closing) "报名截止提醒" else "后续活动提醒") {
             Column(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(2.dp)) {
                 for (one in all) TickRow(one.label(closing), one in some, {
                     val now = if (one in some) some - one else some + one

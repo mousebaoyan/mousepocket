@@ -26,10 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -194,8 +192,13 @@ private fun NarrowSheet(narrow: Narrow, cohort: Int, onClose: () -> Unit, onChan
     val regions = remember(programs) { programs.map { it.college.region }.byCount() }
     val tags = remember(programs) { programs.flatMap { it.college.tags }.byCount() }
     fun Set<String>.flip(item: String) = if (item in this) this - item else this + item
-    Sheet(onClose, "筛选", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Sheet(onClose, "筛选", foot = {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Pill("清空", { onChange(Narrow()) }, Modifier.weight(1f), Look.QUIET, wide = true)
+            Pill("查看结果", onClose, Modifier.weight(1f), wide = true)
+        }
+    }) {
+        Column(Modifier.padding(horizontal = 22.dp)) {
             Heading("方向")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (d in DIRECTIONS) Chip(d, d in narrow.directions, { onChange(narrow.copy(directions = narrow.directions.flip(d))) }) }
             Heading("类型")
@@ -209,10 +212,6 @@ private fun NarrowSheet(narrow: Narrow, cohort: Int, onClose: () -> Unit, onChan
             if (tags.isNotEmpty()) {
                 Heading("学院标签")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (t in tags) Chip(t, t in narrow.tags, { onChange(narrow.copy(tags = narrow.tags.flip(t))) }) }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
-                Pill("清空", { onChange(Narrow()) }, Modifier.weight(1f), Look.QUIET, wide = true)
-                Pill("查看结果", onClose, Modifier.weight(1f), wide = true)
             }
         }
     }

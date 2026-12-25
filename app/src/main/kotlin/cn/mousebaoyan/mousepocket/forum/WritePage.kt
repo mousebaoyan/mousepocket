@@ -48,6 +48,7 @@ import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.core.mentioned
+import cn.mousebaoyan.mousepocket.core.reaches
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
@@ -172,7 +173,7 @@ fun WritePage(screen: Screen.Write) {
     // Known before a word is written, so said on the page as well.
     val barred = when {
         kind == "question" && coins == 0 -> "发布问答帖需要 1 鼠币，当前余额不足，可以改为讨论帖"
-        kind in setOf("poll", "lottery") && (me?.level ?: 0) < 2 -> "发布投票和抽奖需要 L2，你目前是 L${me?.level ?: 0}"
+        kind in setOf("poll", "lottery") && me?.reaches(2) != true -> "发布投票和抽奖需要 L2，你目前是 L${me?.level ?: 0}"
         else -> null
     }
     val lacking = barred ?: when {
@@ -247,8 +248,7 @@ fun WritePage(screen: Screen.Write) {
                 Chip(board?.name ?: "选择版块", false, { boarding = true }, icon = Icons.Down)
                 // Who wins is told to all, so nobody in a lottery is anonymous.
                 if (kind != "lottery") Chip("匿名", draft.author_anonymous || draft.anonymous_replies, { masks = true }, icon = Icons.EyeOff)
-                for (tag in shown) Chip("#$tag", true, { if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag }, icon = Icons.Close)
-                if (shown.size < 5) Chip("标签", false, { tagging = true }, icon = Icons.Plus)
+                TagChips(shown, { tag -> if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag }) { tagging = true }
             }
             FormatBar(composer)
         } }
@@ -258,10 +258,8 @@ fun WritePage(screen: Screen.Write) {
         "「${title.text.toString().ifBlank { composer.text.text.toString() }.take(40)}」。新建帖子将覆盖这份草稿", no = "新建帖子", onNo = { asking = false; start() },
     )
     if (dropping) Ask("放弃这份草稿？", "删除", { dropping = false; paper.discard(); navigator.back() }, { dropping = false }, "直接返回会保留草稿", danger = true, no = "继续编辑")
-    if (boarding) Sheet({ boarding = false }, "选择版块", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            for (item in open) SheetPick(item.name, item == board, { boarding = false; draft = draft.copy(board = item.slug) }, item.description.ifEmpty { null })
-        }
+    if (boarding) Sheet({ boarding = false }, "选择版块") {
+        for (item in open) SheetPick(item.name, item == board, { boarding = false; draft = draft.copy(board = item.slug) }, item.description.ifEmpty { null })
     }
     if (masks) Sheet({ masks = false }, "匿名") {
         Toggle("匿名发布", "显示为「匿名鼠」，发布后不能更改，管理员可查看身份", draft.author_anonymous, padding = 22.dp) { draft = draft.copy(author_anonymous = it) }
@@ -272,10 +270,11 @@ fun WritePage(screen: Screen.Write) {
 
 /** What its form still needs, for people. */
 private fun Draft.lacks(): String? = when (kind) {
-    "poll" -> "请至少填写两个选项".takeIf { poll.orDefault().options.count(String::isNotBlank) < 2 }
+    "poll" -> poll.orDefault().options.map(String::trim).filter(String::isNotEmpty).let { if (it.size < 2) "请至少填写两个选项" else "选项不能重复".takeIf { _ -> it.distinct().size < it.size } }
     "lottery" -> lottery.orDefault().let { if (it.prizes.all { prize -> prize.name.isBlank() }) "请填写奖品" else if (it.days == null && it.draws_at == null) "请选择开奖时间" else null }
     "positioning" -> positioning.orDefault().let { asked ->
-        BACKGROUND.find { asked.fields[it.key].isNullOrBlank() }?.let { "请填写「${it.label}」" } ?: "请填写目标院校".takeIf { asked.schools.all(String::isBlank) }
+        val schools = asked.schools.map(String::trim).filter(String::isNotEmpty)
+        BACKGROUND.find { asked.fields[it.key].isNullOrBlank() }?.let { "请填写「${it.label}」" } ?: if (schools.isEmpty()) "请填写目标院校" else "目标院校不能重复".takeIf { schools.distinct().size < schools.size }
     }
     else -> null
 }
@@ -343,12 +342,19 @@ private fun positioningBody(asked: DraftPositioning, schools: List<String>, text
     return listOf((listOf("| 项目 | 内容 |", "| --- | --- |") + rows).joinToString("\n"), text.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
 }
 
+/** The tags of a thread being written or changed, each let go of with a tap, and room for more. */
 @Composable
-private fun TagSheet(tags: List<Tag>, picked: List<String>, onClose: () -> Unit, onPick: (String) -> Unit) {
+fun TagChips(tags: List<String>, onDrop: (String) -> Unit, onMore: () -> Unit) {
+    for (tag in tags) Chip("#$tag", true, { onDrop(tag) }, icon = Icons.Close)
+    if (tags.size < 5) Chip("标签", false, onMore, icon = Icons.Plus)
+}
+
+@Composable
+fun TagSheet(tags: List<Tag>, picked: List<String>, onClose: () -> Unit, onPick: (String) -> Unit) {
     val typed = rememberTextFieldState()
     val query = typed.text.toString().trim()
-    Sheet(onClose, "标签，最多 5 个", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Sheet(onClose, "标签，最多 5 个", foot = { Pill("完成", onClose, Modifier.fillMaxWidth(), wide = true) }) {
+        Column(Modifier.padding(horizontal = 22.dp)) {
             Field(typed, "搜索标签", Modifier.fillMaxWidth())
             for ((kind, label) in listOf("school" to "院校", "major" to "方向", "topic" to "话题")) {
                 val found = tags.filter { it.kind == kind && it.name.contains(query, ignoreCase = true) }.take(if (query.isEmpty()) 15 else 30)

@@ -144,7 +144,7 @@ fun BadgesPage(first: Int?) {
 
 /** What a badge is for, and how far one is with it. */
 @Composable
-fun BadgeSheet(name: String, tier: String, description: String, won: Int, note: String, hidden: Boolean = false, progress: BadgeProgress? = null, onClose: () -> Unit) = Sheet(onClose, full = true) {
+fun BadgeSheet(name: String, tier: String, description: String, won: Int, note: String, hidden: Boolean = false, progress: BadgeProgress? = null, onClose: () -> Unit) = Sheet(onClose) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Medal(tier, 76.dp, won = won > 0, secret = hidden && won == 0)
         Words(name, Modifier.padding(top = 6.dp), Type.title)

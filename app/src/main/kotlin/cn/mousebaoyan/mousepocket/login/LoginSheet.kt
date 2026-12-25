@@ -6,15 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,8 +69,8 @@ fun LoginSheet(onClose: () -> Unit) {
         } catch (_: ApiException) {
         }
     }
-    Sheet(onClose, if (way == Way.JOIN) "加入鼠群" else "使用鼠洞账号登录", full = true) {
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).animateContentSize(), Arrangement.spacedBy(14.dp)) {
+    Sheet(onClose, if (way == Way.JOIN) "加入鼠群" else "使用鼠洞账号登录") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).animateContentSize(), Arrangement.spacedBy(14.dp)) {
             when (way) {
                 Way.CODE -> ByCode(onClose)
                 Way.EMAIL -> ByEmail(onClose)

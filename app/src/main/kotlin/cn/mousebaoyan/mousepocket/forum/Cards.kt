@@ -43,8 +43,10 @@ import cn.mousebaoyan.mousepocket.core.PollOption
 import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.timeLeft
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.ui.Ask
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Ends
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Look
@@ -74,14 +76,17 @@ private fun ends(at: Long?, closed: Boolean, now: Long) = when {
 fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canClose: Boolean, voting: Boolean, onVote: (List<Int>) -> Unit, onClose: () -> Unit) {
     val mine = poll.my_votes.orEmpty()
     var picked by remember(mine) { mutableStateOf(mine) }
-    val open = canVote && !poll.closed
+    val closed = poll.closed || poll.closes_at?.let { it <= now } == true
+    val open = canVote && !closed
+    var ending by remember { mutableStateOf(false) }
+    if (ending) Ask("提前结束投票？", "结束投票", { ending = false; onClose() }, { ending = false }, "结束后无法再投票", danger = true)
     Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp), Arrangement.spacedBy(9.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Ends {
             Words(
                 (if (poll.preset == "positioning") "保研定位" else if (poll.multiple) "多选" + (poll.max_choices?.let { "，最多 $it 项" } ?: "") else "单选") + if (poll.anonymous) "，匿名" else "",
                 style = Type.section,
             )
-            Words("${poll.voter_count} 人已投票，${ends(poll.closes_at, poll.closed, now)}", style = Type.tiny, color = colors.soft)
+            Words("${poll.voter_count} 人已投票，${ends(poll.closes_at, closed, now)}", style = Type.tiny, color = colors.soft)
         }
         // One at a time, as each says all that was picked.
         Still(voting) {
@@ -107,8 +112,8 @@ fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canCl
                 }
             }
         }
-        if (poll.options.any { it.votes == null } && !poll.closed) Words("投票后可查看结果", style = Type.tiny, color = colors.soft)
-        if (canClose && !poll.closed) TextAction("提前结束投票", onClose, color = colors.soft)
+        if (poll.options.any { it.votes == null } && !closed) Words("投票后可查看结果", style = Type.tiny, color = colors.soft)
+        if (canClose && !closed) TextAction("提前结束投票", { ending = true }, color = colors.soft)
     }
 }
 
@@ -178,14 +183,16 @@ private fun scale(index: Int, of: Int): Color {
     return all[if (of <= 1) 0 else (index * (all.size - 1f) / (of - 1)).roundToInt()]
 }
 
-/** [barred] is why this person can't take part. Before it is one, there are no [onDetails] to see. */
+/** [barred] is why this person can't take part. Before it is one, there are no [onDetails] to see; [onCancel] is for whoever may. */
 @Composable
-fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onDetails: (() -> Unit)?) {
+fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean) -> Unit, onUser: (Int) -> Unit, onDetails: (() -> Unit)?, onCancel: (() -> Unit)? = null) {
+    var cancelling by remember { mutableStateOf(false) }
+    if (cancelling) Ask("取消抽奖？", "取消抽奖", { cancelling = false; onCancel?.invoke() }, { cancelling = false }, "取消后不再开奖，并通知参与的人", danger = true, no = "继续抽奖")
     Column(
         Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp),
         Arrangement.spacedBy(9.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Ends {
             Words(
                 when {
                     lottery.cancelled -> "抽奖已取消"
@@ -219,6 +226,7 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
                 if (lottery.entered == true) "已参与，点击退出" else "参与抽奖",
                 { onEnter(lottery.entered != true) }, Modifier.fillMaxWidth(), if (lottery.entered == true) Look.TONAL else Look.FILLED, wide = true,
             )
+            if (onCancel != null) TextAction("取消抽奖", { cancelling = true }, color = colors.soft)
         }
     }
 }
@@ -229,7 +237,7 @@ fun DrawSheet(threadId: Int, lottery: Lottery, onUser: (Int) -> Unit, onClose: (
     val pocket = LocalContext.current.pocket
     var entries by remember { mutableStateOf<List<LotteryEntry>?>(null) }
     val refresh = rememberRefresh(threadId) { if (pocket.account.signedIn()) entries = pocket.forum.get<Items<LotteryEntry>>("/threads/$threadId/lottery/entries").items }
-    Sheet(onClose, "参与名单", full = true) {
+    Sheet(onClose, "参与名单", lazy = true) {
         LazyColumn(contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
             item("how") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

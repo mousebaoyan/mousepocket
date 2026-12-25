@@ -80,12 +80,12 @@ private fun phoneName(): String {
     return if (Build.MODEL.startsWith(maker, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}"
 }
 
-/** [seen] is told of what goes to the sites and comes back. */
-fun httpClient(sessions: Sessions, seen: Interceptor): OkHttpClient {
+/** What goes to the sites and comes back goes by [others] too. */
+fun httpClient(sessions: Sessions, vararg others: Interceptor): OkHttpClient {
     val signed = Interceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
     return OkHttpClient.Builder().dns(PhoneDns())
         .addInterceptor(signed)
-        .addInterceptor(seen)
+        .apply { others.forEach(::addInterceptor) }
         // Between redirects too, as signing in to 鼠钟 goes by several.
         .addNetworkInterceptor(sessions)
         .connectTimeout(10, TimeUnit.SECONDS)

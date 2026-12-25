@@ -36,6 +36,9 @@ import cn.mousebaoyan.mousepocket.core.User
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/** The questions asked again and again, a list of its own on the forum. */
+const val FREQUENT = "frequent"
+
 data class ThreadQuery(val view: String = "latest", val board: String? = null, val tag: String? = null, val within: Between = Between.ALL)
 
 /** Several pages in a row; [next] fetches the one after. */
@@ -83,6 +86,8 @@ object Keys {
     fun versions(id: Int) = key<List<ProgramVersion>>("versions:$id", mine = false)
     fun college(id: Int) = key<CollegePage>("college:$id")
 
+    /** What the names of all lists of threads start with. */
+    val lists = key<ThreadList>("threads:")
     fun threads(query: ThreadQuery) = key<ThreadList>(listOfNotNull("threads", query.view, query.board.orEmpty(), query.tag.orEmpty(), query.within.since, query.within.until).joinToString(":"))
     val newThreads = key<NewThreads>("new-threads")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")

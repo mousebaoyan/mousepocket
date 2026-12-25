@@ -256,20 +256,21 @@ private fun FollowSheet(school: School, directions: Set<String>, onClose: () -> 
     var picked by remember {
         mutableStateOf(before.ifEmpty { school.suiting(directions).mapTo(HashSet()) { it.id } }.toSet())
     }
-    Sheet(onClose, "选择关注的学院", full = true) {
-        Words("学院发布报名、延期或名单通知时会提醒你", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
-        LazyColumn(Modifier.weight(1f, fill = false)) {
+    Sheet(onClose, "选择关注的学院", lazy = true, foot = {
+        Pill(if (picked.isNotEmpty()) "关注所选的 ${picked.size} 个" else if (before.isEmpty()) "暂不关注" else "取消全部关注", {
+            onClose()
+            pocket.scope.launch { for (college in school.colleges) if ((college.id in picked) != (college.id in before)) pocket.schools.follow(school, college.id, college.id in picked) }
+            if (picked.isNotEmpty()) pocket.asking.value = Kind.COLLEGE
+        }, Modifier.fillMaxWidth(), wide = true)
+    }) {
+        LazyColumn {
+            item { Words("学院发布报名、延期或名单通知时会提醒你", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft) }
             items(school.colleges, key = { it.id }) { college ->
                 val on = college.id in picked
                 val about = if (college.kind == "graduate_school") "全校通知" else college.directions.joinToString("、")
                 TickRow(college.name, on, { picked = if (on) picked - college.id else picked + college.id }, note = about.ifEmpty { null })
             }
         }
-        Pill(if (picked.isNotEmpty()) "关注所选的 ${picked.size} 个" else if (before.isEmpty()) "暂不关注" else "取消全部关注", {
-            onClose()
-            pocket.scope.launch { for (college in school.colleges) if ((college.id in picked) != (college.id in before)) pocket.schools.follow(school, college.id, college.id in picked) }
-            if (picked.isNotEmpty()) pocket.asking.value = Kind.COLLEGE
-        }, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), wide = true)
     }
 }
 
@@ -354,9 +355,9 @@ fun CollegeScreen(screen: Screen.College) {
         }
         AskThem(place, "${place?.name.orEmpty()}${page.name}")
     }
-    if (tagging && page != null) Sheet({ tagging = false }, "贴标签", full = true) {
-        Words("选择符合你印象的标签", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
-        LazyColumn(Modifier.weight(1f, fill = false)) {
+    if (tagging && page != null) Sheet({ tagging = false }, "贴标签", lazy = true) {
+        LazyColumn {
+            item { Words("选择符合你印象的标签", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft) }
             items(page.tag_counts, key = { it.id }) { tag -> TickRow(tag.name, tag.mine, { pocket.scope.launch { pocket.schools.tag(id, tag, !tag.mine) } }, note = tag.description.ifEmpty { null }, about = tag.count.takeIf { it > 0 }?.let { "$it 人" }) }
         }
     }

@@ -157,7 +157,7 @@ private fun Article(path: String, title: String, html: String?, refresh: Refresh
             }
         }
     }
-    if (contents) Sheet({ contents = false }, "目录") {
+    if (contents) Sheet({ contents = false }, "目录", lazy = true) {
         LazyColumn {
             items(headings, { it.first }) { (at, heading) ->
                 Words(

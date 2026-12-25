@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -85,7 +88,9 @@ fun JoinChoices(modifier: Modifier = Modifier) {
 fun JoinPage() {
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar("加入鼠群")
-        Card { Cell { JoinChoices() } }
-        Words("其他院校的同学可以同时加入两个群", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), Type.small, colors.soft)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            Card { Cell { JoinChoices() } }
+            Words("其他院校的同学可以同时加入两个群", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), Type.small, colors.soft)
+        }
     }
 }

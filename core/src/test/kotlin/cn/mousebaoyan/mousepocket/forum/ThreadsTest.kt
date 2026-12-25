@@ -3,18 +3,23 @@ package cn.mousebaoyan.mousepocket.forum
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.BoardRef
+import cn.mousebaoyan.mousepocket.core.Frequent
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Me
+import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.FakeSite
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.MemoryDb
 import cn.mousebaoyan.mousepocket.data.Stay
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.ThreadList
+import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.quiet
 import kotlinx.coroutines.CoroutineScope
@@ -41,12 +46,16 @@ class ThreadsTest {
     private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, Writer(1, "阿岚"), html = "<p>$floor$body</p>", created_at = floor.toLong())
     private val detail get() = ThreadDetail(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), url = "/t/5", floor_count = floors, reply_count = floors - 1)
     private var closed = false
+    private var listed = Page<Thread>(emptyList(), null)
     /** The forum has moved on from what the app knows of a floor. */
     private var ahead = false
     private val forum = FakeSite("讨论") { what, _ ->
         when {
             closed -> 401 to """{"error":{"code":"login_required","message":"仅成员可查看，请先登录"}}"""
             what == "GET /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail)
+            what == "PATCH /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail.copy(title = "还能去吗"))
+            what.startsWith("GET /threads?") -> 200 to ApiJson.encodeToString(listed)
+            what == "GET /threads/frequent" -> 200 to ApiJson.encodeToString(Page(listOf(Frequent(Thread(THREAD, detail.board, title = detail.title), 4, "先看名额")), null))
             what.startsWith("GET /threads/$THREAD/posts") -> {
                 meanwhile?.also { meanwhile = null }?.invoke()
                 val (after, limit) = Regex("after=(\\d+)&limit=(\\d+)").find(what)!!.destructured
@@ -83,6 +92,46 @@ class ThreadsTest {
         threads.refreshFloors(THREAD, 2)
         assertEquals((201..250).toList(), kept(2))
         assertNull(kept(1))
+    }
+
+    @Test
+    fun `a new title is there wherever the thread is listed and changes nothing else of it, and deleted it is off the lists`() = test {
+        val mine = detail.copy(read_floors = listOf(listOf(1, 9)), bookmarked = true, floor_count = 300)
+        store.put(Keys.thread(THREAD), mine)
+        val lists = listOf(ThreadQuery(), ThreadQuery("hot", board = "qa")).map(Keys::threads)
+        for (list in lists) store.put(list, ThreadList(listOf(Thread(THREAD, mine.board, title = mine.title), Thread(6, mine.board, title = "另一个")), null))
+        threads.rename(THREAD, "还能去吗", emptyList())
+        assertEquals(mine.copy(title = "还能去吗"), store.get(Keys.thread(THREAD))!!.value)
+        for (list in lists) assertEquals(listOf("还能去吗", "另一个"), store.get(list)!!.value.items.map { it.title })
+        threads.delete(post(1))
+        for (list in lists) assertEquals(listOf("另一个"), store.get(list)!!.value.items.map { it.title })
+    }
+
+    @Test
+    fun `under a new first page stay the ones after it, without those gone since`() = test {
+        fun some(ids: IntRange, pinned: Int = 0) = ids.map { Thread(it, detail.board, title = "$it", pinned = pinned, last_post_at = 1000L - it) }
+        suspend fun shown() = store.get(Keys.threads(ThreadQuery()))!!.value.items.map { it.id }
+        store.put(Keys.threads(ThreadQuery()), ThreadList(some(1..1, pinned = 1) + some(10..20), "next"))
+        // The eleventh was taken away, and the ninth is new.
+        listed = Page(some(1..1, pinned = 1) + some(9..10) + some(12..13), "second")
+        threads.refresh(ThreadQuery(), reading = Int.MAX_VALUE)
+        assertEquals(listOf(1, 9, 10) + (12..20), shown())
+        // Nothing in common but what is always at the top: there may be others between them.
+        listed = Page(some(1..1, pinned = 1) + some(2..5), "second")
+        threads.refresh(ThreadQuery(), reading = Int.MAX_VALUE)
+        assertEquals(listOf(1) + (2..5), shown())
+        // All there are.
+        store.put(Keys.threads(ThreadQuery()), ThreadList(some(2..8), null))
+        listed = Page(some(2..6), null)
+        threads.refresh(ThreadQuery(), reading = Int.MAX_VALUE)
+        assertEquals((2..6).toList(), shown())
+    }
+
+    @Test
+    fun `the questions asked again and again are a list like any other, which says how many asked`() = test {
+        val query = ThreadQuery(FREQUENT)
+        threads.refresh(query)
+        assertEquals(listOf("4 人问过，先看名额"), store.get(Keys.threads(query))!!.value.items.map { it.line?.text })
     }
 
     @Test

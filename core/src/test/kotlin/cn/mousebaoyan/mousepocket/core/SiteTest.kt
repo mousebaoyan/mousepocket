@@ -58,6 +58,18 @@ class SiteTest {
     }
 
     @Test
+    fun `what the app fetches while it isn't on the screen says that nobody looks, and what someone does there doesn't`() = runTest {
+        var visible = false
+        val site = Site(site.origin, "讨论", OkHttpClient.Builder().addInterceptor(outOfSight { visible }).build())
+        repeat(3) { answer(200, """{"items":[]}""") }
+        site.get<Items<Tag>>("/notifications")
+        site.write("POST", "/threads/7/posts")
+        visible = true
+        site.get<Items<Tag>>("/notifications")
+        assertEquals(listOf("prefetch", null, null), List(3) { server.takeRequest().headers["Sec-Purpose"] })
+    }
+
+    @Test
     fun `an error says why in the site's words`() = runTest {
         answer(429, """{"error":{"code":"rate_limited","message":"慢一点"}}""", "Retry-After" to "30")
         val error = runCatching { site.get<Page<Tag>>("/tags") }.exceptionOrNull() as ApiException

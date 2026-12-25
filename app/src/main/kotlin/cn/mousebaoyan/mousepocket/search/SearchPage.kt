@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +69,7 @@ import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.find
 import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.core.reads
+import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.Starter
@@ -241,7 +244,7 @@ fun SearchPage(screen: Screen.Search) {
             error?.let { item("error") { Words(it, Modifier.padding(EDGE), Type.small, colors.soft) } }
             if (!signIn.signedIn) item("members") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Words("登录后可搜索帖子和群友", style = Type.small, color = colors.soft)
+                    Words("登录后可搜索帖子和群友", Modifier.weight(1f), Type.small, colors.soft)
                     Pill("登录", { signIn.then {} }, look = Look.TONAL)
                 }
             }
@@ -277,7 +280,7 @@ fun SearchPage(screen: Screen.Search) {
                 if (answer != null && threads.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
             } else item("ask") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", style = Type.small, color = colors.soft)
+                    Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
                     Pill("发帖提问", {
                         // Schools and directions recognised become the question's tags.
                         val about = places.mentioned(query).mapNotNull { it.tag?.name }.take(3)
@@ -349,12 +352,14 @@ private fun Before(searches: List<String>, mine: List<String>, places: List<Plac
     val pocket = context.pocket
     val navigator = LocalNavigator.current
     val link = remember { context.hasLink() }
-    Column {
+    val signIn = rememberSignIn()
+    Column(Modifier.verticalScroll(rememberScrollState())) {
         // Reading what was copied shows a notice, so only when asked to.
         if (link) Card { Go("打开已复制的链接", {
             val url = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { Regex("https?://\\S+").find(it)?.value }
             if (url != null) navigator.openLink(context, url)
         }, Icons.Link) }
+        Card { Go("高频问题", { signIn.then { navigator.open(Screen.Threads("高频问题", view = FREQUENT)) } }, Icons.Bubble, Tone.SUN, about = "提问前可先查看是否已有答案") }
         if (searches.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = SIDE + 10.dp, top = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Words("最近搜索", Modifier.semantics { heading() }, Type.section)

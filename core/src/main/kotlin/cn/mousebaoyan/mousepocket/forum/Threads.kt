@@ -4,6 +4,7 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Board
 import cn.mousebaoyan.mousepocket.core.FloorRef
+import cn.mousebaoyan.mousepocket.core.Frequent
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Lottery
 import cn.mousebaoyan.mousepocket.core.NewThreads
@@ -14,8 +15,11 @@ import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.ThreadLine
+import cn.mousebaoyan.mousepocket.core.ThreadRef
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
@@ -55,11 +59,12 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     suspend fun refresh(query: ThreadQuery, reading: Int = 0) {
         sync.fetch(false, ask = { fetch(query, null) }) { page ->
             val new = page.items.associateBy { it.id }
-            // Only where the two meet, or some would be missing between them.
-            val old = get(Keys.threads(query))?.value?.takeIf { list -> reading >= page.items.size && list.items.any { new[it.id]?.last_post_at == it.last_post_at } }
-            put(Keys.threads(query), if (old == null) ThreadList(page.items, page.next_cursor) else ThreadList(page.items + old.items.filter { it.id !in new }, old.next))
+            val old = get(Keys.threads(query))?.value?.takeIf { page.next_cursor != null && reading >= page.items.size }
+            // Only where the two meet, or some would be missing between them; those at the top always do. What isn't there any more above that is gone.
+            val met = old?.items?.indexOfLast { it.pinned == 0 && new[it.id]?.last_post_at == it.last_post_at } ?: -1
+            put(Keys.threads(query), if (met < 0) ThreadList(page.items, page.next_cursor) else ThreadList(page.items + old!!.items.drop(met + 1).filter { it.id !in new }, old.next))
         }
-        store.trim("threads:", LISTS_KEPT)
+        store.trim(Keys.lists.name, LISTS_KEPT)
     }
 
     suspend fun more(query: ThreadQuery) {
@@ -76,7 +81,10 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     }
 
     private suspend fun fetch(query: ThreadQuery, cursor: String?): Page<Thread> =
-        forum.get(
+        if (query.view == FREQUENT) {
+            val page = forum.get<Page<Frequent>>("/threads/frequent", "tag" to query.tag, "cursor" to cursor)
+            Page(page.items.map { it.thread.copy(line = ThreadLine(FREQUENT, listOfNotNull("${it.askers} 人问过", it.lead).joinToString("，"))) }, page.next_cursor)
+        } else forum.get(
             "/threads", "view" to query.view, "board" to query.board, "tag" to query.tag, "since" to query.within.since, "until" to query.within.until,
             "cursor" to cursor, "lines" to true,
         )
@@ -260,10 +268,12 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         store.take(ask = tell) { answer -> update(Keys.thread(threadId)) { it.copy(poll = ApiJson.decodeFromString<Poll?>(answer)) } }
     }
 
-    suspend fun enterLottery(threadId: Int, enter: Boolean) {
-        store.take(ask = { forum.write(if (enter) "PUT" else "DELETE", "/threads/$threadId/lottery/entry") }) { answer ->
-            update(Keys.thread(threadId)) { it.copy(lottery = ApiJson.decodeFromString<Lottery?>(answer)) }
-        }
+    suspend fun enterLottery(threadId: Int, enter: Boolean) = lottery(threadId) { forum.write(if (enter) "PUT" else "DELETE", "/threads/$threadId/lottery/entry") }
+
+    suspend fun cancelLottery(threadId: Int) = lottery(threadId) { forum.write("POST", "/threads/$threadId/lottery/cancel") }
+
+    private suspend fun lottery(threadId: Int, tell: suspend () -> String) {
+        store.take(ask = tell) { answer -> update(Keys.thread(threadId)) { it.copy(lottery = ApiJson.decodeFromString<Lottery?>(answer)) } }
     }
 
     suspend fun accept(post: Post, on: Boolean) {
@@ -273,6 +283,28 @@ class Threads(private val store: Store, private val forum: Site, private val syn
             update(Keys.thread(post.thread_id)) { new.copy(bookmarked = it.bookmarked, notify_level = it.notify_level, read_floors = it.read_floors) }
             change(post) { it.copy(accepted = on) }
         }
+    }
+
+    /** Under its new title and tags at once wherever it is listed. */
+    suspend fun rename(id: Int, title: String, tags: List<String>) {
+        store.take(ask = { forum.write("PATCH", "/threads/$id", json("title" to title, "tags" to tags)) }) { answer ->
+            val new = ApiJson.decodeFromString<ThreadDetail>(answer)
+            update(Keys.thread(id)) { it.copy(title = new.title, tags = new.tags) }
+            relist(id) { it.copy(title = new.title, tags = new.tags) }
+            update(Keys.drafts) { all -> all.map { if (it.thread?.id == id) it.copy(thread = ThreadRef(id, new.title)) else it } }
+        }
+    }
+
+    /** Changes a thread wherever it is listed, or takes it off the lists. */
+    private fun Store.Turn.relist(id: Int, change: (Thread) -> Thread?) {
+        fun List<Thread>.changed() = mapNotNull { if (it.id == id) change(it) else it }
+        updateAll(Keys.lists) { it.copy(items = it.items.changed()) }
+        update(Keys.newThreads) { it.copy(items = it.items.changed()) }
+    }
+
+    /** It is out, and at the top of the lists it was written from, which stay as far as they went. */
+    suspend fun published(thread: ThreadDetail) {
+        for (query in listOf(ThreadQuery(), ThreadQuery(board = thread.board.slug))) if (store.get(Keys.threads(query)) != null) refresh(query, reading = Int.MAX_VALUE)
     }
 
     suspend fun edit(post: Post, markdown: String) {
@@ -288,7 +320,10 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     suspend fun markdownOf(post: Post): String = forum.get<Source>("/posts/${post.id}", "body" to "markdown").body
 
     suspend fun delete(post: Post) {
-        store.take(ask = { forum.write("DELETE", if (post.floor == 1) "/threads/${post.thread_id}" else "/posts/${post.id}") }) { change(post) { it.copy(deleted = true, html = null) } }
+        store.take(ask = { forum.write("DELETE", if (post.floor == 1) "/threads/${post.thread_id}" else "/posts/${post.id}") }) {
+            change(post) { it.copy(deleted = true, html = null) }
+            if (post.floor == 1) relist(post.thread_id) { null }
+        }
     }
 
     suspend fun report(post: Post, reason: String) {

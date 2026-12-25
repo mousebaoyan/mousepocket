@@ -331,6 +331,12 @@
       }
     },
     {
+      "call": "POST /mail/clicks",
+      "body": {
+        "mail": "string"
+      }
+    },
+    {
       "call": "GET /stream",
       "query": {
         "app": "true"
@@ -376,6 +382,19 @@
         "since": "integer"
       },
       "answer": "NewThreads"
+    },
+    {
+      "call": "GET /threads/frequent",
+      "query": {
+        "tag?": "string",
+        "cursor?": "string"
+      },
+      "answer": {
+        "items": [
+          "Frequent"
+        ],
+        "next_cursor?": "string"
+      }
     },
     {
       "call": "POST /threads",
@@ -477,6 +496,16 @@
       "answer": "ThreadDetail"
     },
     {
+      "call": "PATCH /threads/{}",
+      "body": {
+        "title": "string",
+        "tags": [
+          "string"
+        ]
+      },
+      "answer": "ThreadDetail"
+    },
+    {
       "call": "DELETE /threads/{}"
     },
     {
@@ -547,6 +576,10 @@
     },
     {
       "call": "DELETE /threads/{}/lottery/entry",
+      "answer?": "Lottery"
+    },
+    {
+      "call": "POST /threads/{}/lottery/cancel",
       "answer?": "Lottery"
     },
     {
@@ -917,6 +950,11 @@
       "key": "string",
       "moving?": "boolean"
     },
+    "Frequent": {
+      "thread": "Thread",
+      "askers": "integer",
+      "lead?": "string"
+    },
     "LevelItem": {
       "key": "string",
       "label": "string",
@@ -1075,6 +1113,7 @@
       "html?": "string",
       "via?": "string",
       "reply_to?": "ReplyTo",
+      "reply_count?": "integer",
       "like_count?": "integer",
       "reactions?": {
         "*": "integer"

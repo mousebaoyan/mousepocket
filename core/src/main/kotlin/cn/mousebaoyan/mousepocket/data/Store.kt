@@ -169,6 +169,10 @@ class Store(private val db: Db, private val always: CoroutineScope, private val 
             if (new != old.value) put(key, new, old.tag, old.at)
         }
 
+        /** Each of those whose names start with that of [first]. */
+        fun <T> updateAll(first: Key<T>, change: (T) -> T) =
+            db.rows("SELECT name FROM kept WHERE name GLOB ?", "${first.name}*") { it.text(0)!! }.forEach { update(Key(it, first.mine, first.serializer), change = change) }
+
         fun remove(key: Key<*>) {
             db.run("DELETE FROM kept WHERE name = ?", key.name)
             gone(key.name)

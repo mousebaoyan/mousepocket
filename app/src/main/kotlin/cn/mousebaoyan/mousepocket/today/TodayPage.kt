@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -106,6 +107,7 @@ import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.CARD
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Ends
 import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
@@ -442,7 +444,7 @@ private fun LazyListScope.todo(agenda: List<Due>, now: Long, today: LocalDate, o
     val ending = near.filter { it.moment.isDeadline && it.moment.day <= today }
     if (ending.isNotEmpty()) item("due") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(CARD).background(colors.clayWash).padding(top = 12.dp, bottom = 5.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), Arrangement.SpaceBetween) {
+            Ends(Modifier.padding(horizontal = EDGE)) {
                 Words("今天截止", Modifier.semantics { heading() }, Type.section, colors.clay)
                 Words("还有 ${timeLeft(ending.first().moment.at, now)}", style = Type.section, color = colors.clay)
             }
@@ -486,7 +488,8 @@ private fun DueRow(due: Due, now: Long, onOpen: (Int) -> Unit, plain: Boolean = 
                 Words(program.school.name, style = Type.item, lines = 1)
                 Words("${program.college.name} ${if (applying) KINDS[program.kind].orEmpty() else due.moment.label}", style = Type.small, color = colors.soft, lines = 1)
             }
-            if (applying) due.planned.detail?.applyUrl?.let { url -> Pill("前往报名", { context.goApply(due.planned, url) }, look = if (plain) Look.TONAL else Look.CLAY) }
+            // With the largest letters it would leave no room for the name; the program's page has it too.
+            if (applying && LocalDensity.current.fontScale < 1.6f) due.planned.detail?.applyUrl?.let { url -> Pill("前往报名", { context.goApply(due.planned, url) }, look = if (plain) Look.TONAL else Look.CLAY) }
         }
     }
 }

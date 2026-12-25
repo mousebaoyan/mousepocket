@@ -4,20 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,10 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.Post
@@ -48,10 +48,12 @@ import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Ask
+import cn.mousebaoyan.mousepocket.ui.AskBox
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Loading
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Say
 import cn.mousebaoyan.mousepocket.ui.Sending
@@ -87,16 +89,18 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
         onClose()
         pocket.act(act)
     }
-    if (asking == null) Sheet(onClose, full = true) {
+    if (asking == null) Sheet(onClose) {
         Words("${post.floor} 楼，${moment(post.created_at, now())}", Modifier.padding(horizontal = 22.dp).padding(bottom = 8.dp), Type.small, colors.soft)
         if (!mine) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.SpaceBetween) {
+                // Ten side by side have no room to grow with the letters.
+                val size = with(LocalDensity.current) { 21.dp.toSp() }
                 for ((key, face) in REACTIONS) {
                     Box(
                         Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(if (post.my_reaction == key) colors.tealWash else colors.paper)
                             .clickable(role = Role.Button, onClickLabel = key) { onClose(); actions.react(post, key) },
                         Alignment.Center,
-                    ) { Words(face, style = Type.title.copy(fontSize = 21.sp)) }
+                    ) { Words(face, style = Type.title.copy(fontSize = size)) }
                 }
             }
             Rule(Modifier.padding(vertical = 6.dp))
@@ -121,10 +125,7 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
             val sending = rememberSending()
             Typing("举报", "请说明原因", "", 200, onClose, sending = sending) { reason -> sending.go { pocket.threads.report(post, reason); pocket.say("举报已提交，版主会尽快处理"); onClose() } }
         }
-        "select" -> AlertDialog(
-            onClose, { Say("关闭", onClose) }, containerColor = colors.paper,
-            text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Words(floor.blocks.plain()) } },
-        )
+        "select" -> AskBox(onClose, { Say("关闭", onClose) }) { SelectionContainer { Words(floor.blocks.plain()) } }
         "edit" -> EditFloor(post, onClose)
     }
 }
@@ -155,22 +156,15 @@ fun Typing(title: String, hint: String, start: String, most: Int, onClose: () ->
     // An emoji is one, however many pieces it is written with.
     val length = text.codePointCount(0, text.length)
     val ready = text.isNotBlank() && length <= most && sending?.busy != true
-    AlertDialog(
-        onClose, { Say(if (sending?.busy == true) "正在提交" else "确定", { onDone(text.trim()) }, enabled = ready) },
-        dismissButton = {
-            extra?.let { (label, act) -> Say(label, act, colors.clay) }
-            Say("取消", onClose, colors.soft)
-        },
-        title = { Words(title, style = Type.title) },
-        text = {
-            Column {
-                Still(sending?.busy == true) { Field(state, hint, lines = if (most <= 40) 1 else 4, shape = RoundedCornerShape(16.dp)) }
-                Words("$length / $most", Modifier.padding(top = 4.dp), Type.tiny, if (length > most) colors.clay else colors.soft)
-                sending?.error?.let { Words(it, Modifier.padding(top = 4.dp), Type.small, colors.red) }
-            }
-        },
-        containerColor = colors.paper,
-    )
+    AskBox(onClose, {
+        extra?.let { (label, act) -> Say(label, act, colors.clay) }
+        Say("取消", onClose, colors.soft)
+        Say(if (sending?.busy == true) "正在提交" else "确定", { onDone(text.trim()) }, enabled = ready)
+    }, title) {
+        Still(sending?.busy == true) { Field(state, hint, lines = if (most <= 40) 1 else 4, shape = RoundedCornerShape(16.dp)) }
+        Words("$length / $most", Modifier.padding(top = 4.dp), Type.tiny, if (length > most) colors.clay else colors.soft)
+        sending?.error?.let { Words(it, Modifier.padding(top = 4.dp), Type.small, colors.red) }
+    }
 }
 
 @Composable
@@ -183,12 +177,13 @@ fun ThreadMenu(id: Int, thread: ThreadDetail?, onlyAsker: Boolean, onOnlyAsker: 
     var page by remember { mutableStateOf<String?>(null) }
     val link = thread?.url ?: "${BuildConfig.FORUM}/t/$id"
     when (page) {
-        null -> Sheet(onClose, full = true) {
+        null -> Sheet(onClose) {
             SheetItem(if (thread?.bookmarked == true) "取消收藏" else "收藏", { signIn.then { pocket.scope.launch { pocket.threads.bookmark(id, thread?.bookmarked != true) } }; onClose() }, if (thread?.bookmarked == true) Icons.StarFilled else Icons.Star)
             SheetItem("提醒", { signIn.then { page = "notify" } }, Icons.Bell, note = LEVELS[thread?.notify_level]?.first)
             SheetItem("只看楼主", { onOnlyAsker(!onlyAsker); onClose() }, Icons.Person, on = onlyAsker)
             SheetItem("按楼层显示", { pocket.choices.change { copy(byFloor = !byFloor) }; onClose() }, Icons.Filter, note = "逐层排列，不使用气泡", on = choices.byFloor)
             SheetItem("跳转到指定楼层", { page = "jump" }, Icons.Down, note = "共 $last 楼")
+            if ("edit" in thread?.can.orEmpty()) SheetItem("修改标题和标签", { page = "title" }, Icons.Edit)
             SheetItem("生成图片", onShare, Icons.Image, note = "选择楼层，生成图片")
             SheetItem("分享", {
                 onClose()
@@ -205,15 +200,43 @@ fun ThreadMenu(id: Int, thread: ThreadDetail?, onlyAsker: Boolean, onOnlyAsker: 
                 }, note = about.second, on = thread?.notify_level == level)
             }
         }
+        "title" -> thread?.let { TitleSheet(it, onClose) }
         "jump" -> {
             val state = rememberTextFieldState()
             val floor = state.text.toString().toIntOrNull()?.takeIf { it in 1..last }
-            AlertDialog(
-                onClose, { Say("跳转", { floor?.let(onJump) }, enabled = floor != null) },
-                title = { Words("跳转到指定楼层", style = Type.title) }, text = { Field(state, "1 至 $last", keys = KeyboardOptions(keyboardType = KeyboardType.Number)) }, containerColor = colors.paper,
-            )
+            AskBox(onClose, { Say("跳转", { floor?.let(onJump) }, enabled = floor != null) }, "跳转到指定楼层") { Field(state, "1 至 $last", keys = KeyboardOptions(keyboardType = KeyboardType.Number)) }
         }
     }
+}
+
+/** What a thread goes by in lists, for whoever may change it. */
+@Composable
+private fun TitleSheet(thread: ThreadDetail, onClose: () -> Unit) {
+    val pocket = LocalContext.current.pocket
+    val all by rememberKept(Keys.tags)
+    val typed = rememberTextFieldState(thread.title)
+    val title = typed.text.toString().trim()
+    var tags by remember { mutableStateOf(thread.tags) }
+    var tagging by remember { mutableStateOf(false) }
+    val sending = rememberSending()
+    Sheet(onClose, "修改标题和标签", foot = {
+        sending.error?.let { Words(it, Modifier.padding(bottom = 10.dp), Type.small, colors.red) }
+        Pill(if (sending.busy) "正在保存" else "保存", {
+            sending.go {
+                pocket.threads.rename(thread.id, title, tags)
+                pocket.say("标题和标签已保存")
+                onClose()
+            }
+        }, Modifier.fillMaxWidth(), enabled = title.length >= 4 && (title != thread.title || tags != thread.tags) && !sending.busy, wide = true)
+    }) {
+        Still(sending.busy) {
+            Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
+                Field(typed, "标题", Modifier.fillMaxWidth(), lines = 3, shape = RoundedCornerShape(16.dp), only = InputTransformation.maxLengthTrim(80))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TagChips(tags, { tags = tags - it }) { tagging = true } }
+            }
+        }
+    }
+    if (tagging) TagSheet(all?.value.orEmpty(), tags, { tagging = false }) { tag -> tags = if (tag in tags) tags - tag else tags + tag }
 }
 
 private val LEVELS = mapOf(
@@ -233,12 +256,12 @@ fun ThreadPreview(thread: Thread, onClose: () -> Unit) {
     val seen by rememberKept(Keys.seen)
     LaunchedEffect(thread.id) { pocket.threads.look(thread) }
     val floors = remember(posts) { posts?.value?.let { layOut(it.take(8)) } }
-    Sheet(onClose, full = true) {
+    Sheet(onClose) {
         Words(thread.title, Modifier.padding(horizontal = 22.dp), Type.title)
         Box(Modifier.fillMaxWidth().heightIn(max = 330.dp).padding(vertical = 8.dp).clickable(shows = false) { onClose(); navigator.open(thread.screen()) }) {
             if (floors == null) Loading(rows = 3)
-            else LazyColumn(userScrollEnabled = true) {
-                items(floors, key = { it.post.floor }) { floor ->
+            else Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (floor in floors) {
                     val gone = floor.post.gone()
                     if (gone != null) GoneLine(gone)
                     else Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 3.dp), Arrangement.spacedBy(8.dp)) {

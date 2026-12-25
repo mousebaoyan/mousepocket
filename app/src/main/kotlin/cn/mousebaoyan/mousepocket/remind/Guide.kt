@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -135,23 +133,22 @@ fun GuideSheet(onClose: () -> Unit) {
             if (XIAOMI || start != null) Step("横幅通知", "允许「悬浮通知」或「横幅」", Icons.Eye, null) { context.openNotificationSettings(Kind.DEADLINE) } else null,
         )
     }
-    Sheet(onClose, "确保提醒准时", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            for (step in steps) Item(step.title, onClick = step.open, about = step.why, lead = { Lead(step.icon, if (step.on == true) Tone.TEAL else Tone.SUN) }) {
-                // The phone tells of some whether they are on, and of others not.
-                if (step.on == true) Mark(Icons.Check, 20.dp, colors.teal, "已开启") else Words(if (step.on == null) "前往确认" else "前往开启", style = Type.button, color = if (step.on == null) colors.teal else colors.red)
-            }
-            if (pocket.notices.allowed) Item("使用闹钟提醒", onClick = {
+    Sheet(onClose, "确保提醒准时", foot = {
+        Pill("发送测试提醒", { context.testAlarm(); pocket.say("请锁定屏幕并等待 1 分钟"); onClose() }, Modifier.fillMaxWidth(), wide = true, enabled = pocket.notices.held(Kind.DEADLINE) == null)
+    }) {
+        for (step in steps) Item(step.title, onClick = step.open, about = step.why, lead = { Lead(step.icon, if (step.on == true) Tone.TEAL else Tone.SUN) }) {
+            // The phone tells of some whether they are on, and of others not.
+            if (step.on == true) Mark(Icons.Check, 20.dp, colors.teal, "已开启") else Words(if (step.on == null) "前往确认" else "前往开启", style = Type.button, color = if (step.on == null) colors.teal else colors.red)
+        }
+        if (pocket.notices.allowed) {
+            Item("使用闹钟提醒", onClick = {
                 pocket.choices.change { copy(asAlarmClock = !asAlarmClock) }
                 pocket.hear()
             }, about = "仍有延迟时开启，会显示闹钟图标", lead = { Lead(Icons.Clock, if (choices.asAlarmClock) Tone.TEAL else Tone.SUN) }) {
                 if (choices.asAlarmClock) Mark(Icons.Check, 20.dp, colors.teal, "已开启") else Words("开启", style = Type.button, color = colors.teal)
             }
-            Column(Modifier.padding(horizontal = 22.dp).padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
-                // Without any notifications the first step says so already.
-                if (pocket.notices.allowed) Held(setOf(Kind.DEADLINE))
-                Pill("发送测试提醒", { context.testAlarm(); pocket.say("请锁定屏幕并等待 1 分钟"); onClose() }, Modifier.fillMaxWidth(), wide = true, enabled = pocket.notices.held(Kind.DEADLINE) == null)
-            }
+            // Without any notifications the first step says so already.
+            Column(Modifier.padding(horizontal = 22.dp)) { Held(setOf(Kind.DEADLINE)) }
         }
     }
 }
@@ -187,14 +184,15 @@ fun AskToNotify(kind: Kind) {
         Kind.WON -> "开奖后提醒你"
         else -> "收到回复时提醒你"
     }
-    Sheet({ done(false) }, full = true) {
+    Sheet({ done(false) }, foot = {
+        Pill("开启", { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else done(true) }, Modifier.fillMaxWidth(), wide = true)
+        TextAction("暂不开启", { done(false) }, Modifier.align(Alignment.CenterHorizontally), colors.soft)
+    }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             Lead(Icons.Bell, Tone.SUN, 64.dp)
             Words("开启提醒", Modifier.padding(top = 10.dp), Type.page)
             Words(first, color = colors.soft, align = TextAlign.Center)
             Words("可随时在设置中关闭", style = Type.small, color = colors.soft, align = TextAlign.Center)
-            Pill("开启", { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else done(true) }, Modifier.fillMaxWidth().padding(top = 14.dp), wide = true)
-            TextAction("暂不开启", { done(false) }, color = colors.soft)
         }
     }
 }

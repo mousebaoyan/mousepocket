@@ -20,15 +20,20 @@ data class Floor(
     val timed: Boolean,
     /** Answers one that isn't right above. */
     val quotes: Boolean,
+    /** How many answer it, unless all of them are to be seen right below. */
+    val answers: Int,
 )
 
 private const val TOGETHER = 3 * 60
 private const val APART = 10 * 60
+/** Answers this near below are seen without looking for them. */
+const val BELOW = 3
 
-/** [title] is the thread's, which articles often open with once more; [last] is the floor right before these. */
-fun layOut(posts: List<Post>, title: String? = null, last: Floor? = null): List<Floor> {
+/** [title] is the thread's, which articles often open with once more; [last] is the floor right before these, and [next] are those right after. */
+fun layOut(posts: List<Post>, title: String? = null, last: Floor? = null, next: List<Post> = emptyList()): List<Floor> {
+    val all = posts + next
     var before = last
-    return posts.map { post ->
+    return posts.mapIndexed { i, post ->
         val body = post.html?.let(::bodyOf).orEmpty()
         val blocks = if (post.floor == 1 && (body.firstOrNull() as? Block.Heading)?.text?.text?.trim() == title) body.drop(1) else body
         val last = before
@@ -37,7 +42,9 @@ fun layOut(posts: List<Post>, title: String? = null, last: Floor? = null): List<
         // The first is the article all others are about.
         val follows = last != null && last.post.floor > 1 && !timed && gap < TOGETHER && last.blocks.isNotEmpty() && same(last.post.author, post.author)
         val quotes = post.reply_to != null && post.reply_to!!.floor.let { it > 1 && it != last?.post?.floor }
-        Floor(post, blocks, !blocks.isShort(), follows, timed, quotes).also { before = it }
+        val below = (1..BELOW).count { all.getOrNull(i + it)?.let { near -> near.reply_to?.floor == post.floor && near.floor <= post.floor + BELOW } == true }
+        val answers = if (post.floor == 1 || below >= post.reply_count) 0 else post.reply_count
+        Floor(post, blocks, !blocks.isShort(), follows, timed, quotes, answers).also { before = it }
     }
 }
 

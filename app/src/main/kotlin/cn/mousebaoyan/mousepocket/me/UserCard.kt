@@ -61,12 +61,13 @@ fun UserCard(writer: Writer, onClose: () -> Unit) {
     val navigator = LocalNavigator.current
     val user by rememberKept(Keys.user(writer.id))
     LaunchedEffect(writer.id) { pocket.scope.launch { pocket.people.open(writer.id) } }
-    Sheet(onClose, full = true) {
-        Portrait(user?.value, writer.display_name, writer.avatar_url, writer.id, standingOf(writer.level, writer.role, writer.title), Modifier.padding(horizontal = 12.dp).clip(CARD).background(colors.ground))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
+    Sheet(onClose, foot = {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
             user?.value?.let { FollowButton(it, Modifier.weight(1f), wide = true) }
             Pill("查看主页", { onClose(); navigator.open(Screen.User(writer.id)) }, Modifier.weight(1f), Look.QUIET, wide = true)
         }
+    }) {
+        Portrait(user?.value, writer.display_name, writer.avatar_url, writer.id, standingOf(writer.level, writer.role, writer.title), Modifier.padding(horizontal = 22.dp).clip(CARD).background(colors.ground))
     }
 }
 
@@ -125,9 +126,9 @@ private fun About(user: User?) {
         }
     }
     // On a ground of its own, as the picture behind may be of any colour.
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp).background(if (LocalHalo.current != null) colors.card.copy(alpha = 0.82f) else colors.bubble, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.SpaceBetween) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp).background(if (LocalHalo.current != null) colors.card.copy(alpha = 0.82f) else colors.bubble, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(8.dp)) {
         for ((label, count) in listOf("帖子" to user.stats.threads, "回复" to user.stats.posts, "获赞" to user.stats.likes, "被采纳" to user.stats.solved, "粉丝" to user.stats.followers)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Words("$count", style = Type.title.copy(fontFeatureSettings = "tnum"))
                 Words(label, style = Type.tiny, color = colors.soft)
             }

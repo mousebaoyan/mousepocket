@@ -25,6 +25,7 @@ import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.isEmpty
 import cn.mousebaoyan.mousepocket.core.toSave
+import cn.mousebaoyan.mousepocket.core.together
 import cn.mousebaoyan.mousepocket.core.with
 import cn.mousebaoyan.mousepocket.data.Edit
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -302,7 +303,7 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
                 if (pages > 0) became = thread else pocket.say("已发布", "查看") { pocket.context.arrive(thread.url) }
                 pocket.asking.value = Kind.REPLY
                 // A question has cost a coin.
-                pocket.scope.launch { pocket.account.refresh() }
+                pocket.scope.launch { together({ pocket.account.refresh() }, { pocket.threads.published(thread) }) }
             } catch (_: IOException) {
                 pocket.say("网络未连接，内容已保存为草稿")
             } catch (_: Drafts.Changed) {

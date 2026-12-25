@@ -92,7 +92,7 @@ private fun LaterSheet(planned: Planned?, onClose: () -> Unit, onPick: (Long) ->
     val now = remember { now() }
     var picking by remember { mutableStateOf(false) }
     if (picking) return WhenPicker(onClose, now, now.beijing().hour, deadline, onPick)
-    Sheet(onClose, "稍后提醒", full = true) {
+    Sheet(onClose, "稍后提醒") {
         if (planned != null) Words(
             listOfNotNull("${planned.program.school.name} ${planned.program.college.name}", deadline?.text(now.beijingDay().year)).joinToString("，"),
             Modifier.padding(horizontal = 22.dp).padding(bottom = 6.dp), Type.small, colors.soft,

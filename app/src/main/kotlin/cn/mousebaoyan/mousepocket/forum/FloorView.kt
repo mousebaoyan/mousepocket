@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -170,11 +171,11 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
                             .spokenAs(floor, standing, actions, like)
                             .then(if (bare) Modifier else Modifier.padding(horizontal = 13.dp, vertical = if (floor.wide) 11.dp else 8.dp)),
                     ) {
-                        if (floor.quotes) QuoteLine(post, actions, Modifier.padding(bottom = 4.dp))
+                        if (floor.quotes) QuoteLine(floor, actions, Modifier.padding(bottom = 4.dp))
                         BodyView(floor.blocks, spacing = if (floor.wide) 9 else 6)
                     }
                 }
-                Under(post, actions, Modifier.offset(y = (-5).dp).padding(horizontal = 8.dp))
+                Under(floor, actions, Modifier.offset(y = (-5).dp).padding(horizontal = 8.dp))
                 Said(post, standing, actions)
             }
         }
@@ -185,36 +186,39 @@ private val FACE = 34.dp
 
 /** Whom it answers and what they said; the arrow shows the whole of what those two said. */
 @Composable
-private fun QuoteLine(post: Post, actions: FloorActions, modifier: Modifier = Modifier) {
-    val to = post.reply_to ?: return
+private fun QuoteLine(floor: Floor, actions: FloorActions, modifier: Modifier = Modifier) {
+    val to = floor.post.reply_to ?: return
     val line = colors.teal
     Row(
-        modifier.clickable(shows = false, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }.drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) },
+        // Held, it is as any other place on the bubble.
+        modifier.combinedClickable(shows = false, onClickLabel = "跳转到第 ${to.floor} 楼", onLongClickLabel = "更多", onLongClick = { actions.menu(floor) }) { actions.jump(to.floor) }.drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 9.dp, end = 4.dp), Type.tiny, colors.soft, lines = 1)
         Words(
-            "对话", Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "查看对话") { actions.conversation(post) }.padding(horizontal = 8.dp, vertical = 5.dp),
+            "对话", Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "查看对话") { actions.conversation(floor.post) }.padding(horizontal = 8.dp, vertical = 5.dp),
             Type.tiny, colors.teal, weight = FontWeight.Medium,
         )
     }
 }
 
-/** Reactions and short remarks, on the edge of the bubble. */
+/** Reactions, answers further down and short remarks, on the edge of the bubble. */
 @Composable
-fun Under(post: Post, actions: FloorActions, modifier: Modifier = Modifier) {
+private fun Under(floor: Floor, actions: FloorActions, modifier: Modifier = Modifier) {
+    val post = floor.post
     val counts = REACTIONS.keys.mapNotNull { key -> post.reactions[key]?.takeIf { it > 0 }?.let { key to it } }
-    if (counts.isEmpty() && post.boosts.isEmpty() && post.my_boost == null) return
+    if (counts.isEmpty() && floor.answers == 0 && post.boosts.isEmpty() && post.my_boost == null) return
     FlowRow(modifier, Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
+        @Composable
+        fun Small(text: String, color: Color, edge: Color, role: Role, label: String? = null, onClick: () -> Unit) = Words(
+            text, Modifier.clip(CircleShape).background(colors.paper).border(1.dp, edge, CircleShape).clickable(role = role, onClickLabel = label, onClick = onClick).padding(horizontal = 8.dp, vertical = 2.dp),
+            Type.tiny, color,
+        )
         for ((key, count) in counts) {
             val mine = post.my_reaction == key
-            Words(
-                "${REACTIONS[key]} $count",
-                Modifier.clip(CircleShape).background(colors.paper).border(1.dp, if (mine) colors.sun else colors.line, CircleShape)
-                    .clickable(role = Role.Checkbox) { actions.react(post, key) }.padding(horizontal = 8.dp, vertical = 2.dp),
-                Type.tiny, if (mine) colors.clay else colors.soft,
-            )
+            Small("${REACTIONS[key]} $count", if (mine) colors.clay else colors.soft, if (mine) colors.sun else colors.line, Role.Checkbox) { actions.react(post, key) }
         }
+        if (floor.answers > 0) Small("${floor.answers} 条回复", colors.teal, colors.line, Role.Button, "查看对话") { actions.conversation(post) }
         val mine = post.my_boost
         val others = post.boosts.filter { mine == null || it.body != mine }
         for (boost in others) Remark(boost.user, boost.body)
@@ -266,12 +270,12 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
             if (numbered) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
-            if (post.reply_to != null) QuoteLine(post, actions)
+            if (post.reply_to != null) QuoteLine(floor, actions)
             CompositionLocalProvider(LocalHold provides { actions.menu(floor) }) { BodyView(floor.blocks) }
             Said(post, standing, actions)
         }
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Under(post, actions, Modifier.padding(vertical = 8.dp)) }
+            Box(Modifier.weight(1f)) { Under(floor, actions, Modifier.padding(vertical = 8.dp)) }
             Tap(Icons.Heart, "赞", { actions.react(post, "heart") }, color = if (post.my_reaction == "heart") colors.clay else colors.soft, size = 20.dp)
             Tap(Icons.Reply, "回复", { actions.reply(post) }, color = colors.soft, size = 20.dp)
             Tap(Icons.More, "更多", { actions.menu(floor) }, color = colors.soft, size = 20.dp)

@@ -11,6 +11,7 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.currentCohort
+import cn.mousebaoyan.mousepocket.core.outOfSight
 import cn.mousebaoyan.mousepocket.data.ChoiceStore
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.PhoneDb
@@ -181,6 +182,7 @@ class Pocket(val context: App) {
     val usage: Usage = Usage(File(context.filesDir, "usage.json"), BuildConfig.VERSION_NAME, always) { choices.now.tellsUsage && account.me.value != null }
     val client = httpClient(
         sessions,
+        outOfSight { context.visible.value },
         usage.watching(mapOf(BuildConfig.FORUM to "forum", BuildConfig.CLOCK to "clock", BuildConfig.HOME to "home")) { context.getSystemService(ConnectivityManager::class.java).activeNetwork != null },
     )
     val forum = Site(BuildConfig.FORUM, "讨论", client)

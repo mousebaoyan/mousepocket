@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -65,7 +63,7 @@ fun AlarmSheet(planned: Planned, onClose: () -> Unit) {
     val alarms = remember(planned, rings) { alarmsFor(planned, now(), rings) }
     val added = choices.extra.filter { it.programId == planned.program.id && it.at > now() }.sortedBy { it.at }
     var adding by remember { mutableStateOf(false) }
-    Sheet(onClose, "提醒时间", full = true) {
+    Sheet(onClose, "提醒时间") {
         Column(Modifier.padding(horizontal = 22.dp)) {
             Held((alarms.map { it.moment } + added.map { planned.moment(it.about) }).ifEmpty { listOf(null) }.mapTo(LinkedHashSet(), planned::kindOf))
             if (alarms.isEmpty() && added.isEmpty()) Words(if (planned.deadline == null) "通知未注明时间，可以自行添加提醒" else "暂无需要提醒的时间", style = Type.small, color = colors.soft)
@@ -99,8 +97,8 @@ private fun Added(added: ExtraAlarm, planned: Planned) {
 /** When to be told of these, which are one thing's beginning and end: a few usual times to turn on, or another. */
 @Composable
 fun MomentSheet(planned: Planned, moments: List<Moment>, onClose: () -> Unit) {
-    Sheet(onClose, "提醒时间", full = true) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Sheet(onClose, "提醒时间") {
+        Column(Modifier.padding(horizontal = 22.dp)) {
             Held(moments.mapTo(LinkedHashSet(), planned::kindOf))
             for (moment in moments) Times(planned, moment)
         }

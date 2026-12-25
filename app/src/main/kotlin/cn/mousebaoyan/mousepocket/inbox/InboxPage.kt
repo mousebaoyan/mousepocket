@@ -131,7 +131,7 @@ fun InboxPage() {
 @Composable
 private fun DaySheet(day: Entry.OfDay, onClose: () -> Unit) {
     val navigator = LocalNavigator.current
-    Sheet(onClose, day.said(), full = true) {
+    Sheet(onClose, day.said(), lazy = true) {
         LazyColumn {
             items(day.items, { it.id }) { one ->
                 Item(

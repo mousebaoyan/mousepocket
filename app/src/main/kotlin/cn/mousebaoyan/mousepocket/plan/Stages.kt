@@ -100,7 +100,7 @@ fun StageSheet(planned: Planned, onClose: () -> Unit) {
         onClose()
         pocket.signIn.then { pocket.scope.launch { act() } }
     }
-    Sheet(onClose, "${planned.program.school.name} ${planned.program.college.name}", full = true) {
+    Sheet(onClose, "${planned.program.school.name} ${planned.program.college.name}") {
         for (stage in Stage.entries) SheetPick(stage.label, stage == planned.stage, { onClose(); if (stage != planned.stage) pocket.move(planned.program, stage, "进度已改为「${stage.label}」") })
         Rule(Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
         SheetItem(if (planned.note.isBlank()) "添加备注" else "修改备注", { noting = true }, Icons.Edit, note = planned.note.ifBlank { "仅自己可见" })

@@ -11,15 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -73,9 +70,21 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
     var names by remember { mutableStateOf(false) }
     var drawing by remember { mutableStateOf(false) }
     val layer = rememberGraphicsLayer()
-    Sheet(onClose, if (drawing) "生成图片" else "选择楼层", full = true) {
+    fun keep(then: (Uri) -> Unit) {
+        scope.launch {
+            then(context.save(layer.toImageBitmap().asAndroidBitmap()))
+            onClose()
+        }
+    }
+    Sheet(onClose, if (drawing) "生成图片" else "选择楼层", lazy = !drawing, foot = {
+        if (!drawing) Pill("生成图片（${picked.size} 层）", { drawing = true }, Modifier.fillMaxWidth(), enabled = picked.isNotEmpty(), wide = true)
+        else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            Pill("保存到相册", { keep { context.pocket.say("已保存到相册") } }, Modifier.weight(1f), look = Look.QUIET, wide = true)
+            Pill("分享", { keep(context::share) }, Modifier.weight(1f), wide = true)
+        }
+    }) {
         if (!drawing) {
-            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 460.dp)) {
+            LazyColumn {
                 items(shown, key = { it.post.floor }) { floor ->
                     val on = floor.post.floor in picked
                     Row(
@@ -87,31 +96,15 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
                     }
                 }
             }
-            Pill("生成图片（${picked.size} 层）", { drawing = true }, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), enabled = picked.isNotEmpty(), wide = true)
         } else {
             Row(Modifier.padding(horizontal = 22.dp)) { Chip("显示名字", names, { names = !names }) }
-            Box(Modifier.weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+            Box(Modifier.padding(horizontal = 22.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(16.dp)).drawWithContent {
                     layer.record { this@drawWithContent.drawContent() }
                     drawLayer(layer)
                 }) {
                     PocketTheme(dark = false) { Picture(thread, shown.filter { it.post.floor in picked }, names) }
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-                Pill("保存到相册", {
-                    scope.launch {
-                        context.save(layer.toImageBitmap().asAndroidBitmap())
-                        context.pocket.say("已保存到相册")
-                        onClose()
-                    }
-                }, Modifier.weight(1f), look = Look.QUIET, wide = true)
-                Pill("分享", {
-                    scope.launch {
-                        context.share(context.save(layer.toImageBitmap().asAndroidBitmap()))
-                        onClose()
-                    }
-                }, Modifier.weight(1f), wide = true)
             }
         }
     }

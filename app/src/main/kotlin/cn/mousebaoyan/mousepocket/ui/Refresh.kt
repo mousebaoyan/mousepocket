@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.Journal
@@ -40,6 +41,7 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Forbidden
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.ago
+import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +51,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** For how long someone may be away from a page and still find it as they left it. */
+private const val AWAY = 5 * 60
 
 /** Fetching what a page shows. What is kept shows meanwhile, and stays when this fails. */
 @Stable
@@ -64,6 +69,17 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
     /** It is for members, and nobody is signed in. */
     var closed by mutableStateOf(false)
         private set
+    private var left: Long? = null
+
+    fun leave() {
+        left = now()
+    }
+
+    /** From another page or from outside the app. A new day counts as a visit to 鼠洞 only once something is asked of it. */
+    fun back() {
+        val left = left ?: return
+        if (now() - left > AWAY || now().beijingDay() != left.beijingDay()) go()
+    }
 
     fun go() {
         if (busy) return
@@ -100,7 +116,7 @@ fun Pocket.why(e: Unreachable): String = when {
 /** Some makers' switches for each app's network are none of the system's, which says nothing of them. */
 private val Unreachable.forbidden get() = generateSequence<Throwable>(this) { it.cause }.any { it is Forbidden || it is ErrnoException && (it.errno == OsConstants.EACCES || it.errno == OsConstants.EPERM) }
 
-/** Runs [block] when the page opens, when [key] or who is signed in changes, and when asked again; what failed, also with another network or once someone is back. */
+/** Runs [block] when the page opens, when [key] or who is signed in changes, when someone comes back to it after a while, and when asked again; what failed, as soon as they are back or there is another network. */
 @Composable
 fun rememberRefresh(key: Any?, block: suspend () -> Unit): Refresh {
     val pocket = LocalContext.current.pocket
@@ -113,6 +129,10 @@ fun rememberRefresh(key: Any?, block: suspend () -> Unit): Refresh {
         refresh.go()
         combine(pocket.listener.network, pocket.context.visible) { network, seen -> network.takeIf { seen } }.distinctUntilChanged().drop(1)
             .collect { if (it != null && refresh.error != null && !refresh.gone && !refresh.closed) refresh.go() }
+    }
+    LifecycleResumeEffect(refresh) {
+        refresh.back()
+        onPauseOrDispose { refresh.leave() }
     }
     return refresh
 }
