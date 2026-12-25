@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +68,7 @@ import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.openLink

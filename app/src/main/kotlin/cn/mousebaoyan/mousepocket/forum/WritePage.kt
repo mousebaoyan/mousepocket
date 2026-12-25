@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.screen
@@ -197,7 +197,8 @@ fun WritePage(screen: Screen.Write) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(WRITINGS.toMap()[kind].orEmpty()) {
-            if (!paper.going) TextAction("放弃", { dropping = true }, Modifier.padding(horizontal = 8.dp), colors.soft)
+            // Apart from what goes on, not to be hit in its place; and only with something there to give up.
+            if (!paper.going && !paper.isBlank) TextAction("放弃", { dropping = true }, Modifier.padding(end = 26.dp), colors.soft)
             // It goes out from its preview only.
             Pill(if (paper.going) "正在发布" else "预览", {
                 if (lacking != null) return@Pill pocket.say(lacking)
@@ -209,7 +210,7 @@ fun WritePage(screen: Screen.Write) {
         Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
         Still(paper.going || !begun, Modifier.weight(1f)) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
             Field(
-                title, if (kind == "positioning") "标题（选填），不填时按目标院校生成" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
+                title, if (kind == "positioning") "标题（非必填），不填时按目标院校生成" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
                 Type.page.copy(fontSize = 20.sp), lines = 3, filled = false, only = InputTransformation.maxLengthTrim(80),
             )
             AnimatedVisibility(similar.isNotEmpty() && kind == "question") {
@@ -232,7 +233,7 @@ fun WritePage(screen: Screen.Write) {
             }
             if (kind in listOf("poll", "lottery", "positioning")) Rule(Modifier.padding(top = 16.dp))
             Field(
-                composer.text, if (kind == "question") "补充背景信息，便于他人回答（选填）" else if (kind == "positioning") "补充说明（选填）" else "正文",
+                composer.text, if (kind == "question") "补充背景信息，便于他人回答（非必填）" else if (kind == "positioning") "补充说明（非必填）" else "正文",
                 Modifier.fillMaxWidth().padding(vertical = 12.dp).takesPictures(composer), lines = Int.MAX_VALUE, filled = false, minHeight = 120.dp,
             )
             Mentions(composer)

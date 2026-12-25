@@ -32,6 +32,7 @@ import cn.mousebaoyan.mousepocket.core.DraftLottery
 import cn.mousebaoyan.mousepocket.core.DraftPoll
 import cn.mousebaoyan.mousepocket.core.DraftPositioning
 import cn.mousebaoyan.mousepocket.core.DraftPrize
+import cn.mousebaoyan.mousepocket.core.meant
 import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.names
 import cn.mousebaoyan.mousepocket.data.now
@@ -42,9 +43,9 @@ import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Labelled
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
-import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import kotlinx.coroutines.flow.drop
@@ -53,9 +54,9 @@ import kotlinx.coroutines.flow.drop
 class Asked(val key: String, val label: String, val hint: String)
 
 val BACKGROUND = listOf(
-    Asked("level", "本科层次与专业", "例如：山东 双非 计算机科学与技术"),
-    Asked("rank", "专业排名", "例如：3/120（2.5%），注明综合或绩点"),
-    Asked("english", "英语", "例如：六级 520"),
+    Asked("level", "本科层次与专业", "如「山东 双非 计算机科学与技术」"),
+    Asked("rank", "专业排名", "如「3/120（2.5%），综合」"),
+    Asked("english", "英语", "如「六级 520」"),
     Asked("awards", "竞赛奖项", "如无请填「无」"),
     Asked("research", "科研与论文", "如无请填「无」"),
     Asked("notes", "补充信息", "如无请填「无」"),
@@ -135,10 +136,9 @@ fun PositioningForm(asked: DraftPositioning, onChange: (DraftPositioning) -> Uni
     val pocket = LocalContext.current.pocket
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val places by pocket.schools.places.collectAsStateWithLifecycle()
-    Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
         for (field in BACKGROUND) {
-            Words(field.label, style = Type.section, color = colors.soft)
-            Entry(asked.fields[field.key].orEmpty(), field.hint, 200, Modifier.fillMaxWidth()) { onChange(asked.copy(fields = asked.fields + (field.key to it))) }
+            Labelled(field.label) { Entry(asked.fields[field.key].orEmpty(), field.hint, 200, Modifier.fillMaxWidth()) { onChange(asked.copy(fields = asked.fields + (field.key to it))) } }
         }
         Heading("目标院校")
         val schools = asked.schools.ifEmpty { listOf("") }
@@ -147,7 +147,7 @@ fun PositioningForm(asked: DraftPositioning, onChange: (DraftPositioning) -> Uni
         schools.forEachIndexed { i, school ->
             key(i, schools.size, picked) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Entry(school, "学校名称，可以写到学院或方向", 30, Modifier.weight(1f)) { onChange(asked.copy(schools = schools.toMutableList().also { list -> list[i] = it })) }
+                    Entry(school, "学校全称，可以写到学院或方向", 30, Modifier.weight(1f)) { onChange(asked.copy(schools = schools.toMutableList().also { list -> list[i] = it })) }
                     if (schools.size > 1) Tap(Icons.Close, "删除目标院校", { onChange(asked.copy(schools = schools.filterIndexed { n, _ -> n != i })) }, size = 16.dp, color = colors.soft)
                 }
             }
@@ -155,7 +155,7 @@ fun PositioningForm(asked: DraftPositioning, onChange: (DraftPositioning) -> Uni
         if (schools.size < 10) TextAction("添加目标院校", { onChange(asked.copy(schools = schools + "")) })
         // Whole names for the one being typed, or else what is in the plan.
         val typing = schools.last().trim()
-        val meant = if (typing.isEmpty()) emptyList() else places.filter { place -> place.name != typing && place.names.any { it.contains(typing, ignoreCase = true) } }.map { it.name }.take(6)
+        val meant = places.meant(typing).take(6)
         val planned = plan.map { it.program.school.name + it.program.college.name }.distinct().filter { it !in schools }.take(8)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (name in meant) Chip(name, false, { picked++; onChange(asked.copy(schools = schools.dropLast(1) + name)) })

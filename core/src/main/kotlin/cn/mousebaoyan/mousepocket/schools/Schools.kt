@@ -120,10 +120,16 @@ class Schools(
     /** The colleges asked for and not watched yet, those most asked for first. */
     suspend fun requests(): List<InclusionRequest> = account.onClock { clock.get<InclusionRequests>("/inclusion-requests").items }
 
-    suspend fun request(school: String, college: String) {
+    /** Asks for a college by the names it has, or by its ID where 鼠钟 has it on its list; [site] is a page of the school's. */
+    suspend fun request(school: String, college: String, site: String?) {
         val known = store.get(Keys.schools)?.value.orEmpty().find { it.name == school }
-        val body = json(if (known != null) "school_id" to known.id else "school_name" to school, "college_name" to college)
-        account.onClock { clock.write("POST", "/inclusion-requests", body) }
+        val listed = known?.colleges?.find { it.name == college }
+        val which = when {
+            listed != null -> arrayOf("college_id" to listed.id)
+            known != null -> arrayOf("school_id" to known.id, "college_name" to college)
+            else -> arrayOf("school_name" to school, "college_name" to college)
+        }
+        account.onClock { clock.write("POST", "/inclusion-requests", json(*which, "url_hint" to site)) }
     }
 
     /** Asks for one that others did, or no more. */

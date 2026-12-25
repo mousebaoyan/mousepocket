@@ -21,9 +21,9 @@ enum class Hearing(val label: String, val about: String) {
 enum class TodayBlock(val label: String) {
     WEEK("日期条"),
     TODO("待办事项"),
-    NEW("新话题"),
+    NEW("最新话题"),
     COLLEGES("关注的学院"),
-    ASKED("暂无回复的帖子"),
+    ASKED("等待回答"),
     GO_ON("继续阅读"),
 }
 

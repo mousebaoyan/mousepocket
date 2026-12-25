@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthTrim
@@ -77,6 +76,7 @@ import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
+import cn.mousebaoyan.mousepocket.ui.selectable
 import coil3.compose.AsyncImage
 import kotlinx.serialization.json.JsonObject
 
@@ -161,7 +161,7 @@ fun ProfileBody() {
         }
         "title" -> Sheet({ asking = null }, "头衔") {
             SheetPick("QQ 群的专属头衔", mine.title_badge_id == null, { change(json("title_badge_id" to null), { copy(title_badge_id = null) }) })
-            for (badge in mine.title_badges) SheetPick("${MEDALS[badge.tier].orEmpty()} ${badge.name}", badge.id == mine.title_badge_id, { change(json("title_badge_id" to badge.id), { copy(title_badge_id = badge.id) }) { copy(title = badge.name) } })
+            for (badge in mine.title_badges) SheetPick(badge.name, badge.id == mine.title_badge_id, { change(json("title_badge_id" to badge.id), { copy(title_badge_id = badge.id) }) { copy(title = badge.name) } }, metalOf(badge.tier))
         }
     }
 }

@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +57,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
@@ -77,8 +75,8 @@ import cn.mousebaoyan.mousepocket.me.BadgesPage
 import cn.mousebaoyan.mousepocket.me.CoinsPage
 import cn.mousebaoyan.mousepocket.me.DraftsPage
 import cn.mousebaoyan.mousepocket.me.FollowsPage
-import cn.mousebaoyan.mousepocket.me.FriendsPage
 import cn.mousebaoyan.mousepocket.me.MePage
+import cn.mousebaoyan.mousepocket.me.RelationsPage
 import cn.mousebaoyan.mousepocket.me.SettingsPage
 import cn.mousebaoyan.mousepocket.me.UserPage
 import cn.mousebaoyan.mousepocket.plan.applied
@@ -146,7 +144,8 @@ fun Shell(arrivals: Channel<Intent>) {
         Surface(Modifier.fillMaxSize(), color = colors.paper, contentColor = colors.ink) {
             if (!choices.welcomed) return@Surface Welcome()
             Box {
-                key(navigator) { PageStack(navigator, pages) }
+                // By a number, as [navigator] is: what pages save is found again by the keys around them, which have to be the same in a new process.
+                key(signIn.left) { PageStack(navigator, pages) }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 64.dp)) {
                     Snackbar(it, containerColor = colors.ink, contentColor = colors.paper, actionColor = colors.apricot, shape = RoundedCornerShape(16.dp))
                 }
@@ -214,7 +213,7 @@ private fun Besides() {
     } else if (update is Update.Ready && !later) Sheet({ later = true }, "新版本可以安装", full = true) { Column(Modifier.padding(horizontal = 22.dp)) { UpdateCard(update) } }
 }
 
-private val pages: (NavKey) -> NavEntry<NavKey> = entryProvider {
+private val pages: (Screen) -> NavEntry<Screen> = entryProvider {
     entry<Screen.Today>({ Tab.TODAY.name }) { TodayPage() }
     entry<Screen.Forum>({ Tab.FORUM.name }) { ForumPage() }
     entry<Screen.Schools>({ Tab.SCHOOLS.name }) { SchoolsPage() }
@@ -225,13 +224,13 @@ private val pages: (NavKey) -> NavEntry<NavKey> = entryProvider {
     entry<Screen.College> { CollegeScreen(it) }
     entry<Screen.Program>({ it.page }) { ProgramPage(it) }
     entry<Screen.User> { UserPage(it.id) }
-    entry<Screen.Search>(metadata = mapOf(FADES to true)) { SearchPage(it.query) }
+    entry<Screen.Search>(metadata = mapOf(FADES to true)) { SearchPage(it) }
     entry<Screen.Write> { WritePage(it) }
     entry<Screen.Preview> { PreviewPage(it) }
     entry<Screen.Inbox> { InboxPage() }
     entry<Screen.Drafts> { DraftsPage() }
     entry<Screen.Follows> { FollowsPage() }
-    entry<Screen.Friends> { FriendsPage() }
+    entry<Screen.Relations> { RelationsPage(it.id, it.first) }
     entry<Screen.Settings> { SettingsPage(it.page) }
     entry<Screen.Images>(metadata = mapOf(WHOLE to true, FADES to true)) { ImagesPage(it) }
     entry<Screen.Library> { LibraryPage(it) }
@@ -261,7 +260,7 @@ fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier) {
     // The ground under the one that is open grows from its middle.
     val wide by animateFloatAsState(if (on) 1f else 0f, spring(0.8f, 500f), label = "wide")
     val wash = colors.apricot
-    Box(modifier.heightIn(min = 66.dp).clickable(null, null, role = Role.Tab) { navigator.pick(tab) }.semantics { selected = on }, Alignment.Center) {
+    Box(modifier.heightIn(min = 66.dp).clickable(shows = false, role = Role.Tab) { navigator.pick(tab) }.semantics { selected = on }, Alignment.Center) {
         Column(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
             val fill = if (on) colors.apricot else null
             val icon = remember(on, color, fill) {

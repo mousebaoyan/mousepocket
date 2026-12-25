@@ -26,7 +26,6 @@ import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.switch
 import java.io.IOException
-import kotlin.math.floor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -41,6 +40,7 @@ import kotlinx.serialization.json.jsonPrimitive
 /** Floors are fetched and kept so many at a time: few threads have more, and of one that has only what is looked at is asked for. */
 const val PART = 100
 private const val THREADS_KEPT = 500
+private const val LISTS_KEPT = 50
 private const val WEEK = 7 * 86_400L
 
 /** Which part of its thread a floor is in, counting from 0. */
@@ -52,11 +52,14 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     // ---- Lists
 
     /** [reading] is how far down the list someone is: the pages they scrolled through to get there stay under the new first one. */
-    suspend fun refresh(query: ThreadQuery, reading: Int = 0) = sync.fetch(false, ask = { fetch(query, null) }) { page ->
-        val new = page.items.associateBy { it.id }
-        // Only where the two meet, or some would be missing between them.
-        val old = get(Keys.threads(query))?.value?.takeIf { list -> reading >= page.items.size && list.items.any { new[it.id]?.last_post_at == it.last_post_at } }
-        put(Keys.threads(query), if (old == null) ThreadList(page.items, page.next_cursor) else ThreadList(page.items + old.items.filter { it.id !in new }, old.next))
+    suspend fun refresh(query: ThreadQuery, reading: Int = 0) {
+        sync.fetch(false, ask = { fetch(query, null) }) { page ->
+            val new = page.items.associateBy { it.id }
+            // Only where the two meet, or some would be missing between them.
+            val old = get(Keys.threads(query))?.value?.takeIf { list -> reading >= page.items.size && list.items.any { new[it.id]?.last_post_at == it.last_post_at } }
+            put(Keys.threads(query), if (old == null) ThreadList(page.items, page.next_cursor) else ThreadList(page.items + old.items.filter { it.id !in new }, old.next))
+        }
+        store.trim("threads:", LISTS_KEPT)
     }
 
     suspend fun more(query: ThreadQuery) {
@@ -73,7 +76,10 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     }
 
     private suspend fun fetch(query: ThreadQuery, cursor: String?): Page<Thread> =
-        forum.get("/threads", "view" to query.view, "board" to query.board, "tag" to query.tag, "cursor" to cursor, "lines" to true)
+        forum.get(
+            "/threads", "view" to query.view, "board" to query.board, "tag" to query.tag, "since" to query.within.since, "until" to query.within.until,
+            "cursor" to cursor, "lines" to true,
+        )
 
     suspend fun refreshNew(since: Long) = sync.fetch(false, ask = { forum.get<NewThreads>("/threads/new", "since" to since) }) { put(Keys.newThreads, it) }
 

@@ -1,7 +1,5 @@
 package cn.mousebaoyan.mousepocket.ui
 
-import cn.mousebaoyan.mousepocket.core.BoardRef
-import cn.mousebaoyan.mousepocket.core.Thread
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -10,15 +8,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.toMutableStateList
 import androidx.core.net.toUri
-import androidx.navigation3.runtime.NavBackStack
-import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.runtime.rememberNavBackStack
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.MainActivity
+import cn.mousebaoyan.mousepocket.core.ApiJson
+import cn.mousebaoyan.mousepocket.core.BoardRef
+import cn.mousebaoyan.mousepocket.core.Thread
+import cn.mousebaoyan.mousepocket.me.Circle
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Notices
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,7 +33,7 @@ import kotlinx.serialization.Serializable
 
 /** Every page there is, with what it needs to open. */
 @Serializable
-sealed interface Screen : NavKey {
+sealed interface Screen {
     @Serializable data object Today : Screen
     @Serializable data object Forum : Screen
     @Serializable data object Schools : Screen
@@ -48,7 +52,8 @@ sealed interface Screen : NavKey {
     @Serializable data class User(val id: Int) : Screen
     /** Threads of one view, board or tag, and one's own lists: read, posted, bookmarked. */
     @Serializable data class Threads(val title: String, val view: String = "latest", val board: String? = null, val tag: String? = null) : Screen
-    @Serializable data class Search(val query: String = "") : Screen
+    /** Of everything, or only of the threads started [by] someone, called [name]. */
+    @Serializable data class Search(val query: String = "", val by: Int? = null, val name: String = "") : Screen
     @Serializable data class Write(
         val tags: List<String> = emptyList(), val title: String = "", val body: String = "", val board: String? = null, val kind: String = "question", val images: List<String> = emptyList(),
     ) : Screen {
@@ -60,7 +65,8 @@ sealed interface Screen : NavKey {
     @Serializable data object Inbox : Screen
     @Serializable data object Drafts : Screen
     @Serializable data object Follows : Screen
-    @Serializable data object Friends : Screen
+    /** Whom someone follows and endorses, and who does them; [first] is the list to open at. */
+    @Serializable data class Relations(val id: Int, val first: Circle = Circle.FOLLOWING) : Screen
     @Serializable data class Settings(val page: String? = null) : Screen
     @Serializable data class Images(val photos: List<Photo>, val at: Int) : Screen
     /** 保研资料 at one of its tabs; [question] is the one to open among 常见问题, by its address. */
@@ -108,7 +114,7 @@ enum class Tab(val label: String, val root: Screen) {
  * [beside] is for a list with what it opens beside it, where the next takes the place of the last.
  */
 class Navigator(
-    private val stacks: Map<Tab, NavBackStack<NavKey>>, private val tabState: MutableState<Tab>,
+    private val stacks: Map<Tab, SnapshotStateList<Screen>>, private val tabState: MutableState<Tab>,
     /** The tab already open, picked once more: back to its top, or once there, fetched anew. */
     val again: MutableSharedFlow<Tab> = MutableSharedFlow(extraBufferCapacity = 1), private val beside: Boolean = false,
 ) {
@@ -119,13 +125,13 @@ class Navigator(
 
     val stack get() = stacks.getValue(tab)
     fun stackOf(tab: Tab) = stacks.getValue(tab)
-    val here get() = stack.last() as Screen
+    val here get() = stack.last()
 
     fun open(screen: Screen) {
         if (here.page == screen.page) return
         if (beside && stack.size > 1) stack.removeRange(1, stack.size)
         // One further down comes up, rather than being there twice.
-        else stack.indexOfLast { (it as Screen).page == screen.page }.takeIf { it > 0 }?.let(stack::removeAt)
+        else stack.indexOfLast { it.page == screen.page }.takeIf { it > 0 }?.let(stack::removeAt)
         stack.add(screen)
     }
 
@@ -160,7 +166,7 @@ class Navigator(
     fun arrive(screen: Screen) {
         val home = when (screen) {
             is Screen.School, is Screen.College, is Screen.Program, is Screen.Requests, is Screen.Snapshot, Screen.Schools -> Tab.SCHOOLS
-            is Screen.Settings, is Screen.Library, is Screen.Read, is Screen.Badges, Screen.Coins, Screen.Join, Screen.Drafts, Screen.Follows, Screen.Friends, Screen.Me -> Tab.ME
+            is Screen.Settings, is Screen.Library, is Screen.Read, is Screen.Badges, Screen.Coins, Screen.Join, Screen.Drafts, Screen.Follows, is Screen.Relations, Screen.Me -> Tab.ME
             Screen.Forum -> Tab.FORUM
             else -> Tab.TODAY
         }
@@ -172,9 +178,15 @@ class Navigator(
 
 private fun MutableList<*>.removeRange(from: Int, to: Int) = subList(from, to).clear()
 
+/** A tab's pages, as the phone keeps them once it has ended the app to free memory. */
+private val PAGES = Saver<SnapshotStateList<Screen>, String>(
+    save = { ApiJson.encodeToString(it.toList()) },
+    restore = { ApiJson.decodeFromString<List<Screen>>(it).toMutableStateList() },
+)
+
 @Composable
 fun rememberNavigator(tab: MutableState<Tab>): Navigator {
-    val stacks = Tab.entries.associateWith { key(it) { rememberNavBackStack(it.root) } }
+    val stacks = Tab.entries.associateWith { key(it) { rememberSaveable(saver = PAGES) { mutableStateListOf(it.root) } } }
     return remember { Navigator(stacks, tab) }
 }
 

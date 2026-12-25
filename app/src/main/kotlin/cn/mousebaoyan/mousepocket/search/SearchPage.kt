@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.view.textclassifier.TextClassifier
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -54,8 +53,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.Between
 import cn.mousebaoyan.mousepocket.core.Hits
 import cn.mousebaoyan.mousepocket.core.Page
+import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.SearchHit
@@ -67,32 +68,40 @@ import cn.mousebaoyan.mousepocket.core.find
 import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.core.reads
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.Starter
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.schools.ProgramRow
 import cn.mousebaoyan.mousepocket.ui.Avatar
+import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Field
+import cn.mousebaoyan.mousepocket.ui.Filters
 import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Item
 import cn.mousebaoyan.mousepocket.ui.Lead
+import cn.mousebaoyan.mousepocket.ui.Loading
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
+import cn.mousebaoyan.mousepocket.ui.PeriodChip
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
+import cn.mousebaoyan.mousepocket.ui.Sheet
+import cn.mousebaoyan.mousepocket.ui.SheetPick
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.openLink
@@ -100,19 +109,24 @@ import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberListOf
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.rememberToday
 import cn.mousebaoyan.mousepocket.ui.screenFor
 import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
 import cn.mousebaoyan.mousepocket.ui.why
-import kotlin.concurrent.thread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+/** What is asked of the forum: [words], in threads from [within] a time and, with [by], one person's; in what order. */
+private data class Asked(val words: String, val within: Between = Between.ALL, val order: Order = Order.RELEVANCE, val by: Int? = null)
+
+private enum class Order(val key: String, val label: String) { RELEVANCE("relevance", "相关度"), CREATED("created", "最新发布"), LAST_POST("last_post", "最新回复"), HOT("hot", "最热") }
+
 /** What the forum answers. */
-private data class Found(val query: String, val threads: List<SearchHit>, val next: String?, val people: List<Writer>)
+private data class Found(val asked: Asked, val threads: List<SearchHit>, val next: String?, val people: List<Writer>)
 
 /** The forum's part of a search, still there on coming back from what was found, for whoever was shown it. */
 private class Searching(private val pocket: Pocket, private val member: Boolean) : ViewModel() {
@@ -121,18 +135,23 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
     var error by mutableStateOf<String?>(null)
         private set
 
-    private suspend fun threads(words: String, cursor: String? = null) = pocket.forum.get<Page<SearchHit>>("/search", "q" to words.take(100), "cursor" to cursor)
+    private suspend fun threads(asked: Asked, cursor: String? = null) = pocket.forum.get<Page<SearchHit>>(
+        "/search", "q" to asked.words.take(100), "sort" to asked.order.key, "since" to asked.within.since, "until" to asked.within.until, "author" to asked.by, "cursor" to cursor,
+    )
 
-    suspend fun search(words: String) {
+    suspend fun search(asked: Asked) {
         error = null
+        val words = asked.words
         // What members wrote is for members.
-        if (!member || words.isEmpty() || found?.query == words) return
-        delay(300)
+        if (!member || words.isEmpty() || found?.asked == asked) return
+        // Only typing is waited for.
+        if (found?.asked?.words != words) delay(300)
         trying {
             coroutineScope {
-                val people = async { if (words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
-                val page = threads(words)
-                found = Found(words, page.items, page.next_cursor, people.await())
+                val known = found?.takeIf { it.asked.words == words }?.people
+                val people = async { known ?: if (asked.by == null && words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
+                val page = threads(asked)
+                found = Found(asked, page.items, page.next_cursor, people.await())
             }
         }
     }
@@ -141,7 +160,7 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
         val before = found ?: return
         viewModelScope.launch {
             trying {
-                val page = threads(before.query, before.next)
+                val page = threads(before.asked, before.next)
                 // Something else may have been typed meanwhile, or this tapped twice.
                 if (found === before) found = before.copy(threads = (before.threads + page.items).distinctBy { it.thread.id }, next = page.next_cursor)
             }
@@ -157,9 +176,10 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
     }
 }
 
-/** One box for schools, programs, threads and people (docs/experience.md §7). */
+/** One box for schools, programs, threads and people, or for one person's threads (docs/experience.md §7). */
 @Composable
-fun SearchPage(start: String) {
+fun SearchPage(screen: Screen.Search) {
+    val start = screen.query
     val context = LocalContext.current
     val pocket = context.pocket
     val navigator = LocalNavigator.current
@@ -179,8 +199,11 @@ fun SearchPage(start: String) {
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val reads = remember(content) { content.reads() }
-    val here = remember(query, places, programs, tags, reads) { find(query, places, programs, tags?.value.orEmpty(), reads, now) }
+    val here = remember(query, places, programs, tags, reads) { find(if (screen.by == null) query else "", places, programs, tags?.value.orEmpty(), reads, now) }
     val searching = viewModel(key = "search ${signIn.who}") { Searching(pocket, signIn.signedIn) }
+    var period by rememberSaveable { mutableStateOf(Period.ALL) }
+    var order by rememberSaveable { mutableStateOf(Order.RELEVANCE) }
+    var ordering by remember { mutableStateOf(false) }
     val found = searching.found
     val error = searching.error
 
@@ -190,7 +213,8 @@ fun SearchPage(start: String) {
         opened = true
     }
     // What the phone has shows at each letter; the forum is asked once typing rests.
-    LaunchedEffect(searching) { snapshotFlow { typed.text.toString().trim() }.collectLatest(searching::search) }
+    val today = rememberToday()
+    LaunchedEffect(searching, today) { snapshotFlow { Asked(typed.text.toString().trim(), period.on(today), order, screen.by) }.collectLatest(searching::search) }
     fun remember() {
         if (query.isNotEmpty()) pocket.scope.launch { pocket.store.update(Keys.searches, emptyList()) { all -> (listOf(query) + all.filter { it != query }).take(12) } }
     }
@@ -204,12 +228,13 @@ fun SearchPage(start: String) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = EDGE, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Back, "返回", { navigator.back() })
             Field(
-                typed, "搜索学校、项目、帖子和群友", Modifier.weight(1f).focusRequester(focus), minHeight = 50.dp, shape = CircleShape, back = colors.card, keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
+                typed, if (screen.by == null) "搜索学校、项目、帖子和群友" else "搜索 ${screen.name} 的帖子", Modifier.weight(1f).focusRequester(focus), minHeight = 50.dp, shape = CircleShape, back = colors.card, keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
                 trail = { if (query.isNotEmpty()) Tap(Icons.Close, "清空", { typed.clearText(); focus.requestFocus() }, size = 16.dp, color = colors.soft) },
             )
         }
-        if (query.isEmpty()) return@Column Before(searches?.value.orEmpty(), follows.map { it.school.name }.distinct(), places, onPick = { typed.setTextAndPlaceCursorAtEnd(it) }, onSchool = { go(Screen.School(it)) })
-        val answer = found?.takeIf { it.query == query }
+        if (query.isEmpty()) return@Column if (screen.by != null) Unit else Before(searches?.value.orEmpty(), follows.map { it.school.name }.distinct(), places, onPick = { typed.setTextAndPlaceCursorAtEnd(it) }, onSchool = { go(Screen.School(it)) })
+        val asked = Asked(query, period.on(today), order, screen.by)
+        val answer = found?.takeIf { it.asked == asked }
         LazyColumn(Modifier.weight(1f), rememberListOf(query), contentPadding = listPadding()) {
             top()
             mine(here, now, plan.associateBy { it.program.id }, ::go)
@@ -220,9 +245,20 @@ fun SearchPage(start: String) {
                     Pill("登录", { signIn.then {} }, look = Look.TONAL)
                 }
             }
-            val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.query) }.orEmpty()
-            if (threads.isNotEmpty()) {
-                item("threads") { Heading("帖子", Modifier.padding(horizontal = 24.dp)) }
+            // While more is typed, what the beginning of it found.
+            val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.asked.words) && found.asked.copy(words = query) == asked }.orEmpty()
+            val narrowed = !period.isAll || order != Order.RELEVANCE
+            // The choices stay while the same is asked for in another way.
+            val again = answer == null && error == null && found?.asked?.words == query
+            if (threads.isNotEmpty() || answer != null && narrowed || again) {
+                item("threads") {
+                    Heading("帖子", Modifier.padding(horizontal = 24.dp))
+                    Filters {
+                        PeriodChip(period) { period = it }
+                        Chip(order.label, order != Order.RELEVANCE, { ordering = true }, icon = Icons.Down)
+                    }
+                    if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("所选时间内未找到相关帖子", mouse = false)
+                }
                 sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, query, now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
             }
             if (answer?.next != null) item("more") { Unfold("加载更多帖子", false, searching::more) }
@@ -237,7 +273,9 @@ fun SearchPage(start: String) {
                     Item(read.title, onClick = { screenFor(BuildConfig.HOME + read.url)?.let(::go) }, about = listOf(read.kind, read.about).filter { it.isNotEmpty() }.joinToString("，"), lead = { Lead(Icons.Book, Tone.SUN) }, aboutLines = 1)
                 }
             }
-            item("ask") {
+            if (screen.by != null) {
+                if (answer != null && threads.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
+            } else item("ask") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", style = Type.small, color = colors.soft)
                     Pill("发帖提问", {
@@ -249,6 +287,7 @@ fun SearchPage(start: String) {
             }
         }
     }
+    if (ordering) Sheet({ ordering = false }, "排序") { for (one in Order.entries) SheetPick(one.label, one == order, { ordering = false; order = one }) }
 }
 
 /** Schools, colleges, programs and tags the phone has. */

@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -66,6 +64,7 @@ import cn.mousebaoyan.mousepocket.core.deadlineDay
 import cn.mousebaoyan.mousepocket.core.status
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.together
+import cn.mousebaoyan.mousepocket.core.unbroken
 import cn.mousebaoyan.mousepocket.core.weekday
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.plan.PlanBody
@@ -84,9 +83,9 @@ import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
+import cn.mousebaoyan.mousepocket.ui.Narrower
 import cn.mousebaoyan.mousepocket.ui.PickedAgain
 import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.Press
 import cn.mousebaoyan.mousepocket.ui.Pullable
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
@@ -102,6 +101,7 @@ import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberListOf
@@ -164,10 +164,7 @@ fun SchoolsPage() {
         Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Tabs(remember { Part.entries.map { it.label } }, pager, Modifier.weight(1f), 28.dp)
             AnimatedVisibility(pager.currentPage == Part.TIME.ordinal, enter = fadeIn(), exit = fadeOut()) {
-                Press({ filtering = true }, CircleShape, inside = Modifier.background(if (narrow.count > 0) colors.tealWash else Color.Transparent).padding(horizontal = 11.dp, vertical = 6.dp)) {
-                    Mark(Icons.Filter, 19.dp, if (narrow.count > 0) colors.teal else colors.soft)
-                    Words(if (narrow.count > 0) "筛选 ${narrow.count}" else "筛选", style = Type.small, color = if (narrow.count > 0) colors.teal else colors.soft, weight = FontWeight.Medium)
-                }
+                Narrower(if (narrow.count > 0) "筛选 ${narrow.count}" else "筛选", Icons.Filter, narrow.count > 0) { filtering = true }
             }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { page ->
@@ -377,7 +374,7 @@ fun Program.closing(now: Long, year: Int, underDay: Boolean = false): String {
         Status.CLOSED -> end?.text(year)?.let { "$it 截止" } ?: "已截止"
         else -> when {
             end == null -> "截止未注明"
-            underDay && end.mark == null -> end.time?.let { "$it 截止" } ?: "时刻未注明"
+            underDay && end.mark == null -> end.time?.let { "$it 截止" } ?: "具体时间未注明"
             else -> "${end.text(year)} 截止"
         }
     }
@@ -418,7 +415,7 @@ private fun SchoolGrid(cohort: Int, other: Int?, now: Long) {
                     SchoolLogo(place.name, place.school?.logo, 50.dp)
                     if (place.name in news) Box(Modifier.align(Alignment.TopEnd).size(11.dp).background(colors.paper, CircleShape).padding(2.dp).background(colors.sun, CircleShape))
                 }
-                Words(place.name, Modifier.heightIn(min = 34.dp), Type.tiny, if (place.name in mine) colors.teal else colors.ink, lines = 2, align = TextAlign.Center, weight = if (place.name in mine) FontWeight.SemiBold else null)
+                Words(unbroken(place.name), Modifier.heightIn(min = 34.dp), Type.tiny, if (place.name in mine) colors.teal else colors.ink, lines = 2, align = TextAlign.Center, weight = if (place.name in mine) FontWeight.SemiBold else null)
             }
         }
         item("more", { GridItemSpan(maxLineSpan) }) {

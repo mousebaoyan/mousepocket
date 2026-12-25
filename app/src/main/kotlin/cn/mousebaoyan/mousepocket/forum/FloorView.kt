@@ -1,11 +1,8 @@
 package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +64,9 @@ import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.combinedClickable
 import cn.mousebaoyan.mousepocket.ui.said
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -166,7 +165,7 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
                 CompositionLocalProvider(LocalInset provides colors.paper) {
                     Column(
                         Modifier.clip(shape).background(back)
-                            .combinedClickable(null, LocalIndication.current, onClick = {}, onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多")
+                            .combinedClickable(onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多")
                             .spokenAs(floor, standing, actions, like)
                             .then(if (bare) Modifier else Modifier.padding(horizontal = 13.dp, vertical = if (floor.wide) 11.dp else 8.dp)),
                     ) {
@@ -187,7 +186,7 @@ private val FACE = 34.dp
 @Composable
 private fun QuoteLine(post: Post, actions: FloorActions, modifier: Modifier = Modifier) {
     val to = post.reply_to ?: return
-    Row(modifier.height(IntrinsicSize.Min).clickable(null, null, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(IntrinsicSize.Min).clickable(shows = false, onClickLabel = "跳转到第 ${to.floor} 楼") { actions.jump(to.floor) }, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(colors.teal))
         Words("回复 ${to.author.display_name}", Modifier.weight(1f, fill = false).padding(start = 7.dp, end = 4.dp), Type.tiny, colors.soft, lines = 1)
         Words(
@@ -254,12 +253,12 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
     val back by animateColorAsState(if (lit) colors.clayWash else colors.paper, label = "lit")
     Column(
         modifier.fillMaxWidth().background(back)
-            .combinedClickable(null, null, onClick = {}, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多", onDoubleClick = { actions.react(post, "heart") })
+            .combinedClickable(shows = false, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多", onDoubleClick = { actions.react(post, "heart") })
             .semantics { customActions = listOf(CustomAccessibilityAction("赞") { actions.react(post, "heart"); true }, CustomAccessibilityAction("回复") { actions.reply(post); true }) }
             .padding(top = 12.dp),
     ) {
         val at = moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else ""
-        Byline(post.author, at, Modifier.clickable(null, null, onClickLabel = "资料卡") { actions.card(post.author) }, post.thread_id, standing.asker) {
+        Byline(post.author, at, Modifier.clickable(shows = false, onClickLabel = "资料卡") { actions.card(post.author) }, post.thread_id, standing.asker) {
             if (numbered) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
@@ -299,7 +298,7 @@ fun UnsentFloor(waiting: Waiting, signedIn: Boolean, onTap: () -> Unit) {
     val pocket = LocalContext.current.pocket
     val (text, pictures) = remember(waiting.write) { splitPictures(waiting.write.markdown()) }
     val error = waiting.error
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clickable(null, null, enabled = error != null, onClick = onTap), Arrangement.spacedBy(3.dp), Alignment.End) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clickable(shows = false, enabled = error != null, onClick = onTap), Arrangement.spacedBy(3.dp), Alignment.End) {
         if (text.isNotEmpty()) Words(
             text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp, 5.dp, 16.dp, 16.dp)).background(colors.tealWash).padding(horizontal = 13.dp, vertical = 8.dp),
             color = colors.soft,

@@ -69,6 +69,15 @@ class PlacesTest {
     }
 
     @Test
+    fun `a name begun or written short brings up whole ones, but not one that is whole already`() {
+        assertEquals(listOf("北辰大学", "北辰理工大学"), all.meant("北辰"))
+        assertEquals(listOf("北辰大学"), all.meant("ncu"))
+        assertEquals(emptyList<String>(), all.meant("云麓大学"))
+        assertEquals(emptyList<String>(), all.meant(" "))
+        assertEquals("中国科学院大\u2060学", unbroken("中国科学院大学"))
+    }
+
+    @Test
     fun `every word is found somewhere, the closest first and what is over last`() {
         val over = program(river, "summer_camp", 10)
         val open = program(river, "summer_camp", 200)

@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.together
+import cn.mousebaoyan.mousepocket.core.unbroken
 import cn.mousebaoyan.mousepocket.data.Choices
 import cn.mousebaoyan.mousepocket.me.COHORT_ICONS
 import cn.mousebaoyan.mousepocket.me.cohorts
@@ -70,6 +70,7 @@ import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.said
+import cn.mousebaoyan.mousepocket.ui.toggleable
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -172,7 +173,7 @@ fun SchoolPicks(picked: Set<String>, onPick: (String) -> Unit, modifier: Modifie
                     SchoolLogo(place.name, place.school?.logo, 50.dp)
                     if (on) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).background(colors.paper, CircleShape).padding(1.5.dp)) { Tick(true, size = 19.dp) }
                 }
-                Words(place.name, Modifier.heightIn(min = 34.dp), Type.tiny, if (on) colors.teal else colors.ink, lines = 2, align = TextAlign.Center, weight = if (on) FontWeight.SemiBold else null)
+                Words(unbroken(place.name), Modifier.heightIn(min = 34.dp), Type.tiny, if (on) colors.teal else colors.ink, lines = 2, align = TextAlign.Center, weight = if (on) FontWeight.SemiBold else null)
             }
         }
     }

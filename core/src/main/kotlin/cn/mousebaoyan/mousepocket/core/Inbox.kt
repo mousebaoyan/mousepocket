@@ -1,10 +1,15 @@
 package cn.mousebaoyan.mousepocket.core
 
+import java.time.LocalDate
+
 // 消息: the forum's notifications and 鼠钟's messages in one list, a thread's together in one line.
 
 enum class InboxFilter(val label: String) { ALL("全部"), ME("与我相关"), CLOCK("院校"), OTHER("其他") }
 
 private val ABOUT_ME = setOf("mention", "reply", "thread_reply", "solved")
+
+/** Of these there are many and one says much what another does, so a day's come together. */
+private val ALIKE = setOf("like", "boost", "badge")
 
 /** Meant for this person alone: someone who speaks to them, or a prize they won. */
 private val Notification.forMe get() = type in ABOUT_ME || type == "lottery" && data["result"] == "won"
@@ -15,20 +20,39 @@ sealed interface Entry {
     val unread: Boolean
     fun fits(filter: InboxFilter): Boolean
 
-    data class OfThread(val items: List<Notification>) : Entry {
+    /** One of the forum's, or several that go together. */
+    sealed interface OfForum : Entry {
+        val items: List<Notification>
+        override val at get() = items.maxOf { it.created_at }
+        override val unread get() = items.any { !it.read }
+    }
+
+    data class OfThread(override val items: List<Notification>) : OfForum {
         /** The one that matters most: someone who wants an answer before someone who liked it. */
         val first = items.minWith(compareBy({ !it.forMe }, { -it.created_at }))
         /** Where to open it: the earliest floor of these, so none is skipped. */
         val floor = items.mapNotNull { it.post?.floor }.minOrNull()
         override val key = "n${items.first().id}"
-        override val at = items.maxOf { it.created_at }
-        override val unread = items.any { !it.read }
         override fun fits(filter: InboxFilter) = when (filter) {
             InboxFilter.ALL -> true
             InboxFilter.ME -> first.forMe
             InboxFilter.CLOCK -> false
             InboxFilter.OTHER -> !first.forMe
         }
+    }
+
+    /** Several likes, remarks or badges of one [day], none of which waits for an answer. */
+    data class OfDay(val type: String, val day: LocalDate, override val items: List<Notification>) : OfForum {
+        override val key = "$type $day $unread"
+        override fun fits(filter: InboxFilter) = filter == InboxFilter.ALL || filter == InboxFilter.OTHER
+
+        fun said(): String = when (type) {
+            "like" -> "收到 ${items.sumOf { it.count }} 个赞"
+            "boost" -> "收到 ${items.sumOf { it.count }} 条短评"
+            else -> "获得 ${items.size} 枚徽章"
+        }
+
+        fun quote(): String = items.map { if (type == "badge") it.data["name"].orEmpty() else it.quote().replace('\n', ' ') }.filter { it.isNotEmpty() }.joinToString(if (type == "badge") "、" else "；")
     }
 
     data class OfClock(val message: ClockMessage, val program: Program? = null) : Entry {
@@ -60,12 +84,21 @@ fun ClockMessage.told(program: Program?, now: Long = created_at): Pair<String, S
 
 /** [programs] are those the phone knows, by ID. */
 fun inbox(notifications: List<Notification>, messages: List<ClockMessage>, programs: Map<Int, Program> = emptyMap()): List<Entry> {
-    // What was read stays apart from what is new in the same thread.
-    val threads = notifications
+    // What was read stays apart from what is new in the same thread, or of the same day.
+    val (alike, others) = notifications.partition { it.type in ALIKE }
+    val threads = others
         .groupBy { n -> n.thread?.let { it.id to n.read } ?: n.id }
         .map { Entry.OfThread(it.value) }
-    return (threads + messages.map { Entry.OfClock(it, it.programs.singleOrNull()?.let(programs::get)) }).sortedByDescending { it.at }
+    val days = alike
+        .groupBy { n -> Triple(n.type, n.created_at.beijingDay(), n.read) }
+        .map { (of, some) -> if (some.size == 1) Entry.OfThread(some) else Entry.OfDay(of.first, of.second, some) }
+    return (threads + days + messages.map { Entry.OfClock(it, it.programs.singleOrNull()?.let(programs::get)) }).sortedByDescending { it.at }
 }
+
+/** Those [within] a time, a thread's with only what is of then. */
+fun List<Entry>.of(within: Between): List<Entry> = if (within == Between.ALL) this else mapNotNull { entry ->
+    if (entry is Entry.OfThread) entry.items.filter { it.created_at in within }.takeIf { it.isNotEmpty() }?.let(Entry::OfThread) else entry.takeIf { it.at in within }
+}.sortedByDescending { it.at }
 
 /** The reactions people can leave, in the order the site shows them. */
 val REACTIONS = mapOf(
@@ -107,7 +140,7 @@ fun Notification.said(): String {
             "drawn" -> "你发起的抽奖已开奖"
             else -> "抽奖已取消"
         }
-        "badge" -> "你获得了徽章「${data["name"]}」"
+        "badge" -> "获得徽章「${data["name"]}」"
         "sponsor" -> when (data["action"]) {
             "pending" -> "$who 登记了赞助"
             "confirmed" -> "你的赞助已确认，衷心感谢你的支持"

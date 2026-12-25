@@ -25,7 +25,6 @@ import cn.mousebaoyan.mousepocket.data.AlarmChoices
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.today.sinceWords
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -135,7 +134,7 @@ class Alarms(private val pocket: Pocket) {
             null
         }
         val first = news?.items?.firstOrNull() ?: return
-        pocket.notices.daily(sinceWords(since, now), news.total, first.title)
+        pocket.notices.daily(news.total, first.title)
     }
 
     suspend fun turn(key: String, on: Boolean) = change { copy(off = if (on) off - key else off + key) }

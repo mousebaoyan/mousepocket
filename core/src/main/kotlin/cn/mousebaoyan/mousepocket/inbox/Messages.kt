@@ -93,7 +93,7 @@ class Messages(
     suspend fun markRead(entry: Entry) {
         if (!entry.unread) return
         when (entry) {
-            is Entry.OfThread -> sync.act {
+            is Entry.OfForum -> sync.act {
                 val ids = entry.items.filter { !it.read }.map { it.id }.toSet()
                 update(Keys.notifications) { all -> all.map { if (it.id in ids) it.copy(read = true) else it } }
                 for (some in ids.chunked(AT_ONCE)) send(Write(method = "POST", path = "/notifications/read", body = json("ids" to some), slot = "read $some"))

@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.data
 
+import cn.mousebaoyan.mousepocket.core.About
 import cn.mousebaoyan.mousepocket.core.Badge
 import cn.mousebaoyan.mousepocket.core.Board
 import cn.mousebaoyan.mousepocket.core.ClockMe
@@ -12,9 +13,6 @@ import cn.mousebaoyan.mousepocket.core.Expected
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
 import cn.mousebaoyan.mousepocket.core.Follow
 import cn.mousebaoyan.mousepocket.core.HomeContent
-import cn.mousebaoyan.mousepocket.core.Recording
-import cn.mousebaoyan.mousepocket.core.Story
-import cn.mousebaoyan.mousepocket.core.Tool
 import cn.mousebaoyan.mousepocket.core.LevelProgress
 import cn.mousebaoyan.mousepocket.core.Me
 import cn.mousebaoyan.mousepocket.core.MySettings
@@ -25,17 +23,20 @@ import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.Program
 import cn.mousebaoyan.mousepocket.core.ProgramDetail
 import cn.mousebaoyan.mousepocket.core.ProgramVersion
+import cn.mousebaoyan.mousepocket.core.Recording
 import cn.mousebaoyan.mousepocket.core.School
+import cn.mousebaoyan.mousepocket.core.Story
+import cn.mousebaoyan.mousepocket.core.Between
 import cn.mousebaoyan.mousepocket.core.Subscriptions
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.Tool
 import cn.mousebaoyan.mousepocket.core.User
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-@Serializable
-data class ThreadQuery(val view: String = "latest", val board: String? = null, val tag: String? = null)
+data class ThreadQuery(val view: String = "latest", val board: String? = null, val tag: String? = null, val within: Between = Between.ALL)
 
 /** Several pages in a row; [next] fetches the one after. */
 @Serializable
@@ -82,11 +83,12 @@ object Keys {
     fun versions(id: Int) = key<List<ProgramVersion>>("versions:$id", mine = false)
     fun college(id: Int) = key<CollegePage>("college:$id")
 
-    fun threads(query: ThreadQuery) = key<ThreadList>("threads:${query.view}:${query.board.orEmpty()}:${query.tag.orEmpty()}")
+    fun threads(query: ThreadQuery) = key<ThreadList>(listOfNotNull("threads", query.view, query.board.orEmpty(), query.tag.orEmpty(), query.within.since, query.within.until).joinToString(":"))
     val newThreads = key<NewThreads>("new-threads")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")
     fun posts(id: Int, part: Int = 0) = key<List<Post>>("posts:$id:$part")
     fun user(id: Int) = key<User>("user:$id")
+    fun about(id: Int) = key<About>("about:$id")
     fun draft(threadId: Int?) = key<Draft>("draft:${threadId ?: "new"}")
     val drafts = key<List<DraftBrief>>("drafts")
     fun heard(threadId: Int?) = key<Heard>("heard:${threadId ?: "new"}")

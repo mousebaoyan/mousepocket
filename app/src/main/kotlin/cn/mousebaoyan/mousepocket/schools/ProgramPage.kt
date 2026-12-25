@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.schools
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -110,6 +108,7 @@ import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.leaveFor
 import cn.mousebaoyan.mousepocket.ui.openLink
@@ -120,6 +119,7 @@ import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import cn.mousebaoyan.mousepocket.ui.screen
 import cn.mousebaoyan.mousepocket.ui.share
+import cn.mousebaoyan.mousepocket.ui.toggleable
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 

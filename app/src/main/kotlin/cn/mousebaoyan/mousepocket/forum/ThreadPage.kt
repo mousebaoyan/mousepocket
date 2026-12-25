@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -37,6 +35,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -99,6 +98,7 @@ import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
@@ -247,9 +247,12 @@ fun ThreadPage(screen: Screen.Thread) {
     // What was unread when the page opened stays marked while it is read.
     val readBefore = remember(id, detail == null) { thread?.read_floors?.flatMapTo(HashSet()) { it[0]..it[1] } }
     val lastRead = remember(readBefore) { readBefore?.maxOrNull()?.takeIf { it < maxOf(thread!!.floor_count, screen.floors) } }
+    // The floor at the top and how far from there it is, for a page put together again: its rows aren't there at once, and may be others.
+    val list = remember { LazyListState() }
+    val left = rememberSaveable(saver = Saver<IntArray, IntArray>({ list.layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int }?.let { intArrayOf(it.key as Int, it.offset) } }, { it })) { intArrayOf() }
     // Where it opens. Of a long thread only the parts looked at are here, and those are watched.
-    val start = screen.floor ?: lastRead?.plus(1) ?: 1
-    var wanted by rememberSaveable(id) { mutableStateOf(setOf(0, partOf(start))) }
+    val start = left.firstOrNull() ?: screen.floor ?: lastRead?.plus(1) ?: 1
+    var wanted by remember(id) { mutableStateOf(setOf(0, partOf(start))) }
     var onlyAsker by rememberSaveable { mutableStateOf(false) }
     val kept = wanted.sorted().mapNotNull { part -> key(part) { rememberKept(Keys.posts(id, part)).value?.let { part to it } } }.toMap()
     val parts = kept.mapValues { it.value.value }
@@ -303,8 +306,7 @@ fun ThreadPage(screen: Screen.Thread) {
         rowsOf(thread, count, laid?.parts.orEmpty(), unsent, newFrom, choices.byFloor, onlyAsker, open.isNotEmpty(), best != null)
     }
     val ready = laid?.parts?.containsKey(partOf(start)) == true
-    val list = rememberLazyListState()
-    var placed by rememberSaveable(id) { mutableStateOf(false) }
+    var placed by remember(id) { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
     var lit by remember { mutableStateOf<Int?>(null) }
     var cameFrom by remember { mutableStateOf<Int?>(null) }
@@ -328,15 +330,16 @@ fun ThreadPage(screen: Screen.Thread) {
             wanted += (partOf((first - AHEAD).coerceAtLeast(1))..partOf(last + AHEAD)).filter { it * PART < counted }
         }
     }
-    // Opens where it was asked to, or at the first floor not read yet.
+    // Opens where it was left, where it was asked to, or at the first floor not read yet.
     LaunchedEffect(ready, screen.floor) {
         if (placed || !ready) return@LaunchedEffect
-        val target = screen.floor ?: newFrom ?: return@LaunchedEffect run { placed = true }
+        val target = left.firstOrNull() ?: screen.floor ?: newFrom ?: return@LaunchedEffect run { placed = true }
         val to = rowOf(target)
         if (to < 0) return@LaunchedEffect
-        list.scrollToItem(if (screen.floor == null) (to - 1).coerceAtLeast(0) else to, scrollOffset = -80)
+        if (left.isNotEmpty()) list.scrollToItem(to, scrollOffset = -left[1])
+        else list.scrollToItem(if (screen.floor == null) (to - 1).coerceAtLeast(0) else to, scrollOffset = -80)
         placed = true
-        if (screen.floor != null) {
+        if (left.isEmpty() && screen.floor != null) {
             lit = target
             delay(1600)
             lit = null

@@ -1,11 +1,9 @@
 package cn.mousebaoyan.mousepocket.inbox
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,11 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +32,10 @@ import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.Entry
 import cn.mousebaoyan.mousepocket.core.InboxFilter
 import cn.mousebaoyan.mousepocket.core.Notification
+import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.ago
+import cn.mousebaoyan.mousepocket.core.beijingDay
+import cn.mousebaoyan.mousepocket.core.of
 import cn.mousebaoyan.mousepocket.core.quote
 import cn.mousebaoyan.mousepocket.core.said
 import cn.mousebaoyan.mousepocket.core.together
@@ -43,23 +44,26 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.Blank
-import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Icons
+import cn.mousebaoyan.mousepocket.ui.Item
 import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.ui.PeriodAction
 import cn.mousebaoyan.mousepocket.ui.Pullable
-import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.Screen
+import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Slidable
 import cn.mousebaoyan.mousepocket.ui.Slide
 import cn.mousebaoyan.mousepocket.ui.Stale
+import cn.mousebaoyan.mousepocket.ui.Tabs
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.rememberKept
@@ -81,22 +85,29 @@ fun InboxPage() {
     val kept by rememberKept(Keys.notifications)
     val unread by pocket.messages.unread.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(InboxFilter.ALL) }
+    var period by rememberSaveable { mutableStateOf(Period.ALL) }
+    var opened by remember { mutableStateOf<Entry.OfDay?>(null) }
+    val within = period.on(now.beijingDay())
     val refresh = rememberRefresh(Unit) { together({ pocket.messages.refreshForum() }, { pocket.messages.refreshClock() }) }
-    val list = rememberListOf(filter)
+    val list = rememberListOf(filter, period)
     val near by remember(list) { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 6 } }
-    LaunchedEffect(near, entries.size) { if (near && kept != null) pocket.scope.launch { pocket.messages.more() } }
+    // No further back than the period goes.
+    val enough = kept?.value?.lastOrNull()?.let { it.created_at < (within.since ?: 0) } != false
+    val network by pocket.listener.network.collectAsStateWithLifecycle()
+    LaunchedEffect(near, kept?.value?.size, enough, network) { if (near && !enough) pocket.scope.launch { pocket.messages.more() } }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar("消息") { if (unread > 0) TextAction("全部标为已读", { pocket.scope.launch { pocket.messages.markAllRead() } }, Modifier.padding(horizontal = 12.dp)) }
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = SIDE + 4.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
-            for (item in InboxFilter.entries) Chip(item.label, item == filter, { filter = item })
+        Row(Modifier.fillMaxWidth().padding(end = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tabs(remember { InboxFilter.entries.map { it.label } }, filter.ordinal, { filter = InboxFilter.entries[it] }, Modifier.weight(1f))
+            PeriodAction(period) { period = it }
         }
         Stale(refresh, kept?.at, other = entries.isNotEmpty())
         Pullable(refresh, Modifier.weight(1f)) {
-            val shown = entries.filter { it.fits(filter) }
+            val shown = remember(entries, within, filter) { entries.of(within).filter { it.fits(filter) } }
             if (kept == null && entries.isEmpty()) return@Pullable Unfetched(refresh)
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = listPadding()) {
                 top()
-                if (shown.isEmpty()) item { Blank("暂无消息。他人的回复和学院通知会显示在这里") }
+                if (shown.isEmpty()) item { Blank(if (period.isAll) "暂无消息。他人的回复和学院通知会显示在这里" else "所选时间内暂无消息") }
                 sliced(shown, { it.key }) { entry ->
                     fun read() = pocket.scope.launch { pocket.messages.markRead(entry) }
                     Slidable(if (entry.unread) Slide("标为已读", Icons.Eye) { read() } else null, ground = colors.card) {
@@ -104,11 +115,29 @@ fun InboxPage() {
                             read()
                             when (entry) {
                                 is Entry.OfThread -> entry.items.first().screen(entry.floor)?.let(navigator::open)
+                                is Entry.OfDay -> if (entry.type == "badge") navigator.open(Screen.Badges()) else opened = entry
                                 is Entry.OfClock -> screenFor(BuildConfig.CLOCK + entry.message.link)?.let(navigator::open)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+    opened?.let { DaySheet(it) { opened = null } }
+}
+
+/** Each of a day's likes or remarks, to go on to what it was left on. */
+@Composable
+private fun DaySheet(day: Entry.OfDay, onClose: () -> Unit) {
+    val navigator = LocalNavigator.current
+    Sheet(onClose, day.said(), full = true) {
+        LazyColumn {
+            items(day.items, { it.id }) { one ->
+                Item(
+                    one.quote().ifEmpty { "图片" }, onClick = { onClose(); one.screen(one.post?.floor)?.let(navigator::open) }, about = listOfNotNull(one.said(), one.thread?.title).joinToString("\n"),
+                    lead = { one.actor?.let { Avatar(it, 40.dp) } }, aboutLines = 2,
+                )
             }
         }
     }
@@ -129,10 +158,15 @@ private fun EntryRow(entry: Entry, now: Long, onOpen: () -> Unit) {
             when (entry) {
                 is Entry.OfThread -> {
                     val first = entry.first
-                    first.actor?.let { Avatar(it, 40.dp) } ?: Lead(if (first.type == "badge") Icons.Trophy else Icons.Bell, Tone.SUN)
+                    first.actor?.let { Avatar(it, 40.dp) } ?: Lead(if (first.type == "badge") Icons.Medal else Icons.Bell, Tone.SUN)
                     val more = entry.items.size - 1
                     val from = listOfNotNull(first.thread?.title?.ifEmpty { null }, "还有 $more 条".takeIf { more > 0 }).joinToString("，")
-                    Told(first.said(), first.quote(), from, ago(entry.at, now), entry.unread)
+                    // One's own words are known already.
+                    Told(first.said(), first.quote(), from, ago(entry.at, now), entry.unread, lines = if (first.type == "like") 1 else 2)
+                }
+                is Entry.OfDay -> {
+                    if (entry.type == "badge") Lead(Icons.Medal, Tone.SUN) else Lead(if (entry.type == "like") Icons.Heart else Icons.Bubble, Tone.ROSE)
+                    Told(entry.said(), entry.quote(), "", ago(entry.at, now), entry.unread, lines = 1)
                 }
                 is Entry.OfClock -> {
                     if (entry.message.kind.startsWith("deadline")) Lead(Icons.Clock, Tone.ROSE) else Lead(Icons.Cap)
@@ -146,13 +180,13 @@ private fun EntryRow(entry: Entry, now: Long, onOpen: () -> Unit) {
 
 /** What happened, what was said with it, and where. */
 @Composable
-private fun RowScope.Told(text: String, more: String, from: String, time: String, unread: Boolean) {
+private fun RowScope.Told(text: String, more: String, from: String, time: String, unread: Boolean, lines: Int = 2) {
     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Words(text, Modifier.weight(1f).alignByBaseline(), Type.item, lines = 2, weight = if (unread) FontWeight.SemiBold else FontWeight.Normal)
             Words(time, Modifier.alignByBaseline(), Type.tiny, colors.soft)
         }
-        if (more.isNotEmpty()) Words(more, style = Type.small, color = colors.soft, lines = 3)
+        if (more.isNotEmpty()) Words(more, style = Type.small, color = colors.soft, lines = lines)
         if (from.isNotEmpty()) Words(from, style = Type.tiny, color = colors.soft, lines = 1)
     }
 }

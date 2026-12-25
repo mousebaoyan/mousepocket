@@ -12,7 +12,8 @@ class LooksTest {
     @Test
     fun `what can be pressed is a row or has a shape`() {
         val press = Regex("""\.(?:clickable|combinedClickable|toggleable|selectable)\s*[({]""")
-        val bare = sources.flatMap { file ->
+        // Where they are made there is nothing yet to go on.
+        val bare = sources.filter { it.name != "Press.kt" }.flatMap { file ->
             val code = file.readText()
             press.findAll(code).filter { found ->
                 // Its line, with those before it that it goes on from.
@@ -20,11 +21,18 @@ class LooksTest {
                 while (code.substring(from + 1).trimStart().startsWith(".")) from = code.lastIndexOf('\n', from - 1)
                 val chain = code.substring(from, found.range.first)
                 val arguments = code.substring(found.range.last, minOf(found.range.last + 90, code.length))
-                val quiet = arguments.startsWith("(null, null") || "ripple(bounded = false" in arguments || "(source, null" in arguments
+                val quiet = "shows = false" in arguments || "shade = shade" in arguments
                 !quiet && listOf("clip(", "fillMaxWidth()", "fillMaxSize()", "weight(1f)", "matchParentSize()").none(chain::contains)
             }.map { "${file.name}:${code.substring(0, it.range.first).count { c -> c == '\n' } + 1}" }
         }
         // Clipped where what they go on comes from.
         assertEquals(listOf("ThreadPage.kt", "ThreadPage.kt", "UserCard.kt"), bare.map { it.substringBefore(':') }.sorted())
+    }
+
+    /** Compose's own shows a press late and for long, so all go through ui/Press.kt. */
+    @Test
+    fun `every press is answered the same way`() {
+        val own = Regex("""import androidx\.compose\.(?:foundation\.(?:clickable|combinedClickable|selection\.\w+)|material3\.(?:ripple|\w*Button))\b""")
+        assertEquals(listOf("Press.kt"), sources.filter { own.containsMatchIn(it.readText()) }.map { it.name })
     }
 }

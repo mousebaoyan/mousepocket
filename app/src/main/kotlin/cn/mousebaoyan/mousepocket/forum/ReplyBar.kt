@@ -6,7 +6,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.MediaType
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.consume
@@ -67,6 +66,7 @@ import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Whole
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import coil3.compose.AsyncImage
@@ -238,7 +238,7 @@ fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> U
             Tap(Icons.Close, "收起", onClose)
             Words(title, Modifier.weight(1f), Type.title.copy(fontWeight = FontWeight.SemiBold))
             Pill(if (preview) "编辑" else "预览", { preview = !preview }, look = Look.QUIET, enabled = !composer.isBlank)
-            Pill(send, onSend, Modifier.padding(start = 8.dp, end = EDGE - 4.dp), enabled = composer.ready && !busy)
+            Pill(send, onSend, Modifier.padding(start = 12.dp, end = EDGE - 4.dp), enabled = composer.ready && !busy)
         }
         // What is said in passing would be under this.
         error?.let { Words(it, Modifier.fillMaxWidth().background(colors.clayWash).padding(horizontal = EDGE, vertical = 6.dp), Type.small, colors.clay) }

@@ -24,6 +24,7 @@ import cn.mousebaoyan.mousepocket.core.ProgramDetail
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.Field
+import cn.mousebaoyan.mousepocket.ui.Labelled
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Still
@@ -51,8 +52,8 @@ fun ReportSheet(program: ProgramDetail, onClose: () -> Unit) {
                         for (item in program.fields) Chip(item.label, field == item.field, { field = item.field })
                     }
                     val box = RoundedCornerShape(16.dp)
-                    Field(reason, "问题说明，如「截止时间与原文不一致」", Modifier.fillMaxWidth(), lines = 4, shape = box, only = InputTransformation.maxLengthTrim(500))
-                    Field(basis, "依据（选填），如原文链接或信息来源", Modifier.fillMaxWidth(), lines = 3, shape = box, only = InputTransformation.maxLengthTrim(2000))
+                    Labelled("问题说明") { Field(reason, "如「截止时间与原文不一致」", Modifier.fillMaxWidth(), lines = 4, shape = box, only = InputTransformation.maxLengthTrim(500)) }
+                    Labelled("依据", optional = true) { Field(basis, "如原文链接或信息来源", Modifier.fillMaxWidth(), lines = 3, shape = box, only = InputTransformation.maxLengthTrim(2000)) }
                 }
             }
             sending.error?.let { Words(it, style = Type.small, color = colors.red) }

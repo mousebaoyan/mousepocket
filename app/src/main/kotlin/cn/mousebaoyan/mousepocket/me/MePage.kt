@@ -1,28 +1,22 @@
 package cn.mousebaoyan.mousepocket.me
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -33,48 +27,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.LevelItem
 import cn.mousebaoyan.mousepocket.core.LevelProgress
-import cn.mousebaoyan.mousepocket.core.Page
-import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.User
-import cn.mousebaoyan.mousepocket.core.UserPost
-import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.data.Keys
-import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.ui.CARD
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Cell
-import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
-import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mouse
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.RootBar
-import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.Tick
 import cn.mousebaoyan.mousepocket.ui.Tone
-import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
-import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.listPadding
-import cn.mousebaoyan.mousepocket.ui.paged
 import cn.mousebaoyan.mousepocket.ui.rememberKept
-import cn.mousebaoyan.mousepocket.ui.rememberNow
-import cn.mousebaoyan.mousepocket.ui.rememberPages
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
-import cn.mousebaoyan.mousepocket.ui.screen
-import kotlinx.coroutines.launch
 
 /** 我的 (docs/experience.md §10). */
 @Composable
@@ -114,8 +92,8 @@ fun MePage() {
                 }
                 Card(title = "关注和收获") {
                     Go("关注的学院", { navigator.open(Screen.Follows) }, Icons.Cap)
-                    Go("关注的人", { navigator.open(Screen.Friends) }, Icons.Person, Tone.SKY, user?.value?.stats?.following?.takeIf { it > 0 }?.toString())
-                    Go("徽章", { navigator.open(Screen.Badges()) }, Icons.Trophy, Tone.SUN, "${mine.counts.badges}")
+                    Go("关注的人", { navigator.open(Screen.Relations(mine.id)) }, Icons.Person, Tone.SKY, user?.value?.stats?.following?.takeIf { it > 0 }?.toString())
+                    Go("徽章", { navigator.open(Screen.Badges()) }, Icons.Medal, Tone.SUN, "${mine.counts.badges}")
                     Go("鼠币", { navigator.open(Screen.Coins) }, Icons.Coin, Tone.ROSE, "${mine.coins}")
                 }
             }
@@ -137,7 +115,8 @@ private fun LevelBar(progress: LevelProgress?) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "收起" else "查看升级条件") { open = !open }.padding(horizontal = EDGE, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Words("升到 L${next.level}", Modifier.weight(1f), Type.small, weight = FontWeight.Medium)
+                    Words(if (next.level == progress.level) "保持 L${next.level}" else "升到 L${next.level}", style = Type.small, weight = FontWeight.Medium)
+                    Words(next.days?.let { "按最近 $it 天计算" }.orEmpty(), Modifier.weight(1f), Type.small, colors.soft, lines = 1)
                     Words("$done / ${next.items.size} 项", style = Type.small, color = colors.soft)
                 }
                 Bar(done / next.items.size.coerceAtLeast(1).toFloat())
@@ -160,55 +139,4 @@ private fun LevelBar(progress: LevelProgress?) {
 private fun LevelItem.amount(): String {
     fun text(n: Double) = if (key.contains("second") || label.contains("时间")) "${(n / 60).toInt()} 分钟" else if (n == n.toLong().toDouble()) "${n.toLong()}" else "$n"
     return "${text(have)} / ${text(need)}"
-}
-
-/** Someone else's page, or one's own as others see it. */
-@Composable
-fun UserPage(id: Int) {
-    val pocket = LocalContext.current.pocket
-    val navigator = LocalNavigator.current
-    val signIn = rememberSignIn()
-    val now = rememberNow()
-    val me by pocket.account.me.collectAsStateWithLifecycle()
-    val kept by rememberKept(Keys.user(id))
-    var posts by rememberSaveable { mutableStateOf(false) }
-    val refresh = rememberRefresh(id) { pocket.people.open(id) }
-    val threads = rememberPages("threads $id", { it.id }) { pocket.forum.get<Page<Thread>>("/users/$id/threads", "cursor" to it) }
-    val replies = rememberPages("posts $id", { "post ${it.id}" }) { pocket.forum.get<Page<UserPost>>("/users/$id/posts", "cursor" to it) }
-    val user = kept?.value
-    val list = rememberLazyListState()
-    val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize().background(colors.ground)) {
-        TopBar(user?.display_name.orEmpty(), titleShown = headGone)
-        if (user == null) return@Column Unfetched(refresh)
-        LazyColumn(Modifier.weight(1f), list, contentPadding = listPadding()) {
-            item("card") { Portrait(user, user.display_name, user.avatar_url, user.id, standingOf(user.level, user.role, user.title), Modifier.padding(horizontal = SIDE).clip(CARD).background(colors.card)) }
-            item("acts") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
-                    if (me?.id == id) Pill("编辑资料", { navigator.open(Screen.Settings("profile")) }, Modifier.weight(1f), Look.QUIET, Icons.Edit, wide = true)
-                    else {
-                        FollowButton(user, Modifier.weight(1f), wide = true)
-                        val on = user.endorsed == true
-                        Pill(if (on) "已认可" else "认可", { signIn.then { pocket.scope.launch { pocket.people.endorse(user, !on) } } }, Modifier.weight(1f), if (on) Look.DONE else Look.QUIET, wide = true)
-                    }
-                }
-            }
-            item("which") {
-                Row(Modifier.padding(horizontal = SIDE + 4.dp).padding(top = 12.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    Chip("帖子 ${user.stats.threads}", !posts, { posts = false })
-                    Chip("回复 ${user.stats.posts}", posts, { posts = true })
-                }
-            }
-            if (!posts) {
-                paged(threads, "暂无帖子") { thread -> TopicRow(thread, now, emptyMap(), { navigator.open(thread.screen()) }, created = true) }
-            } else {
-                paged(replies, "暂无回复") { post ->
-                    Column(Modifier.fillMaxWidth().clickable { navigator.open(Screen.Thread(post.thread.id, post.floor, title = post.thread.title)) }.padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(4.dp)) {
-                        Words(post.excerpt, lines = 3)
-                        Words("${post.thread.title}，${ago(post.created_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
-                    }
-                }
-            }
-        }
-    }
 }

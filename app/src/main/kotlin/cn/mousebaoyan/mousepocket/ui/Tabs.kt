@@ -1,7 +1,7 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +12,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,10 +44,22 @@ import kotlinx.coroutines.launch
 @Composable
 fun Tabs(labels: List<String>, pager: PagerState, modifier: Modifier = Modifier, space: Dp = 24.dp, ground: Color = colors.ground) {
     val scope = rememberCoroutineScope()
+    Names(labels, { pager.currentPage + pager.currentPageOffsetFraction }, pager.currentPage, pager.targetPage, { scope.launch { pager.animateScrollToPage(it) } }, modifier, space, ground)
+}
+
+/** Names over the parts of a list, of which one is [picked]. */
+@Composable
+fun Tabs(labels: List<String>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier, space: Dp = 24.dp, ground: Color = colors.ground) {
+    val at by animateFloatAsState(picked.toFloat(), quick(), label = "tab")
+    Names(labels, { at }, picked, picked, onPick, modifier, space, ground)
+}
+
+/** [at] is where the line is, which may be between two; [current] stands out, and [target] is brought into sight. */
+@Composable
+private fun Names(labels: List<String>, at: () -> Float, current: Int, target: Int, onPick: (Int) -> Unit, modifier: Modifier, space: Dp, ground: Color) {
     val scroll = rememberScrollState()
     val places = remember(labels) { mutableStateMapOf<Int, IntRange>() }
-    fun at() = pager.currentPage + pager.currentPageOffsetFraction
-    KeepInSight(scroll, places, pager)
+    KeepInSight(scroll, places, target)
     val teal = colors.teal
     Row(
         modifier.drawWithContent {
@@ -70,11 +83,11 @@ fun Tabs(labels: List<String>, pager: PagerState, modifier: Modifier = Modifier,
         labels.forEachIndexed { i, label ->
             Box(
                 Modifier.onPlaced { val x = it.positionInParent().x.toInt(); places[i] = x..x + it.size.width }
-                    .clickable(null, null) { scope.launch { pager.animateScrollToPage(i) } }.heightIn(min = 48.dp).semantics { role = Role.Tab; selected = i == pager.currentPage },
+                    .clickable(shows = false) { onPick(i) }.heightIn(min = 48.dp).semantics { role = Role.Tab; selected = i == current },
                 Alignment.Center,
             ) {
                 val near = (1 - abs(at() - i)).coerceIn(0f, 1f)
-                Words(label, style = Type.body.copy(fontSize = 15.sp), color = lerp(colors.soft, colors.ink, near), weight = if (i == pager.currentPage) FontWeight.SemiBold else FontWeight.Medium, lines = 1)
+                Words(label, style = Type.body.copy(fontSize = 15.sp), color = lerp(colors.soft, colors.ink, near), weight = if (i == current) FontWeight.SemiBold else FontWeight.Medium, lines = 1)
             }
         }
     }
@@ -82,9 +95,9 @@ fun Tabs(labels: List<String>, pager: PagerState, modifier: Modifier = Modifier,
 
 /** The one whose page is open is brought to where it can be seen, with what is beside it. */
 @Composable
-private fun KeepInSight(scroll: ScrollState, places: Map<Int, IntRange>, pager: PagerState) {
-    LaunchedEffect(pager.targetPage, places.size, scroll.viewportSize) {
-        val place = places[pager.targetPage] ?: return@LaunchedEffect
+private fun KeepInSight(scroll: ScrollState, places: Map<Int, IntRange>, target: Int) {
+    LaunchedEffect(target, places.size, scroll.viewportSize) {
+        val place = places[target] ?: return@LaunchedEffect
         if (scroll.viewportSize > 0) scroll.animateScrollTo((place.first + place.last) / 2 - scroll.viewportSize / 2)
     }
 }

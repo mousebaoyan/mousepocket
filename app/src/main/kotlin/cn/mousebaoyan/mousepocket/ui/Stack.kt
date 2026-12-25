@@ -47,7 +47,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.rememberLifecycleOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import kotlinx.coroutines.CancellationException
@@ -65,7 +64,7 @@ private const val DIMS = 0.14f
 private const val KEPT = 3
 
 /** A page over the four at the bottom. */
-private class Layer(val entry: NavEntry<NavKey>, at: Float) {
+private class Layer(val entry: NavEntry<Screen>, at: Float) {
     val key = entry.contentKey
     val fades = entry.metadata[FADES] == true
     val whole = entry.metadata[WHOLE] == true
@@ -80,7 +79,7 @@ private class Layer(val entry: NavEntry<NavKey>, at: Float) {
  * way back or as the tab changes. No two pages show through each other: each has a ground of its own.
  */
 @Composable
-fun PageStack(navigator: Navigator, pages: (NavKey) -> NavEntry<NavKey>) {
+fun PageStack(navigator: Navigator, pages: (Screen) -> NavEntry<Screen>) {
     val scope = rememberCoroutineScope()
     val stacks = Tab.entries.associateWith { tab ->
         key(tab) {
@@ -182,7 +181,7 @@ private const val QUIET = 900L
  * opened yet are put together in quiet moments, of what is on the phone, so that opening one takes no time.
  */
 @Composable
-private fun Roots(navigator: Navigator, stacks: Map<Tab, List<NavEntry<NavKey>>>, covered: Boolean) {
+private fun Roots(navigator: Navigator, stacks: Map<Tab, List<NavEntry<Screen>>>, covered: Boolean) {
     var made by remember { mutableStateOf(setOf(navigator.tab)) }
     if (navigator.tab !in made) made += navigator.tab
     val touched = remember { longArrayOf(SystemClock.uptimeMillis()) }
@@ -217,7 +216,7 @@ private fun Roots(navigator: Navigator, stacks: Map<Tab, List<NavEntry<NavKey>>>
 
 /** With room for two, one of the four on the left, and on the right what was opened from it (docs/experience.md §16). */
 @Composable
-private fun Beside(navigator: Navigator, stacks: Map<Tab, List<NavEntry<NavKey>>>, layers: List<Layer>, shown: @Composable (List<Layer>) -> Unit) {
+private fun Beside(navigator: Navigator, stacks: Map<Tab, List<NavEntry<Screen>>>, layers: List<Layer>, shown: @Composable (List<Layer>) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalWide provides true) {
             Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {

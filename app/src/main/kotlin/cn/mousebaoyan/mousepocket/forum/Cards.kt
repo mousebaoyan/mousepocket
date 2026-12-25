@@ -3,7 +3,6 @@ package cn.mousebaoyan.mousepocket.forum
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +59,7 @@ import cn.mousebaoyan.mousepocket.ui.To
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
@@ -161,7 +161,7 @@ private fun PositionRow(name: String, places: List<Place>, options: List<PollOpt
 @Composable
 private fun Answer(option: PollOption, color: Color?, mine: Boolean, open: Boolean, onPick: () -> Unit) {
     if (!open && !mine && (option.votes ?: 0) == 0) return
-    Box(Modifier.heightIn(min = if (open) 48.dp else 28.dp).clickable(null, null, enabled = open, role = Role.RadioButton, onClick = onPick).semantics { selected = mine }, Alignment.Center) {
+    Box(Modifier.heightIn(min = if (open) 48.dp else 28.dp).clickable(shows = false, enabled = open, role = Role.RadioButton, onClick = onPick).semantics { selected = mine }, Alignment.Center) {
         Row(
             Modifier.clip(CircleShape).background(if (mine) colors.tealWash else Color.Transparent).then(if (open && !mine) Modifier.background(colors.card, CircleShape) else Modifier)
                 .padding(horizontal = if (open || mine) 12.dp else 0.dp, vertical = if (open) 6.dp else 2.dp),

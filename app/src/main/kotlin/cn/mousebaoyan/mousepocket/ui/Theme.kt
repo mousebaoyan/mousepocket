@@ -105,6 +105,10 @@ enum class Tone(private val light: Pair<Long, Long>, private val dark: Pair<Long
     SKY(0xFFE5EDF6 to 0xFF3D6A9C, 0xFF202C39 to 0xFF9CC0E8),
     PLUM(0xFFEFE9F5 to 0xFF77609F, 0xFF2D2638 to 0xFFC5B2E4),
     ROSE(0xFFFBE7E8 to 0xFFB04A57, 0xFF3A2427 to 0xFFF0A7AF),
+    // What badges are made of, in the forum's colours for them.
+    GOLD(0xFFF6EBD2 to 0xFFB07A12, 0xFF3A3424 to 0xFFE9B860),
+    SILVER(0xFFE7EAEE to 0xFF64707D, 0xFF2D3438 to 0xFFAAB4BF),
+    BRONZE(0xFFF1E3D6 to 0xFFA35A33, 0xFF382C25 to 0xFFDD9A6E),
     ;
 
     val ground: Color @Composable get() = Color((if (colors.dark) dark else light).first)

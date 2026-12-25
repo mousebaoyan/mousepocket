@@ -2,7 +2,6 @@ package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.Pocket
+import cn.mousebaoyan.mousepocket.core.Between
+import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -53,9 +54,12 @@ import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Fab
 import cn.mousebaoyan.mousepocket.ui.Field
+import cn.mousebaoyan.mousepocket.ui.Filters
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.ui.PeriodChip
+import cn.mousebaoyan.mousepocket.ui.PeriodChips
 import cn.mousebaoyan.mousepocket.ui.PickedAgain
 import cn.mousebaoyan.mousepocket.ui.Pullable
 import cn.mousebaoyan.mousepocket.ui.Round
@@ -69,6 +73,7 @@ import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.listPadding
 import cn.mousebaoyan.mousepocket.ui.rememberKept
@@ -76,6 +81,7 @@ import cn.mousebaoyan.mousepocket.ui.rememberListOf
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.rememberToday
 import cn.mousebaoyan.mousepocket.ui.screen
 import cn.mousebaoyan.mousepocket.ui.slice
 import cn.mousebaoyan.mousepocket.ui.top
@@ -100,6 +106,9 @@ fun ForumPage() {
     val navigator = LocalNavigator.current
     var view by rememberSaveable { mutableStateOf(View.LATEST) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    var period by rememberSaveable { mutableStateOf(Period.ALL) }
+    val today = rememberToday()
+    val narrowed = view != View.LATEST || tag != null || !period.isAll
     var picking by remember { mutableStateOf(false) }
     val signIn = rememberSignIn()
     val boards = rememberKept(Keys.boards).value?.value.orEmpty().filter { it.can_read }
@@ -118,17 +127,19 @@ fun ForumPage() {
     Box(Modifier.fillMaxSize().background(colors.ground)) {
         Column(Modifier.nestedScroll(follow)) {
             SearchBar("搜索帖子、学校和群友", { navigator.open(Screen.Search()) }) {
-                Round(Icons.Filter, "筛选", { picking = true }, on = view != View.LATEST || tag != null)
+                Round(Icons.Filter, "筛选", { picking = true }, on = narrowed)
             }
             Tabs(remember(boards) { listOf("全部") + boards.map { it.name } }, pager)
-            AnimatedVisibility(view != View.LATEST || tag != null) {
-                Row(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(8.dp)) {
-                    if (view != View.LATEST) Chip(view.label, true, { view = View.LATEST })
-                    tag?.let { Chip("#$it", true, { tag = null }) }
+            // Each is let go of with a tap.
+            AnimatedVisibility(narrowed) {
+                Filters {
+                    if (view != View.LATEST) Chip(view.label, true, { view = View.LATEST }, icon = Icons.Close)
+                    if (!period.isAll) Chip(period.label(today.year), true, { period = Period.ALL }, icon = Icons.Close)
+                    tag?.let { Chip("#$it", true, { tag = null }, icon = Icons.Close) }
                 }
             }
             HorizontalPager(pager, Modifier.weight(1f), key = { boards.getOrNull(it - 1)?.slug.orEmpty() }) { page ->
-                ThreadListBody(ThreadQuery(view.key, boards.getOrNull(page - 1)?.slug, tag), created = view == View.CREATED, again = page == pager.currentPage, below = 84.dp)
+                ThreadListBody(ThreadQuery(view.key, boards.getOrNull(page - 1)?.slug, tag, period.on(today)), created = view == View.CREATED, again = page == pager.currentPage, below = 84.dp)
             }
         }
         Fab("提问", Icons.Edit, {
@@ -137,7 +148,7 @@ fun ForumPage() {
         }, wordy, Modifier.align(Alignment.BottomEnd).padding(16.dp))
     }
     if (picking) {
-        ViewSheet(view, tag, onClose = { picking = false }) { newView, newTag ->
+        ViewSheet(view, tag, period, onClose = { picking = false }, onPeriod = { period = it; picking = false }) { newView, newTag ->
             if (newView.mine) signIn.then { view = newView; tag = newTag } else { view = newView; tag = newTag }
             picking = false
         }
@@ -145,7 +156,7 @@ fun ForumPage() {
 }
 
 @Composable
-private fun ViewSheet(view: View, tag: String?, onClose: () -> Unit, onPick: (View, String?) -> Unit) {
+private fun ViewSheet(view: View, tag: String?, period: Period, onClose: () -> Unit, onPeriod: (Period) -> Unit, onPick: (View, String?) -> Unit) {
     val pocket = LocalContext.current.pocket
     val tags by rememberKept(Keys.tags)
     val typed = rememberTextFieldState()
@@ -155,7 +166,10 @@ private fun ViewSheet(view: View, tag: String?, onClose: () -> Unit, onPick: (Vi
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (item in View.entries) Chip(item.label, item == view, { onPick(item, tag) })
             }
-            Field(typed, "搜索标签：学校、方向、话题", Modifier.fillMaxWidth().padding(top = 12.dp))
+            Heading("时间")
+            PeriodChips(period, onPeriod)
+            Heading("标签")
+            Field(typed, "搜索标签：学校、方向、话题", Modifier.fillMaxWidth())
             for ((kind, label) in listOf("topic" to "话题", "school" to "院校", "major" to "方向")) {
                 val found = tags?.value.orEmpty().filter { it.kind == kind && it.name.contains(query, ignoreCase = true) }
                 if (found.isEmpty()) continue
@@ -187,9 +201,12 @@ fun ThreadsPage(screen: Screen.Threads) {
     val pocket = LocalContext.current.pocket
     val boards by rememberKept(Keys.boards)
     val title = screen.board?.let { slug -> boards?.value?.find { it.slug == slug }?.name } ?: screen.title
+    var period by rememberSaveable { mutableStateOf(Period.ALL) }
+    val today = rememberToday()
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(title)
-        ThreadListBody(ThreadQuery(screen.view, screen.board, screen.tag))
+        Filters { PeriodChip(period) { period = it } }
+        ThreadListBody(ThreadQuery(screen.view, screen.board, screen.tag, period.on(today)))
     }
 }
 
@@ -214,8 +231,9 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
     val brief = query.view == "latest" && query.board == null
     val shown = remember(list, seen) { list?.value?.items?.filter { it.pinned == 0 || !brief || !it.isRead(seen) } }
     val listed by rememberUpdatedState(shown)
-    // Those in sight are fetched ahead; the next page as the end comes near.
-    LaunchedEffect(query, list?.value?.items?.size) {
+    // Those in sight are fetched ahead; the next page as the end comes near, or once there is a network for it again.
+    val network by pocket.listener.network.collectAsStateWithLifecycle()
+    LaunchedEffect(query, list?.value?.items?.size, network) {
         if (list == null) return@LaunchedEffect
         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.index } to state.isScrollInProgress }.distinctUntilChanged().collect { (visible, moving) ->
             val items = listed.orEmpty()
@@ -236,7 +254,7 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, created: B
             } else {
                 LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = if (below != null) PaddingValues(top = 6.dp, bottom = below) else listPadding(top = 6.dp)) {
                     top()
-                    if (items.isEmpty()) item { Blank("暂无帖子") }
+                    if (items.isEmpty()) item { Blank(if (query.within == Between.ALL) "暂无帖子" else "所选时间内暂无帖子") }
                     itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, it -> brief && it.pinned > 0 }) { i, thread ->
                         val open = { navigator.open(thread.screen()) }
                         Box(Modifier.animateItem().slice(i == 0, i == items.lastIndex)) {

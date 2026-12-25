@@ -79,6 +79,12 @@ fun <T> LazyListScope.paged(pages: Pages<T>, none: String, row: @Composable (T) 
         if (i >= items!!.size - 5) LaunchedEffect(items.size) { pages.more() }
         Box(Modifier.slice(i == 0, i == items.lastIndex)) { row(item) }
     }
+    tail(pages, none)
+}
+
+/** After its items: what kept the next ones, that the first are on their way, or [none]. */
+fun <T> LazyListScope.tail(pages: Pages<T>, none: String) {
+    val items = pages.items
     when {
         pages.error != null -> item("error") { Blank(pages.error!!, action = "重试", onAction = pages::more, mouse = items == null) }
         items == null -> item("loading") { Loading() }

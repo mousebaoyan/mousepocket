@@ -32,6 +32,13 @@ fun places(schools: List<School>, tags: List<Tag>): List<Place> {
     return both + rest
 }
 
+/** Schools by their whole names that someone may have started to write, or wrote short. */
+fun List<Place>.meant(typed: String): List<String> = if (typed.isBlank()) emptyList() else
+    filter { place -> place.name != typed && place.names.any { it.contains(typed, ignoreCase = true) } }.sortedByDescending { it.threads }.map { it.name }
+
+/** A school's name, which is broken before its last word and not in it: 中国科学院, 大学. */
+fun unbroken(school: String): String = school.replace("大学", "大\u2060学")
+
 /** The names someone may write a school by. */
 val Place.names: List<String> get() = listOf(name) + school?.short_names.orEmpty()
 

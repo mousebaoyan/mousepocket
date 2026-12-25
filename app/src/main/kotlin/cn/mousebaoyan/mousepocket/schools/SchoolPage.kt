@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.schools
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -87,16 +86,19 @@ import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import cn.mousebaoyan.mousepocket.ui.screen
+import cn.mousebaoyan.mousepocket.ui.upTo
 import kotlinx.coroutines.launch
 
 /** How many of a kind a school's page lists before the rest is asked for. */
 private const val FEW = 3
+private const val COLLEGES = 5
 
 private fun past(cohort: Int, now: Long) = cohort < currentCohort(now)
 
@@ -185,8 +187,14 @@ fun SchoolPage(screen: Screen.School) {
             }
             if (school != null) {
                 item("colleges") {
-                    Card(title = "学院") {
-                        for (college in school.colleges.sortedBy { it.kind == "graduate_school" }) key(college.id) {
+                    // Those someone follows or would apply to, then the rest for the asking.
+                    var all by rememberSaveable { mutableStateOf(false) }
+                    val colleges = remember(school, following, choices.directions) {
+                        school.colleges.sortedWith(compareBy({ it.id !in following.colleges }, { college -> choices.directions.isNotEmpty() && college.directions.none(choices.directions::contains) }, { it.kind == "graduate_school" }))
+                    }
+                    Card(title = "学院", note = "${colleges.size} 个") {
+                        val some = colleges.upTo(COLLEGES)
+                        for (college in if (all) colleges else some) key(college.id) {
                             Row(Modifier.fillMaxWidth().cell().clickable { navigator.open(Screen.College(college.id, screen.cohort)) }.heightIn(min = 68.dp).padding(horizontal = EDGE, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                                     Words(college.name, style = Type.item, lines = 2)
@@ -198,6 +206,7 @@ fun SchoolPage(screen: Screen.School) {
                                 FollowCollege(following, name, college.id)
                             }
                         }
+                        if (some.size < colleges.size) Unfold(if (all) "收起" else "展开其余 ${colleges.size - some.size} 个", all, { all = !all })
                     }
                 }
                 if (over.isNotEmpty()) item("past") { Past(over, now, mine) }
@@ -217,13 +226,14 @@ private fun Next(next: List<Expected>, cohort: Int?, now: Long, following: Follo
     var all by rememberSaveable { mutableStateOf(false) }
     val year = now.beijingDay().year
     val navigator = LocalNavigator.current
+    val some = next.upTo(FEW)
     Card(title = "预计发布", note = "根据上一届推算") {
-        for (item in if (all) next else next.take(FEW)) key(item.college.id, item.kind) {
+        for (item in if (all) next else some) key(item.college.id, item.kind) {
             Item(
                 "${item.college.name} ${KINDS[item.kind].orEmpty()}", onClick = { navigator.open(Screen.College(item.college.id, cohort)) }, about = "预计 ${item.published.text(year)}", lead = { Lead(Icons.Calendar, Tone.SUN) },
             ) { FollowCollege(following, item.college.school.name, item.college.id) }
         }
-        if (next.size > FEW) Unfold(if (all) "收起" else "展开其余 ${next.size - FEW} 个", all, { all = !all })
+        if (some.size < next.size) Unfold(if (all) "收起" else "展开其余 ${next.size - some.size} 个", all, { all = !all })
     }
 }
 

@@ -1,8 +1,6 @@
 package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +31,9 @@ import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.combinedClickable
 
 /** 一句话 as it reads in a list, where who said it would take the room of what was said. */
 fun ThreadLine.words(): String = text.replace('\n', ' ')
@@ -51,10 +51,10 @@ fun Starter(thread: Thread) {
 
 /**
  * A thread in a list, like a chat in the list of chats: who began it, its title and when, then one line of
- * what was said and how much (docs/experience.md §4).
+ * what was said and how much (docs/experience.md §4). Without a [lead] all of a list are the same person's.
  */
 @Composable
-fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, created: Boolean = false, pinned: Boolean = false) {
+fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, created: Boolean = false, pinned: Boolean = false, lead: Boolean = true) {
     val more = thread.unreadCount(seen)
     val fresh = thread.isFresh(seen)
     val read = thread.isRead(seen)
@@ -64,12 +64,12 @@ fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit,
             .semantics { if (state.isNotEmpty()) contentDescription = state.joinToString("，") }.padding(horizontal = EDGE, vertical = 13.dp),
         Arrangement.spacedBy(14.dp),
     ) {
-        Starter(thread)
+        if (lead) Starter(thread)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // What hasn't been opened stands out by its weight, what has been read through steps back.
                 Words(thread.title, Modifier.weight(1f).alignByBaseline(), Type.item, if (read) colors.soft else colors.ink, lines = 2, weight = if (fresh) FontWeight.SemiBold else if (read) FontWeight.Normal else null)
-                Words(ago(if (created) thread.created_at else thread.last_post_at, now), Modifier.alignByBaseline(), Type.tiny, colors.soft)
+                Words(ago(thread.listed_at ?: if (created) thread.created_at else thread.last_post_at, now), Modifier.alignByBaseline(), Type.tiny, colors.soft)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val line = thread.line

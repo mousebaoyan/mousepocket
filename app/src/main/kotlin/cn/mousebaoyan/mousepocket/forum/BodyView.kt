@@ -2,7 +2,6 @@ package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +69,7 @@ import cn.mousebaoyan.mousepocket.ui.Turning
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
@@ -192,7 +192,7 @@ private fun Callout(block: Block.Callout, style: TextStyle) {
         Modifier.fillMaxWidth().background(if (loud) colors.clayWash else if (LocalInset.current != null) inset else colors.tealWash, RoundedCornerShape(12.dp)).padding(horizontal = 13.dp, vertical = 10.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().then(if (block.folds) Modifier.clickable(null, null, onClickLabel = if (open) "收起" else "展开") { open = !open } else Modifier),
+            Modifier.fillMaxWidth().then(if (block.folds) Modifier.clickable(shows = false, onClickLabel = if (open) "收起" else "展开") { open = !open } else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CALLOUTS[block.kind]?.takeIf { it.isNotEmpty() }?.let { Words("$it ", style = reading(style)) }

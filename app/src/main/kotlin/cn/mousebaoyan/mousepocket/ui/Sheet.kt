@@ -1,6 +1,5 @@
 package cn.mousebaoyan.mousepocket.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,11 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -24,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -127,10 +126,15 @@ fun Whole(onClose: () -> Unit, content: @Composable () -> Unit) = Dialog(onClose
 fun Ask(title: String, yes: String, onYes: () -> Unit, onClose: () -> Unit, text: String? = null, danger: Boolean = false, no: String = "取消", onNo: () -> Unit = onClose) {
     AlertDialog(
         onDismissRequest = onClose,
-        confirmButton = { TextButton(onYes) { Words(yes, style = Type.button, color = if (danger) colors.red else colors.teal) } },
-        dismissButton = { TextButton(onNo) { Words(no, style = Type.button, color = colors.soft) } },
+        confirmButton = { Say(yes, onYes, if (danger) colors.red else colors.teal) },
+        dismissButton = { Say(no, onNo, colors.soft) },
         title = { Words(title, style = Type.title) },
         text = text?.let { { Words(it, style = Type.small, color = colors.soft) } },
         containerColor = colors.paper,
     )
 }
+
+/** What can be said to a box that asks, at its foot. */
+@Composable
+fun Say(text: String, onClick: () -> Unit, color: Color = colors.teal, enabled: Boolean = true) =
+    Press(onClick, CircleShape, enabled = enabled, inside = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) { Words(text, style = Type.button, color = if (enabled) color else colors.soft) }

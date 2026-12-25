@@ -13,9 +13,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,14 +23,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,21 +36,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -67,11 +59,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -89,15 +79,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import coil3.compose.AsyncImage
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -127,43 +118,17 @@ fun Words(
 fun Mark(icon: ImageVector, size: Dp, color: Color = LocalContentColor.current, label: String? = null) =
     Icon(icon, label, Modifier.size(size), tint = color)
 
-/** An icon that does something, with room around it for a finger. */
-@Composable
-fun Tap(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = LocalContentColor.current, size: Dp = 22.dp, enabled: Boolean = true, dot: Boolean = false) {
-    Box(
-        modifier.size(48.dp).clickable(
-            remember { MutableInteractionSource() }, ripple(bounded = false, radius = 22.dp), enabled = enabled, role = Role.Button, onClick = onClick,
-        ).semantics { contentDescription = label },
-        Alignment.Center,
-    ) {
-        Icon(icon, null, Modifier.size(size), tint = if (enabled) color else color.copy(alpha = 0.4f))
-        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(8.dp).background(colors.sun, CircleShape))
-    }
-}
-
-/**
- * Something to press. A finger gets 48 dp of it, while the press shows in its [shape], which may be smaller:
- * nothing in this app lights up as a square.
- */
-@Composable
-fun Press(
-    onClick: () -> Unit, shape: Shape, modifier: Modifier = Modifier, enabled: Boolean = true, role: Role = Role.Button, height: Dp = 48.dp, inside: Modifier = Modifier, bleed: Dp = 0.dp,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    Box(modifier.defaultMinSize(minHeight = height).clickable(source, null, enabled = enabled, role = role, onClick = onClick), Alignment.Center) {
-        Row((if (bleed > 0.dp) Modifier.bleed(bleed) else Modifier).clip(shape).indication(source, ripple()).then(inside), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically, content = content)
-    }
-}
-
 /** [FILLED] is the one thing a page is for, [TONAL] what a row offers, [QUIET] the other choice, and [DONE] says that it is already so, in a card. */
 enum class Look { FILLED, TONAL, QUIET, DONE, CLAY }
+
+/** How what someone taps goes over to what it is then: seen to move, and over before the next tap. */
+fun <T> quick() = spring<T>(stiffness = 1600f)
 
 /** [to], by way of what it was before. Nothing is kept going for the many that never change. */
 @Composable
 private fun turned(to: Color): Color {
     val now = remember { Animatable(to) }
-    if (now.targetValue != to) LaunchedEffect(to) { now.animateTo(to) }
+    if (now.targetValue != to) LaunchedEffect(to) { now.animateTo(to, quick()) }
     return now.value
 }
 
@@ -175,6 +140,8 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look:
     val line = turned(if (look == Look.QUIET) colors.edge else colors.edge.copy(alpha = 0f))
     Press(
         onClick, CircleShape, modifier, enabled,
+        // On a strong colour as much ink is hardly seen.
+        depth = if (look == Look.FILLED || look == Look.CLAY) 0.2f else 0.09f,
         inside = (if (wide) Modifier.fillMaxWidth().heightIn(min = 50.dp) else Modifier.heightIn(min = 34.dp)).background(if (enabled) back else back.copy(alpha = back.alpha * 0.45f)).border(1.dp, line, CircleShape)
             .padding(horizontal = if (wide) 22.dp else 15.dp, vertical = 5.dp),
     ) {
@@ -200,6 +167,9 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     }
 }
 
+/** The first [few] of them, or all where only one would be left to ask for. */
+fun <T> List<T>.upTo(few: Int): List<T> = if (size <= few + 1) this else take(few)
+
 /** At the foot of what goes on further: 展开其余 18 个. */
 @Composable
 fun Unfold(text: String, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.teal) {
@@ -212,14 +182,14 @@ fun Unfold(text: String, open: Boolean, onClick: () -> Unit, modifier: Modifier 
 /** Points down where something opens under it, and up once it is open. */
 @Composable
 fun Turning(open: Boolean, color: Color = colors.soft) {
-    val turn by animateFloatAsState(if (open) 180f else 0f, label = "turn")
+    val turn by animateFloatAsState(if (open) 180f else 0f, quick(), label = "turn")
     Icon(Icons.Down, null, Modifier.size(17.dp).rotate(turn), tint = color)
 }
 
 /** What opens under something and closes again, pushing what follows. */
 @Composable
 fun Folds(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = AnimatedVisibility(
-    open, modifier, enter = expandVertically(spring(1f, 500f), Alignment.Top) + fadeIn(), exit = shrinkVertically(spring(1f, 500f), Alignment.Top) + fadeOut(),
+    open, modifier, enter = expandVertically(quick(), Alignment.Top) + fadeIn(quick()), exit = shrinkVertically(quick(), Alignment.Top) + fadeOut(quick()),
 ) { Column(content = content) }
 
 /** Whether rows are the cells of a card, or lie straight on the page. */
@@ -292,12 +262,12 @@ fun Go(title: String, onClick: () -> Unit, icon: ImageVector? = null, tone: Tone
 fun listPadding(sides: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 20.dp) =
     PaddingValues(sides, top, sides, bottom + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
 
-/** A cell of a card that goes on for too long to be one item of a list. */
+/** A cell of a card that goes on for too long to be one item of a list; not [whole] where the next is part of it. */
 @Composable
-fun Modifier.slice(first: Boolean = false, last: Boolean = false): Modifier {
+fun Modifier.slice(first: Boolean = false, last: Boolean = false, whole: Boolean = true): Modifier {
     val shape = RoundedCornerShape(if (first) 20.dp else 5.dp, if (first) 20.dp else 5.dp, if (last) 20.dp else 5.dp, if (last) 20.dp else 5.dp)
     // Between the ends the corners are too small for a press to be seen past them, and not cutting it off is cheaper.
-    return fillMaxWidth().padding(start = SIDE, end = SIDE, bottom = if (last) 6.dp else 2.dp).then(if (first || last) Modifier.clip(shape) else Modifier).background(colors.card, shape)
+    return fillMaxWidth().padding(start = SIDE, end = SIDE, bottom = if (last) 6.dp else if (whole) 2.dp else 0.dp).then(if (first || last) Modifier.clip(shape) else Modifier).background(colors.card, shape)
 }
 
 /** [all] as the cells of one card in a list. */
@@ -335,7 +305,7 @@ fun TickRow(title: String, on: Boolean, onClick: () -> Unit, modifier: Modifier 
 /** One of several of which only one can be picked. */
 @Composable
 fun PickRow(title: String, on: Boolean, onClick: () -> Unit, note: String? = null, icon: ImageVector? = null, tone: Tone = Tone.TEAL) {
-    val back by animateColorAsState(if (on) colors.tealWash else colors.card, label = "picked")
+    val back by animateColorAsState(if (on) colors.tealWash else colors.card, quick(), label = "picked")
     Row(
         Modifier.fillMaxWidth().clip(CELL).background(back).selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = if (note == null) 56.dp else 68.dp).padding(horizontal = EDGE, vertical = 10.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
@@ -451,13 +421,6 @@ fun Avatar(name: String, url: String?, id: Int, size: Dp, modifier: Modifier = M
     }
 }
 
-/** Takes [by] more on both sides than it says it does. */
-private fun Modifier.bleed(by: Dp) = layout { measurable, constraints ->
-    val more = by.roundToPx() * 2
-    val placed = measurable.measure(constraints.offset(horizontal = more))
-    layout((placed.width - more).coerceAtLeast(0), placed.height) { placed.place(-more / 2, 0) }
-}
-
 private val REACH = Regex("""(?<mail>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(?<![\d-])(?<phone>0\d{2,3}[-—–]?\d{7,8}|1[3-9]\d{9})(?!\d)|(?<url>https?://[^\s，。；、）)]+)""")
 
 /** Words whose addresses, telephone numbers and links can be tapped. */
@@ -529,13 +492,13 @@ fun Loading(modifier: Modifier = Modifier, rows: Int = 7) {
 /** One of several to pick from; less round than a button, and with a tick once picked, as it does nothing by itself. */
 @Composable
 fun Chip(text: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    val back by animateColorAsState(if (on) colors.tealWash else colors.tealWash.copy(alpha = 0f), label = "back")
-    val line by animateColorAsState(if (on) colors.edge.copy(alpha = 0f) else colors.edge, label = "line")
+    val back by animateColorAsState(if (on) colors.tealWash else colors.tealWash.copy(alpha = 0f), quick(), label = "back")
+    val line by animateColorAsState(if (on) colors.edge.copy(alpha = 0f) else colors.edge, quick(), label = "line")
     val shape = RoundedCornerShape(11.dp)
     Press(onClick, shape, modifier, role = Role.Checkbox, height = 44.dp, inside = Modifier.background(back).border(1.dp, line, shape).heightIn(min = 34.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
         // One of its own says what it does, in place of the tick.
         if (icon != null) Mark(icon, 16.dp, if (on) colors.teal else colors.soft)
-        else AnimatedVisibility(on, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) { Mark(Icons.Check, 16.dp, colors.teal) }
+        else AnimatedVisibility(on, enter = expandHorizontally(quick()) + fadeIn(quick()), exit = shrinkHorizontally(quick()) + fadeOut(quick())) { Mark(Icons.Check, 16.dp, colors.teal) }
         Words(text, style = Type.small, color = if (on) colors.teal else colors.ink, lines = 1, weight = FontWeight.Medium)
     }
 }
@@ -553,20 +516,27 @@ fun rememberLook(): Int {
 
 /** Unix seconds, moving on by the minute while the page is looked at. */
 @Composable
-fun rememberNow(): Long {
-    var time by remember { mutableLongStateOf(now()) }
+fun rememberNow(): Long = rememberOf { it }
+
+/** The day it is, for what stays as it is until the next. */
+@Composable
+fun rememberToday(): LocalDate = rememberOf { it.beijingDay() }
+
+@Composable
+private fun <T> rememberOf(what: (now: Long) -> T): T {
+    var told by remember { mutableStateOf(what(now())) }
     val scope = rememberCoroutineScope()
     LifecycleResumeEffect(Unit) {
-        time = now()
+        told = what(now())
         val ticking = scope.launch {
             while (true) {
                 delay(60_000L - System.currentTimeMillis() % 60_000)
-                time = now()
+                told = what(now())
             }
         }
         onPauseOrDispose { ticking.cancel() }
     }
-    return time
+    return told
 }
 
 /** Lets a screen reader take these as one thing said in [words]. */

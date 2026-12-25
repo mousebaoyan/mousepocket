@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.forum
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +51,7 @@ import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Loading
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Rule
+import cn.mousebaoyan.mousepocket.ui.Say
 import cn.mousebaoyan.mousepocket.ui.Sending
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.SheetItem
@@ -60,6 +59,7 @@ import cn.mousebaoyan.mousepocket.ui.Still
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Whole
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import cn.mousebaoyan.mousepocket.ui.rememberKept
@@ -119,7 +119,7 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
             Typing("举报", "请说明原因", "", 200, onClose, sending = sending) { reason -> sending.go { pocket.threads.report(post, reason); pocket.say("举报已提交，版主会尽快处理"); onClose() } }
         }
         "select" -> AlertDialog(
-            onClose, { TextButton(onClose) { Words("关闭", style = Type.button, color = colors.teal) } }, containerColor = colors.paper,
+            onClose, { Say("关闭", onClose) }, containerColor = colors.paper,
             text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Words(floor.blocks.plain()) } },
         )
         "edit" -> EditFloor(post, onClose)
@@ -153,10 +153,10 @@ fun Typing(title: String, hint: String, start: String, most: Int, onClose: () ->
     val length = text.codePointCount(0, text.length)
     val ready = text.isNotBlank() && length <= most && sending?.busy != true
     AlertDialog(
-        onClose, { TextButton({ onDone(text.trim()) }, enabled = ready) { Words(if (sending?.busy == true) "正在提交" else "确定", style = Type.button, color = if (ready) colors.teal else colors.soft) } },
+        onClose, { Say(if (sending?.busy == true) "正在提交" else "确定", { onDone(text.trim()) }, enabled = ready) },
         dismissButton = {
-            extra?.let { (label, act) -> TextButton(act) { Words(label, style = Type.button, color = colors.clay) } }
-            TextButton(onClose) { Words("取消", style = Type.button, color = colors.soft) }
+            extra?.let { (label, act) -> Say(label, act, colors.clay) }
+            Say("取消", onClose, colors.soft)
         },
         title = { Words(title, style = Type.title) },
         text = {
@@ -206,7 +206,7 @@ fun ThreadMenu(id: Int, thread: ThreadDetail?, onlyAsker: Boolean, onOnlyAsker: 
             val state = rememberTextFieldState()
             val floor = state.text.toString().toIntOrNull()?.takeIf { it in 1..last }
             AlertDialog(
-                onClose, { TextButton({ floor?.let(onJump) }, enabled = floor != null) { Words("跳转", style = Type.button, color = if (floor != null) colors.teal else colors.soft) } },
+                onClose, { Say("跳转", { floor?.let(onJump) }, enabled = floor != null) },
                 title = { Words("跳转到指定楼层", style = Type.title) }, text = { Field(state, "1 至 $last", keys = KeyboardOptions(keyboardType = KeyboardType.Number)) }, containerColor = colors.paper,
             )
         }
@@ -232,7 +232,7 @@ fun ThreadPreview(thread: Thread, onClose: () -> Unit) {
     val floors = remember(posts) { posts?.value?.let { layOut(it.take(8)) } }
     Sheet(onClose, full = true) {
         Words(thread.title, Modifier.padding(horizontal = 22.dp), Type.title)
-        Box(Modifier.fillMaxWidth().heightIn(max = 330.dp).padding(vertical = 8.dp).clickable(null, null) { onClose(); navigator.open(thread.screen()) }) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 330.dp).padding(vertical = 8.dp).clickable(shows = false) { onClose(); navigator.open(thread.screen()) }) {
             if (floors == null) Loading(rows = 3)
             else LazyColumn(userScrollEnabled = true) {
                 items(floors, key = { it.post.floor }) { floor ->

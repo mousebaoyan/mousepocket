@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.plan
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,10 +73,12 @@ import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.slice
 import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
 import java.time.LocalDate
@@ -92,6 +94,7 @@ fun PlanBody(now: Long, again: Boolean) {
     val kept by rememberKept(Keys.plan)
     val plan = kept?.value.orEmpty()
     var byStage by rememberSaveable { mutableStateOf(false) }
+    var past by rememberSaveable { mutableStateOf(false) }
     val refresh = rememberRefresh(signIn.signedIn) { if (pocket.account.signedIn()) pocket.plans.refresh() }
     val clashing = remember(plan) { clashes(plan) }
     val list = rememberLazyListState()
@@ -120,8 +123,14 @@ fun PlanBody(now: Long, again: Boolean) {
             } else {
                 val (going, over) = plan.inOrder(now).partition { !it.stage.done }
                 sliced(going, { it.program.id }) { PlanRow(it, now, clashing[it.program.id].orEmpty()) }
-                if (over.isNotEmpty()) item("over") { Heading("已结束", Modifier.padding(horizontal = 24.dp)) }
-                sliced(over, { it.program.id }) { PlanRow(it, now, emptyList()) }
+                // With nothing else in the plan they are all there is to see.
+                if (going.isEmpty()) {
+                    item("over") { Heading("已结束", Modifier.padding(horizontal = 24.dp)) }
+                    sliced(over, { it.program.id }) { PlanRow(it, now, emptyList()) }
+                } else if (over.isNotEmpty()) {
+                    item("over") { Box(Modifier.padding(top = 14.dp).slice(first = true, last = !past)) { Unfold("已结束的 ${over.size} 个", past, { past = !past }, color = colors.soft) } }
+                    if (past) itemsIndexed(over, key = { _, it -> it.program.id }) { i, it -> Box(Modifier.slice(last = i == over.lastIndex)) { PlanRow(it, now, emptyList()) } }
+                }
             }
             if (plan.any { it.stage == Stage.EXCELLENT }) item("story") { Story(plan) }
         }

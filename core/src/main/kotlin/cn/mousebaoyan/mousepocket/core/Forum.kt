@@ -71,7 +71,7 @@ data class Tag(val id: Int, val name: String, val kind: String, val thread_count
 @Serializable
 data class ThreadLine(val kind: String, val text: String, val author: Writer? = null, val floor: Int = 0)
 
-/** Someone signed out isn't told the [author] of what only members may open. */
+/** Someone signed out isn't told the [author] of what only members may open. [listed_at] is when one read or kept it, on those lists. */
 @Serializable
 data class Thread(
     val id: Int,
@@ -92,6 +92,7 @@ data class Thread(
     val created_at: Long = 0,
     val last_read_floor: Int? = null,
     val line: ThreadLine? = null,
+    val listed_at: Long? = null,
 )
 
 /** How much goes on in it, weighed as the forum's own hot list does (its docs/design.md §8.9). */
@@ -253,7 +254,7 @@ data class BadgeRef(val id: Int, val name: String, val tier: String)
 @Serializable
 data class BadgeProgress(val have: Double, val need: Double)
 
-/** [granted] is how often one was given it; [progress] how far one is where it can be counted. */
+/** [granted] is how often one was given it; [progress] how far one is where it can be counted; what a [hidden] one is for is told only once it is won. */
 @Serializable
 data class Badge(
     val id: Int,
@@ -261,10 +262,15 @@ data class Badge(
     val description: String,
     val tier: String,
     val grouping: String,
+    val hidden: Boolean = false,
     val granted_count: Int = 0,
     val granted: Int = 0,
     val progress: BadgeProgress? = null,
 )
+
+/** One that someone has, how often, and since when. */
+@Serializable
+data class WonBadge(val id: Int, val name: String, val description: String, val tier: String, val count: Int = 1, val granted_at: Long)
 
 @Serializable
 data class Background(
@@ -282,6 +288,11 @@ data class UserStats(
     val endorsements: Int = 0,
     val solved: Int = 0,
     val badges: Int = 0,
+    val days_visited: Int = 0,
+    val read_seconds: Long = 0,
+    val threads_read: Int = 0,
+    val posts_read: Int = 0,
+    val people_reached: Int = 0,
     val reads: Int = 0,
 )
 
@@ -299,6 +310,10 @@ data class User(
     val background: Background? = null,
     val background_opacity: Int = 100,
     val card: String? = null,
+    val joined_at: Long? = null,
+    val last_sent_at: Long? = null,
+    /** Whether others may see what they liked, and whom they follow and endorse. */
+    val relations_public: Boolean = true,
     val followed: Boolean? = null,
     val endorsed: Boolean? = null,
     val badges: List<BadgeRef> = emptyList(),
@@ -308,8 +323,9 @@ data class User(
 @Serializable
 data class LevelItem(val key: String, val label: String, val have: Double, val need: Double)
 
+/** Its [items] count what was done in the last [days], or with null, ever. */
 @Serializable
-data class NextLevel(val level: Int, val items: List<LevelItem>)
+data class NextLevel(val level: Int, val items: List<LevelItem>, val days: Int? = null)
 
 @Serializable
 data class LevelProgress(val level: Int, val locked: Boolean = false, val next: NextLevel? = null)
@@ -320,19 +336,46 @@ data class UserPost(
     val floor: Int,
     val thread: ThreadRef,
     val excerpt: String = "",
+    val like_count: Int = 0,
     val created_at: Long,
 )
 
-/** One of a list of whom someone follows. */
+/** A floor someone left a reaction on, with which and when. */
+@Serializable
+data class LikedPost(
+    val id: Int,
+    val floor: Int,
+    val thread: ThreadRef,
+    val excerpt: String = "",
+    val emoji: String,
+    val liked_at: Long,
+)
+
+/** One of a list of whom someone follows, or who follows or endorses whom. */
 @Serializable
 data class Relation(val user: Writer)
 
+/** A thread someone put on their page. */
+@Serializable
+data class Pin(val id: Int, val title: String, val board: BoardRef, val reply_count: Int = 0, val like_count: Int = 0)
+
+/** What someone wrote about themselves, and the threads they put forward. */
+@Serializable
+data class Showcase(val showcase_html: String? = null, val pins: List<Pin> = emptyList())
+
+@Serializable
+data class Fan(val user: Writer, val count: Int)
+
+/** Someone's best liked floors, and who likes theirs most and whose they do: null where they keep that to themselves. */
+@Serializable
+data class Digest(val top_posts: List<UserPost> = emptyList(), val likers: List<Fan>? = null, val liked: List<Fan>? = null)
+
+/** What there is to see of someone besides their card. */
+@Serializable
+data class About(val showcase: Showcase, val digest: Digest, val badges: List<WonBadge>)
+
 @Serializable
 data class NotifyPref(val site: Boolean = true, val email: Boolean? = null)
-
-/** 鼠币 that came, or with a negative [amount] went. */
-@Serializable
-data class CoinEntry(val amount: Int, val reason: String, val day: String, val created_at: Long, val thread: ThreadRef? = null)
 
 @Serializable
 data class Unlocked(val backgrounds: List<String> = emptyList(), val frames: List<String> = emptyList())

@@ -3,9 +3,7 @@ package cn.mousebaoyan.mousepocket.me
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,23 +19,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.rememberSliderState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,14 +105,18 @@ import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
+import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.copy
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberLook
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
+import cn.mousebaoyan.mousepocket.ui.toggleable
+import cn.mousebaoyan.mousepocket.ui.upTo
 import cn.mousebaoyan.mousepocket.update.AboutBody
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -286,7 +289,7 @@ private fun Reminders() {
 /** A ring to tick by itself, where what it is for is named at the head of its row and column. */
 @Composable
 private fun Tap(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Box(
-    Modifier.size(48.dp).toggleable(on, remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = label }, Alignment.Center,
+    Modifier.size(48.dp).clip(CircleShape).toggleable(on, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = label }, Alignment.Center,
 ) { Tick(on) }
 
 @Composable
@@ -434,13 +437,20 @@ private fun Devices() {
     var sessions by remember { mutableStateOf<List<SessionInfo>?>(null) }
     val refresh = rememberRefresh(Unit) { sessions = pocket.forum.get<Items<SessionInfo>>("/me/sessions").items }
     val all = sessions ?: return Unfetched(refresh)
+    var more by rememberSaveable { mutableStateOf(false) }
+    val sorted = all.sortedWith(compareBy({ !it.current }, { -it.last_seen_at }))
+    val some = if (more) sorted else sorted.upTo(DEVICES)
     Card {
-        for (session in all) Item(session.device, about = "最近使用 ${ago(session.last_seen_at, now)}" + (session.ip?.let { "，$it" } ?: ""), lead = { Lead(Icons.Phone, if (session.current) Tone.TEAL else Tone.SKY) }) {
+        for (session in some) Item(session.device, about = "最近使用 ${ago(session.last_seen_at, now)}" + (session.ip?.let { "，$it" } ?: ""), lead = { Lead(Icons.Phone, if (session.current) Tone.TEAL else Tone.SKY) }) {
             if (session.current) Words("当前设备", style = Type.small, color = colors.teal)
             else TextAction("下线", { pocket.act { pocket.forum.write("DELETE", "/me/sessions/${session.id}"); refresh.go() } }, color = colors.red)
         }
+        if (some.size < sorted.size) Unfold("展开其余 ${sorted.size - some.size} 个", false, { more = true })
     }
 }
+
+/** How many are listed before the rest is asked for. */
+private const val DEVICES = 5
 
 @Composable
 private fun Who() {

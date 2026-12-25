@@ -62,7 +62,7 @@ enum class Kind(val id: String, val label: String, val about: String, val locked
     COLLEGE("college", "学院新通知", "关注的学院发布了通知", "关注的学院发布了通知", NotificationManager.IMPORTANCE_LOW),
     THREAD("thread", "帖子有新回复", "自己的和关注的帖子", "帖子有新回复", NotificationManager.IMPORTANCE_LOW),
     LIKES("likes", "赞、短评、徽章、升级", "", "有人赞了你", NotificationManager.IMPORTANCE_MIN),
-    DAILY("daily", "每日话题", "每天 8:30 汇总昨晚至今的话题", "昨晚至今的话题", NotificationManager.IMPORTANCE_LOW),
+    DAILY("daily", "每日话题", "每天 8:30 汇总前一晚的新话题", "有新话题", NotificationManager.IMPORTANCE_LOW),
     LIVE("live", "后台连接", "保持后台连接时显示，关闭后不影响接收消息", "已连接", NotificationManager.IMPORTANCE_MIN),
     COUNTDOWN("countdown", "报名倒计时", "点击「前往报名」后，显示距截止的剩余时间", "正在报名", NotificationManager.IMPORTANCE_DEFAULT),
     UPDATE("update", "新版本", "", "新版本可以安装", NotificationManager.IMPORTANCE_LOW),
@@ -306,8 +306,8 @@ class Notices(private val pocket: Pocket) {
     }
 
     /** What was talked about since someone last looked, for those who asked to be told each morning. */
-    fun daily(since: String, topics: Int, first: String) = show(
-        "daily", builder(Kind.DAILY, "$since，$topics 个话题", first).setContentIntent(open(TODAY)).build(),
+    fun daily(topics: Int, first: String) = show(
+        "daily", builder(Kind.DAILY, "$topics 个新话题", first).setContentIntent(open(TODAY)).build(),
     )
 
     // ---- From 鼠钟

@@ -12,9 +12,11 @@ android {
         applicationId = "cn.mousebaoyan.mousepocket"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         androidResources { localeFilters += "zh-rCN" }
+        // All there are but 32-bit x86, which nothing with Android 10 has.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     signingConfigs {
@@ -76,7 +78,8 @@ android {
         informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1,versions/**,*.version}" } }
+    // What only Kotlin's reflection and its debugger would read, and licences README names.
+    packaging { resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1,androidx/**,versions/**,*.version}", "/kotlin/**", "/DebugProbesKt.bin") } }
 }
 
 /** Never the live sites: all of them run on this computer, reached through `adb reverse`. */

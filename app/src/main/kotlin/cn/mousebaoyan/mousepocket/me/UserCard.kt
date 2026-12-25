@@ -1,8 +1,6 @@
 package cn.mousebaoyan.mousepocket.me
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +37,7 @@ import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.CARD
 import cn.mousebaoyan.mousepocket.ui.EDGE
+import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Pill
@@ -47,6 +45,7 @@ import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
@@ -121,7 +120,7 @@ private fun About(user: User?) {
     if (user.bio.isNotBlank()) Said(user.bio, Type.small, color = colors.soft)
     if (user.badges.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (badge in user.badges) Words("${MEDALS[badge.tier].orEmpty()} ${badge.name}", Modifier.background(colors.card.copy(alpha = 0.8f), CircleShape).border(1.dp, colors.edge, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), Type.tiny)
+            for (badge in user.badges) BadgeTag(badge, if (LocalHalo.current != null) colors.card.copy(alpha = 0.85f) else colors.bubble)
         }
     }
     // On a ground of its own, as the picture behind may be of any colour.
@@ -135,10 +134,8 @@ private fun About(user: User?) {
     }
 }
 
-val MEDALS = mapOf("gold" to "🥇", "silver" to "🥈", "bronze" to "🥉")
-
 @Composable
-fun FollowButton(user: User, modifier: Modifier = Modifier, wide: Boolean = false) {
+fun FollowButton(user: User, modifier: Modifier = Modifier, wide: Boolean = false, onCard: Boolean = true) {
     val pocket = LocalContext.current.pocket
     val signIn = rememberSignIn()
     val me by pocket.account.me.collectAsStateWithLifecycle()
@@ -149,5 +146,5 @@ fun FollowButton(user: User, modifier: Modifier = Modifier, wide: Boolean = fals
             pocket.scope.launch { pocket.people.follow(user, !on) }
             if (!on) pocket.asking.value = Kind.THREAD
         }
-    }, modifier, if (on) Look.DONE else Look.FILLED, wide = wide)
+    }, modifier, if (!on) Look.FILLED else if (onCard) Look.DONE else Look.QUIET, Icons.Check.takeIf { on }, wide = wide)
 }

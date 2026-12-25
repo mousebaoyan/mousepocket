@@ -27,16 +27,45 @@ class InboxTest {
     @Test
     fun `a thread's new ones are one line that opens at the earliest, someone asking first`() {
         val entries = inbox(
-            listOf(note(9, "like", 1, floor = 3), note(8, "reply", 1, floor = 12), note(7, "watching", 1, floor = 10), note(5, "reply", 1, read = true), note(4, "level", null)),
+            listOf(note(9, "thread_reply", 1, floor = 3), note(8, "reply", 1, floor = 12), note(7, "watching", 1, floor = 10), note(5, "reply", 1, read = true), note(4, "level", null)),
             listOf(ClockMessage(6, "deadline_soon", "即将截止", link = "/programs/1", created_at = 6, seen = false)),
         )
         assertEquals(listOf("n9", "c6", "n5", "n4"), entries.map { it.key })
         val thread = entries[0] as Entry.OfThread
-        assertEquals("reply", thread.first.type)
+        assertEquals("thread_reply", thread.first.type)
         assertEquals(3, thread.floor)
         assertEquals(listOf("n9", "n5"), entries.filter { it.fits(InboxFilter.ME) }.map { it.key })
         assertEquals(listOf("c6"), entries.filter { it.fits(InboxFilter.CLOCK) }.map { it.key })
         assertEquals(listOf("n4"), entries.filter { it.fits(InboxFilter.OTHER) }.map { it.key })
+    }
+
+    @Test
+    fun `a day's likes are one line, whatever they were left on, and never hide who asks something`() {
+        val day = 86_400L
+        fun like(id: Long, at: Long, count: Int = 1, read: Boolean = false) = note(id, "like", id.toInt(), read = read, count = count).copy(created_at = at, excerpt = "第 $id 句")
+        val entries = inbox(listOf(like(1, 10), like(2, 20, count = 3), like(3, 30, read = true), like(4, day * 2), note(5, "reply", 1).copy(created_at = 5)), emptyList())
+        assertEquals(listOf("n4", "n3", "like 1970-01-01 true", "n5"), entries.map { it.key })
+        val likes = entries[2] as Entry.OfDay
+        assertEquals("收到 4 个赞", likes.said())
+        assertEquals("第 1 句；第 2 句", likes.quote())
+        assertEquals(20, likes.at)
+        assertEquals(listOf("n4", "n3", "like 1970-01-01 true"), entries.filter { it.fits(InboxFilter.OTHER) }.map { it.key })
+    }
+
+    @Test
+    fun `of a thread that went on for days only those of the time asked for are told`() {
+        val entries = inbox(listOf(note(30, "reply", 1), note(20, "reply", 2), note(10, "reply", 1)), emptyList())
+        assertEquals(listOf(listOf(30L, 10L), listOf(20L)), entries.map { (it as Entry.OfThread).items.map { one -> one.id } })
+        assertEquals("the latest first, as they are then", listOf("n20", "n10"), entries.of(Between(until = 25)).map { it.key })
+        assertEquals(listOf("n30"), entries.of(Between(since = 25)).map { it.key })
+        assertEquals(entries, entries.of(Between.ALL))
+    }
+
+    @Test
+    fun `badges of a day are named together`() {
+        fun badge(id: Long, name: String) = note(id, "badge", null).copy(data = mapOf("name" to name))
+        val entry = inbox(listOf(badge(1, "欢迎"), badge(2, "读者")), emptyList()).single() as Entry.OfDay
+        assertEquals("获得 2 枚徽章" to "欢迎、读者", entry.said() to entry.quote())
     }
 
     @Test

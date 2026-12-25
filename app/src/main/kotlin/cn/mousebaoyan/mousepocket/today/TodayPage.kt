@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +92,6 @@ import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.Starter
 import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.forum.bodyOf
-import cn.mousebaoyan.mousepocket.forum.isRead
 import cn.mousebaoyan.mousepocket.forum.unreadCount
 import cn.mousebaoyan.mousepocket.forum.words
 import cn.mousebaoyan.mousepocket.plan.WantButton
@@ -134,6 +132,7 @@ import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Unfold
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
+import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
@@ -143,6 +142,7 @@ import cn.mousebaoyan.mousepocket.ui.screen
 import cn.mousebaoyan.mousepocket.ui.screenFor
 import cn.mousebaoyan.mousepocket.ui.slice
 import cn.mousebaoyan.mousepocket.ui.top
+import cn.mousebaoyan.mousepocket.ui.upTo
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -150,6 +150,9 @@ import kotlinx.coroutines.launch
 /** Opened again after this long, what is new counts from the last time. */
 private const val A_WHILE = 4 * 3600L
 private const val WEEK = 7 * 86_400L
+
+/** How much of a kind is listed before the rest is asked for. */
+private const val FEW = 3
 
 val UNANSWERED = ThreadQuery("unanswered")
 val UNREAD = ThreadQuery("unread")
@@ -208,14 +211,16 @@ fun TodayPage() {
 
     val agenda = remember(plan, now / 60) { agendaOf(plan, now) }
     val mySchools = remember(follows, choices.picked) { mySchools(follows, choices) }
-    val topics = remember(fresh, mySchools) { topicsOf(fresh?.value, mySchools) }
     val news = remember(entries) { entries.filterIsInstance<Entry.OfClock>().map { it.message }.filter { it.kind == "college_news" && it.created_at > since } }
     val calls = remember(entries) { entries.filter { it.unread && it is Entry.OfThread && it.fits(InboxFilter.ME) } }
-    val questions = remember(asked, mySchools, choices.directions) {
-        asked?.value?.items.orEmpty().sortedByDescending { t -> t.tags.count { it in mySchools || it in choices.directions } }.take(3)
-    }
-    val left = remember(goOn, topics) { goOn?.value?.items.orEmpty().filter { t -> !t.isRead(seen) && topics.none { it.id == t.id } }.take(3) }
+    // The one that suits them best; the others are a tap away.
+    val question = remember(asked, mySchools, choices.directions) { asked?.value?.items.orEmpty().maxByOrNull { t -> t.tags.count { it in mySchools || it in choices.directions } } }
+        .takeIf { TodayBlock.ASKED !in choices.hidden }
+    // Nothing is there twice.
+    val topics = remember(fresh, mySchools, question) { topicsOf(fresh?.value, mySchools).filter { it.id != question?.id } }
+    val left = remember(goOn, seen, topics) { goOn?.value?.items.orEmpty().filter { t -> t.unreadCount(seen) > 0 && topics.none { it.id == t.id } }.take(3) }
     var all by rememberSaveable(since) { mutableStateOf(false) }
+    var allNews by rememberSaveable(since) { mutableStateOf(false) }
 
     val list = rememberLazyListState()
     PickedAgain(Tab.TODAY, list, refresh)
@@ -236,7 +241,7 @@ fun TodayPage() {
                     TodayBlock.TODO -> {
                         todo(agenda, now, today, onOpen = { navigator.open(Screen.Program(it)) })
                         if (calls.isNotEmpty()) item("calls") {
-                            Card(title = "与我有关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
+                            Card(title = "与我相关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
                                 for (entry in calls.take(3)) key(entry.key) {
                                     CallRow(entry as Entry.OfThread, now) { pocket.scope.launch { pocket.messages.markRead(entry) }; navigator.open(Screen.Thread(entry.first.thread!!.id, entry.floor, title = entry.first.thread!!.title)) }
                                 }
@@ -249,12 +254,13 @@ fun TodayPage() {
                             item("loading") { Unfetched(refresh) }
                             continue
                         }
-                        val shown = if (all) topics else topics.take(5)
+                        val shown = if (all) topics else topics.upTo(5)
                         item("since") {
-                            Heading(sinceWords(since, now), Modifier.padding(start = 24.dp, end = 16.dp), note = if (new.total == 0) "暂无新话题" else "${new.total} 个话题")
+                            val count = new.total - (new.items.size - topics.size)
+                            Heading("最新话题", Modifier.padding(start = 24.dp, end = 16.dp), note = if (count == 0) "暂无" else "$count 个")
                         }
                         val more = topics.size - shown.size
-                        val rest = all && new.total > topics.size
+                        val rest = all && new.total > new.items.size
                         itemsIndexed(shown, key = { _, topic -> "topic ${topic.id}" }) { i, topic ->
                             Box(Modifier.animateItem().slice(i == 0, i == shown.lastIndex && more == 0 && !rest)) {
                                 if (i == 0) HotTopic(topic, now) { open(topic, it) } else TopicRow(topic, now, seen, { open(topic) }, created = true)
@@ -264,10 +270,14 @@ fun TodayPage() {
                         if (rest) item("rest") { Box(Modifier.slice(last = true), Alignment.Center) { TextAction("在「讨论」中查看其余话题", { navigator.pick(Tab.FORUM) }, to = To.ON) } }
                     }
                     TodayBlock.COLLEGES -> if (!choices.landed && news.isNotEmpty()) item("news") {
-                        Card(title = "关注的学院") { for (one in news) key(one.id) { NewsRow(one, plan) } }
+                        Card(title = "关注的学院") {
+                            val some = if (allNews) news else news.upTo(FEW)
+                            for (one in some) key(one.id) { NewsRow(one, plan) }
+                            if (some.size < news.size) Unfold("展开其余 ${news.size - some.size} 个", false, { allNews = true })
+                        }
                     }
-                    TodayBlock.ASKED -> if (questions.isNotEmpty()) item("asked") {
-                        Card(title = "等待回答", action = "全部", onAction = { navigator.open(Screen.Threads("暂无回复", view = "unanswered")) }) { for (thread in questions) key(thread.id) { AskedRow(thread, now) { reply -> if (reply) signIn.then { open(thread, reply = true) } else open(thread) } } }
+                    TodayBlock.ASKED -> if (question != null) item("asked") {
+                        Card(title = "等待回答", action = "全部", onAction = { navigator.open(Screen.Threads("等待回答", view = "unanswered")) }) { AskedRow(question, now) { reply -> if (reply) signIn.then { open(question, reply = true) } else open(question) } }
                     }
                     TodayBlock.GO_ON -> if (left.isNotEmpty()) item("left") {
                         Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(thread) } } }
@@ -275,7 +285,7 @@ fun TodayPage() {
                 }
                 if (choices.mornings >= 4 && !choices.offeredDaily && Kind.DAILY in choices.muted) item("daily") {
                     AskCard(
-                        "每日话题提醒", "每天 8:30 汇总昨晚至今的话题", Icons.Bubble,
+                        "每日话题提醒", "每天 8:30 汇总前一晚的新话题", Icons.Bubble,
                         "开启" to {
                             pocket.choices.change { copy(offeredDaily = true) }
                             pocket.letThrough(Kind.DAILY)
@@ -350,19 +360,6 @@ private fun AskCard(title: String, text: String, icon: ImageVector, vararg answe
             }
             FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) { answers.reversed().forEach { (label, act) -> Pill(label, act, look = if (label == answers.first().first) Look.TONAL else Look.QUIET) } }
         }
-    }
-}
-
-/** 昨晚至今, 上午至今, 6月20日至今. */
-fun sinceWords(since: Long, now: Long): String {
-    val day = since.beijingDay()
-    val today = now.beijingDay()
-    val hour = since.let { (it + 8 * 3600) / 3600 % 24 }
-    val part = when (hour) { in 5..11 -> "上午"; in 12..13 -> "中午"; in 14..17 -> "下午"; else -> "晚上" }
-    return when (day) {
-        today -> if (hour < 5) "凌晨至今" else "${part}至今"
-        today.minusDays(1) -> if (hour < 5) "昨天至今" else if (part == "晚上") "昨晚至今" else "昨天${part}至今"
-        else -> "${day.text(today.year)}至今"
     }
 }
 
@@ -473,7 +470,7 @@ private fun DueRow(due: Due, now: Long, onOpen: (Int) -> Unit, plain: Boolean = 
     AnimatedVisibility(!done, exit = shrinkVertically() + fadeOut()) {
         Row(Modifier.fillMaxWidth().then(if (plain) Modifier.cell() else Modifier).clickable { onOpen(program.id) }.heightIn(min = 64.dp).padding(end = EDGE), verticalAlignment = Alignment.CenterVertically) {
             if (applying) Box(
-                Modifier.size(54.dp, 48.dp).clickable(null, null, role = Role.Checkbox, onClickLabel = "标为已报名") {
+                Modifier.size(54.dp, 48.dp).clickable(shows = false, role = Role.Checkbox, onClickLabel = "标为已报名") {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     pocket.signIn.then {
                         done = true
