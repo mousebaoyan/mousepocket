@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import java.time.LocalDate
 import java.time.MonthDay
 
@@ -19,10 +20,17 @@ data class Phase(
     val goal: String,
     val todo: List<String> = emptyList(),
     val links: List<HomeLink> = emptyList(),
-)
+) {
+    /** Its first day, of any year. The calendar is written by hand: a day that is none is found as the list comes in, not on a page. */
+    @Transient
+    val from: MonthDay = MonthDay.parse("--$start")
+}
 
 @Serializable
-data class Milestone(val date: String, val label: String)
+data class Milestone(val date: String, val label: String) {
+    @Transient
+    val day: LocalDate = LocalDate.parse(date)
+}
 
 @Serializable
 data class Experience(
@@ -60,11 +68,11 @@ data class HomeContent(
 ) {
     /** The phase [day] is in: each runs until the next starts. */
     fun phaseOn(day: LocalDate): Phase? =
-        phases.lastOrNull { MonthDay.parse("--${it.start}") <= MonthDay.from(day) }
+        phases.lastOrNull { it.from <= MonthDay.from(day) }
 
     /** The next official date within [days] of [today]. */
     fun nextMilestone(today: LocalDate, days: Long = 14): Milestone? =
-        milestones.filter { LocalDate.parse(it.date) in today..today.plusDays(days) }.minByOrNull { it.date }
+        milestones.filter { it.day in today..today.plusDays(days) }.minByOrNull { it.day }
 }
 
 /** An experience, whole. */

@@ -273,6 +273,7 @@ fluxdo 是 GPL-3.0，只参考想法，不抄代码。
 - **改了接口的用法**：先 `./gradlew :core:test --tests '*ContractTest*' -Pcontract` 重新生成，再用 `node contract/check.ts` 对着网站的文档核对一遍，加 `--to` 把清单和核对的代码（`contract/broken.ts`）放进网站的仓库。
 - **只加不改**：要改含义的，加新字段，等旧版 App 不再支持了再删旧的。
 - **旧版到头**：更新清单里写明最低可用的版本，低于它的打开时只显示「需要更新才能继续使用」。
+- **读不懂的当作网站暂时出错**：返回的内容和类型对不上时，页面照常显示存下的，写明暂时无法更新。App 不能因此退出：一打开就退出的版本没有机会更新自己。
 
 ## 10. 网站为 App 做的
 
@@ -290,7 +291,7 @@ App 要的接口和字段加在网站那边，写法和文档归那边。已经�
 
 ## 11. 发布和更新
 
-- **两处都放**：安装包和 `latest.json` 同时传到 GitHub Releases 和 AtomGit，都在 `mousebaoyan` 名下，两边的文件一样。`latest.json` 写着版本、文件名、大小、最低可用的版本和每一版改了什么。做法照 [NextTodo](https://github.com/JunieXD/NextTodo/blob/main/docs/design/updates.md#下载源)：先试 GitHub，10 秒没回应或者下得太慢就换 AtomGit，记住上次成功的是哪个；界面上不提换了来源。
+- **两处都放**：安装包和 `latest.json` 同时传到 GitHub Releases 和 AtomGit，都在 `mousebaoyan` 名下，两边的文件一样。`latest.json` 写着版本、文件名、大小、最低可用的版本和每一版改了什么。做法照 [NextTodo](https://github.com/JunieXD/NextTodo/blob/main/docs/design/updates.md#下载源)：先试 GitHub，10 秒没回应或者下得太慢就换 AtomGit，记住上次成功的是哪个；界面上不提换了来源。AtomGit 没有指向最新版的固定地址，它的接口又让所有不带令牌的人共用每小时的额度，常常用完，所以像 git 一样向仓库要标签列表，取最大的版本号。
 - **检查**：打开 App 时检查，至少隔 6 小时；「关于和更新」里可以手动查。
 - **下载和安装**：不按流量收费的网络下先在后台下好，再提示「新版本可以安装」，断了下次接着下；移动网络不自动下，在「关于和更新」里点了才下。App 更新自己时，Android 12 起可以[不弹确认](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int))，用户点一下就装好；国产系统会不会另外拦，要在真机上试。
 - **更新日志**：更新后第一次打开，列出从上次用的版本到现在改了什么。

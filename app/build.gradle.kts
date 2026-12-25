@@ -12,8 +12,8 @@ android {
         applicationId = "cn.mousebaoyan.mousepocket"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         androidResources { localeFilters += "zh-rCN" }
     }
 
@@ -38,7 +38,7 @@ android {
             origins("https://bbs.mousebaoyan.cn", "https://ddl.mousebaoyan.cn", "https://mousebaoyan.cn")
             releases(
                 "https://github.com/mousebaoyan/mousepocket/releases", "https://atomgit.com/mousebaoyan/mousepocket/releases",
-                "https://api.atomgit.com/api/v5/repos/mousebaoyan/mousepocket/releases",
+                "https://atomgit.com/mousebaoyan/mousepocket.git/info/refs?service=git-upload-pack",
             )
             isMinifyEnabled = true
             isShrinkResources = true
@@ -82,7 +82,7 @@ android {
 /** Never the live sites: all of them run on this computer, reached through `adb reverse`. */
 fun com.android.build.api.dsl.ApplicationBuildType.local() {
     origins("http://localhost:5183", "http://localhost:5184", "http://localhost:4321")
-    releases("http://localhost:4322/github", "http://localhost:4322/atomgit", "http://localhost:4322/atomgit-api")
+    releases("http://localhost:4322/github", "http://localhost:4322/atomgit", "http://localhost:4322/atomgit-tags")
 }
 
 fun com.android.build.api.dsl.ApplicationBuildType.origins(forum: String, clock: String, home: String) {
@@ -91,11 +91,14 @@ fun com.android.build.api.dsl.ApplicationBuildType.origins(forum: String, clock:
     buildConfigField("String", "HOME", "\"$home\"")
 }
 
-/** Where new versions come from. AtomGit has no address for the latest, so its API is asked. */
-fun com.android.build.api.dsl.ApplicationBuildType.releases(github: String, atomgit: String, atomgitApi: String) {
+/**
+ * Where new versions come from. AtomGit has no address for the latest, and its API's hourly quota for everyone without a
+ * token is often used up: its tags are listed to the app as to git.
+ */
+fun com.android.build.api.dsl.ApplicationBuildType.releases(github: String, atomgit: String, atomgitTags: String) {
     buildConfigField("String", "GITHUB", "\"$github\"")
     buildConfigField("String", "ATOMGIT", "\"$atomgit\"")
-    buildConfigField("String", "ATOMGIT_API", "\"$atomgitApi\"")
+    buildConfigField("String", "ATOMGIT_TAGS", "\"$atomgitTags\"")
 }
 
 kotlin {

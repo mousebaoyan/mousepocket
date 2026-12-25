@@ -76,7 +76,6 @@ import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.screenFor
 import cn.mousebaoyan.mousepocket.ui.siteUrl
-import java.time.LocalDate
 
 /** 保研资料: what the main site has, for the app to show (docs/experience.md §10.1). */
 @Composable
@@ -167,13 +166,12 @@ private fun YearCalendar(content: HomeContent) {
     val today = rememberNow().beijingDay()
     val now = content.phaseOn(today)
     Shelved {
-        val dates = content.milestones.sortedBy { it.date }
-        if (dates.any { LocalDate.parse(it.date) >= today }) item("dates") {
+        val dates = content.milestones.sortedBy { it.day }
+        if (dates.any { it.day >= today }) item("dates") {
             Card(title = "官方时间") {
                 for (date in dates) {
-                    val day = LocalDate.parse(date.date)
-                    val past = day < today
-                    Item(date.label, about = day.text(today.year), lead = { Lead(Icons.Flag, if (past) Tone.SKY else Tone.SUN) }, color = if (past) colors.soft else colors.ink, aboutColor = if (past) colors.soft else colors.clay)
+                    val past = date.day < today
+                    Item(date.label, about = date.day.text(today.year), lead = { Lead(Icons.Flag, if (past) Tone.SKY else Tone.SUN) }, color = if (past) colors.soft else colors.ink, aboutColor = if (past) colors.soft else colors.clay)
                 }
             }
         }

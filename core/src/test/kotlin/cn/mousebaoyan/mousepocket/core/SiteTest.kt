@@ -74,6 +74,15 @@ class SiteTest {
     }
 
     @Test
+    fun `an answer this version can't read leaves the site out of reach and no more`() = runTest {
+        for (body in listOf("""{"items":[{"id":1,"name":null,"kind":"topic"}],"next_cursor":null}""", "<!DOCTYPE html>")) {
+            answer(200, body)
+            val error = runCatching { site.get<Page<Tag>>("/tags") }.exceptionOrNull()
+            assertEquals("讨论", (error as Unreachable).site.holds)
+        }
+    }
+
+    @Test
     fun `what hasn't changed isn't sent again`() = runTest {
         answer(200, "{}", "ETag" to "\"1\"")
         assertEquals("{}" to "\"1\"", site.getUnlessSame("/programs", null))

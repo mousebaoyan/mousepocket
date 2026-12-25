@@ -31,6 +31,7 @@ import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.PhoneDns
+import cn.mousebaoyan.mousepocket.core.newestVersion
 import cn.mousebaoyan.mousepocket.lastCrash
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Toggle
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -122,13 +124,15 @@ class Updates(private val pocket: Pocket) {
     private suspend fun fetch(): Release = from("The latest") { source, _ ->
         val at = when (source) {
             Source.GITHUB -> "latest/download"
-            Source.ATOMGIT -> "download/${ApiJson.decodeFromString<Tagged>(text("${BuildConfig.ATOMGIT_API}/latest")).tag_name}"
+            Source.ATOMGIT -> "download/v${newestVersion(text(BuildConfig.ATOMGIT_TAGS)) ?: throw IOException("No versions")}"
         }
-        ApiJson.decodeFromString(text("${source.files}/$at/latest.json"))
+        try {
+            ApiJson.decodeFromString(text("${source.files}/$at/latest.json"))
+        } catch (e: SerializationException) {
+            // AtomGit answers with a page where there is no such file, as while a release is on its way there.
+            throw IOException("Not a release", e)
+        }
     }
-
-    @Serializable
-    private data class Tagged(@Suppress("PropertyName") val tag_name: String)
 
     /** How far this one had come before the app was last closed. */
     private fun known(release: Release): Update = when {

@@ -60,7 +60,7 @@ class Pictures(private val context: Context, private val store: Store, private v
         // One the forum won't have stays refused; whatever else went wrong is tried again.
         if (last != null && (!last.isCompleted || last.getCompletionExceptionOrNull().let { it == null || it is ApiException && !it.passes })) last
         else scope.async(Dispatchers.IO) {
-            ApiJson.decodeFromString<Upload>(forum.write("POST", "/uploads", form(File(folder, address.removePrefix(HERE)).asRequestBody()))).url
+            forum.read(Upload.serializer(), forum.write("POST", "/uploads", form(File(folder, address.removePrefix(HERE)).asRequestBody()))).url
         }
     }!!.await()
 

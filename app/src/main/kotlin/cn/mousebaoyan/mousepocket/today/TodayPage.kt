@@ -393,7 +393,7 @@ private fun CalendarCard(agenda: List<Due>, content: HomeContent, now: Long, tod
             Folds(day != null) { for (due in agenda.filter { it.moment.day.toString() == picked }) key(due.key) { AgendaRow(due, now) { navigator.open(Screen.Program(due.planned.program.id)) } } }
         }
         if (phase != null) {
-            val next = content.nextMilestone(today)?.let { "${LocalDate.parse(it.date).text(today.year)} ${it.label}" }
+            val next = content.nextMilestone(today)?.let { "${it.day.text(today.year)} ${it.label}" }
             Item(phase.name, onClick = { navigator.open(Screen.Library(Shelf.CALENDAR)) }, about = next ?: phase.goal, lead = { Lead(Icons.Calendar, Tone.SUN) }, aboutColor = if (next != null) colors.clay else colors.soft, label = "查看保研日历") {
                 Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f))
             }

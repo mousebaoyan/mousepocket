@@ -1,7 +1,6 @@
 package cn.mousebaoyan.mousepocket.schools
 
 import cn.mousebaoyan.mousepocket.core.ApiException
-import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.College
 import cn.mousebaoyan.mousepocket.core.CollegePage
 import cn.mousebaoyan.mousepocket.core.CollegeTag
@@ -66,7 +65,7 @@ class Schools(
         val key = Keys.programs(cohort)
         val answer = clock.getUnlessSame("/programs", store.get(key)?.takeIf(store::isWhole)?.tag, "cohort" to cohort)
         if (answer == null) store.confirm(key)
-        else store.put(key, ApiJson.decodeFromString<ProgramTable>(answer.first).programs, tag = answer.second)
+        else store.put(key, clock.read(ProgramTable.serializer(), answer.first).programs, tag = answer.second)
     }
 
     suspend fun refreshExpected(cohort: Int) =

@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val THREAD = 5
@@ -40,6 +41,8 @@ class ThreadsTest {
     private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, Writer(1, "阿岚"), html = "<p>$floor$body</p>", created_at = floor.toLong())
     private val detail get() = ThreadDetail(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), url = "/t/5", floor_count = floors, reply_count = floors - 1)
     private var closed = false
+    /** The forum has moved on from what the app knows of a floor. */
+    private var ahead = false
     private val forum = FakeSite("讨论") { what, _ ->
         when {
             closed -> 401 to """{"error":{"code":"login_required","message":"仅成员可查看，请先登录"}}"""
@@ -49,7 +52,7 @@ class ThreadsTest {
                 val (after, limit) = Regex("after=(\\d+)&limit=(\\d+)").find(what)!!.destructured
                 200 to ApiJson.encodeToString(Items((after.toInt() + 1..floors).filter { it != hidden }.take(limit.toInt()).map(::post)))
             }
-            what == "POST /threads/$THREAD/posts" -> 201 to ApiJson.encodeToString(post(++floors, "我"))
+            what == "POST /threads/$THREAD/posts" -> 201 to if (ahead) """{"id":"new"}""" else ApiJson.encodeToString(post(++floors, "我"))
             else -> 204 to ""
         }
     }
@@ -145,6 +148,15 @@ class ThreadsTest {
     }
 
     private val thread = Thread(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), floor_count = floors, last_post_at = now())
+
+    @Test
+    fun `a reply is sent also when what comes back to it can't be read`() = test {
+        ahead = true
+        threads.reply(THREAD, "我也想问", null)
+        assertTrue(sync.flush())
+        assertEquals(emptyList<Any>(), store.waiting.value)
+        assertEquals(1, forum.heard.count { it.startsWith("POST") })
+    }
 
     @Test
     fun `ahead of being opened comes the part it will open at`() = test {

@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.library
 
 import cn.mousebaoyan.mousepocket.core.HomeContent
+import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.data.FakeSite
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.MemoryDb
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val ONE = "/experiences/one/"
@@ -63,6 +65,15 @@ class LibraryTest {
         repeat(2) { library.open(Keys.story(ONE), ONE) }
         assertEquals("网站上的", title(ONE))
         assertEquals(3, home.heard.size)
+    }
+
+    @Test
+    fun `a calendar with a day that is none isn't taken in`() = runBlocking {
+        val mistaken = FakeSite("保研资料") { _, _ -> 200 to """{"phases":[{"id":"camp","name":"夏令营","start":"5-1","range":"5–7 月","goal":"提交申请"}]}""" }
+        val library = Library(store, mistaken.site, packed::get)
+        assertTrue(runCatching { library.refresh() }.exceptionOrNull() is Unreachable)
+        assertEquals(listOf(ONE), library.content.value.experiences.map { it.url })
+        mistaken.close()
     }
 
     @Test

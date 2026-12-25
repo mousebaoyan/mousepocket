@@ -54,6 +54,6 @@ class Library(private val store: Store, private val home: Site, private val pack
 
     /** It changes every few days at most. What is on its way already is waited for. */
     private suspend fun <T> fetch(key: Key<T>, path: String) = going.getOrPut(key.name) { Mutex() }.withLock {
-        if (!store.isFresh(key, DAY)) store.put(key, ApiJson.decodeFromString(key.serializer, home.getText(home.url(path))))
+        if (!store.isFresh(key, DAY)) store.put(key, home.read(key.serializer, home.getText(home.url(path))))
     }
 }

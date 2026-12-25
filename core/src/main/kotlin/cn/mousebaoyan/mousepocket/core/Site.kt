@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.serializer
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -54,8 +56,8 @@ private val THREAD = Regex("""^/api/v1/threads/(\d+)(?:/|$)""")
 private val JSON = "application/json".toMediaType()
 private val EMPTY = ByteArray(0).toRequestBody()
 
-/** Nothing came back from a site, or only what stands in front of it did. */
-class Unreachable(val site: Site, cause: IOException? = null) : IOException("${site.origin} can't be reached", cause)
+/** Nothing came back from a site that can be used: no answer, one of what stands in front of it, or one this version can't read. */
+class Unreachable(val site: Site, cause: Exception? = null) : IOException("${site.origin} can't be reached", cause)
 
 /** The phone keeps the app off the network, by a switch of its own that says nothing of being online. */
 class Forbidden(cause: SecurityException) : UnknownHostException("The phone allows no network") {
@@ -98,7 +100,15 @@ class Site(val origin: String, val holds: String, private val client: OkHttpClie
 
     /** [ahead]: nobody has asked for it yet, which the site is told, as browsers do of a page they fetch ahead. */
     suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>, ahead: Boolean = false): T =
-        ApiJson.decodeFromString(getText(url("/api/v1$path", *query), ahead))
+        read(serializer<T>(), getText(url("/api/v1$path", *query), ahead))
+
+    /** What was asked for, out of [answer]. A site that has moved on from this version must not end the app, or it couldn't be updated. */
+    fun <T> read(type: DeserializationStrategy<T>, answer: String): T = try {
+        ApiJson.decodeFromString(type, answer)
+    } catch (e: RuntimeException) {
+        // It isn't JSON, or not of this type, or has a day in it that is none.
+        throw Unreachable(this, e)
+    }
 
     suspend fun getText(url: HttpUrl, ahead: Boolean = false): String =
         text(request(url).apply { if (ahead) header("Sec-Purpose", "prefetch") }.build())

@@ -52,13 +52,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.mousebaoyan.mousepocket.BuildConfig
+import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Hits
 import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.SearchHit
-import cn.mousebaoyan.mousepocket.core.Site
+import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.currentCohort
@@ -102,7 +103,7 @@ import cn.mousebaoyan.mousepocket.ui.rememberSignIn
 import cn.mousebaoyan.mousepocket.ui.screenFor
 import cn.mousebaoyan.mousepocket.ui.sliced
 import cn.mousebaoyan.mousepocket.ui.top
-import java.io.IOException
+import cn.mousebaoyan.mousepocket.ui.why
 import kotlin.concurrent.thread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -114,13 +115,13 @@ import kotlinx.coroutines.launch
 private data class Found(val query: String, val threads: List<SearchHit>, val next: String?, val people: List<Writer>)
 
 /** The forum's part of a search, still there on coming back from what was found, for whoever was shown it. */
-private class Searching(private val forum: Site, private val member: Boolean) : ViewModel() {
+private class Searching(private val pocket: Pocket, private val member: Boolean) : ViewModel() {
     var found by mutableStateOf<Found?>(null)
         private set
     var error by mutableStateOf<String?>(null)
         private set
 
-    private suspend fun threads(words: String, cursor: String? = null) = forum.get<Page<SearchHit>>("/search", "q" to words.take(100), "cursor" to cursor)
+    private suspend fun threads(words: String, cursor: String? = null) = pocket.forum.get<Page<SearchHit>>("/search", "q" to words.take(100), "cursor" to cursor)
 
     suspend fun search(words: String) {
         error = null
@@ -129,7 +130,7 @@ private class Searching(private val forum: Site, private val member: Boolean) : 
         delay(300)
         trying {
             coroutineScope {
-                val people = async { if (words.length in 2..12) forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
+                val people = async { if (words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
                 val page = threads(words)
                 found = Found(words, page.items, page.next_cursor, people.await())
             }
@@ -149,8 +150,8 @@ private class Searching(private val forum: Site, private val member: Boolean) : 
 
     private suspend fun trying(work: suspend () -> Unit) = try {
         work()
-    } catch (_: IOException) {
-        error = "网络未连接，仅显示本机保存的内容"
+    } catch (e: Unreachable) {
+        error = "${pocket.why(e)}，仅显示本机保存的内容"
     } catch (e: ApiException) {
         error = e.message
     }
@@ -179,7 +180,7 @@ fun SearchPage(start: String) {
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val reads = remember(content) { content.reads() }
     val here = remember(query, places, programs, tags, reads) { find(query, places, programs, tags?.value.orEmpty(), reads, now) }
-    val searching = viewModel(key = "search ${signIn.who}") { Searching(pocket.forum, signIn.signedIn) }
+    val searching = viewModel(key = "search ${signIn.who}") { Searching(pocket, signIn.signedIn) }
     val found = searching.found
     val error = searching.error
 

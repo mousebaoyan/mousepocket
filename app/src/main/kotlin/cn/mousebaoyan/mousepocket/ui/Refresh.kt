@@ -2,6 +2,7 @@ package cn.mousebaoyan.mousepocket.ui
 
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -73,7 +74,8 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
                 block()
                 error = null
             } catch (e: Unreachable) {
-                error = if (pocket.listener.barred.value || e.forbidden) "手机设置禁止鼠兜联网" else if (pocket.listener.network.value != null) "${e.site.holds}暂时无法更新" else "网络未连接"
+                Log.i("Mousepocket", "Not refreshed", e)
+                error = pocket.why(e)
             } catch (e: ApiException) {
                 error = e.message
                 gone = e.status == 404 || e.status == 403
@@ -85,6 +87,13 @@ class Refresh(private val pocket: Pocket, private val scope: CoroutineScope, pri
             }
         }
     }
+}
+
+/** Why nothing comes from a site just now, for people. */
+fun Pocket.why(e: Unreachable): String = when {
+    listener.barred.value || e.forbidden -> "手机设置禁止鼠兜联网"
+    listener.network.value != null -> "${e.site.holds}暂时无法更新"
+    else -> "网络未连接"
 }
 
 /** Some makers' switches for each app's network are none of the system's, which says nothing of them. */

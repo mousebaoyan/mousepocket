@@ -14,6 +14,7 @@ import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
+import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Store
@@ -238,7 +239,8 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     /** What the forum says back to a reply is the reply as it stands there. */
     fun Store.Turn.sent(write: Write, answer: String) {
         val thread = write.repliesTo() ?: return
-        val post = ApiJson.decodeFromString<Post>(answer)
+        // It is there all the same when that can't be read, and shows once the thread is fetched again.
+        val post = try { forum.read(Post.serializer(), answer) } catch (_: Unreachable) { return }
         // One floor is not all of a part that hasn't been fetched, unless it is its first.
         update(post.key, emptyList<Post>().takeIf { post.floor % PART == 1 }) { it.with(listOf(post)) }
         update(Keys.thread(thread)) { it.withFloor(post.floor) }
