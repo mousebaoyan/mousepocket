@@ -59,7 +59,7 @@ fun DraftsPage() {
         val all = drafts?.value ?: return@Column Unfetched(refresh)
         LazyColumn(contentPadding = listPadding()) {
             top()
-            if (all.isEmpty()) item { Blank("暂无草稿。未发布的内容会保存在这里，在其他设备上也可以继续编辑") }
+            if (all.isEmpty()) item { Blank("暂无草稿") }
             sliced(all, { it.thread?.id ?: 0 }) { draft ->
                 val thread = draft.thread
                 Item(

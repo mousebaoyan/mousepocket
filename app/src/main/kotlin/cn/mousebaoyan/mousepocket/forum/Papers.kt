@@ -304,11 +304,11 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
                 // A question has cost a coin.
                 pocket.scope.launch { pocket.account.refresh() }
             } catch (_: IOException) {
-                pocket.say("网络未连接，未能发布。内容已保存为草稿，请联网后重新发布")
+                pocket.say("网络未连接，内容已保存为草稿")
             } catch (_: Drafts.Changed) {
-                pocket.say("其他设备也修改了这份草稿，内容已合并。请检查后再发布")
+                pocket.say("其他设备也修改了这份草稿，请检查后再发布")
             } catch (_: Drafts.Unsure) {
-                pocket.say("上次发布未收到网站的回应，帖子可能已经发布。请先查看，如未发布，请再次点击「发布」", "查看") { pocket.context.arrive("${BuildConfig.FORUM}/u/${pocket.account.me.value?.id}") }
+                pocket.say("帖子可能已经发布，请先查看，避免重复", "查看") { pocket.context.arrive("${BuildConfig.FORUM}/u/${pocket.account.me.value?.id}") }
             } finally {
                 going = false
             }

@@ -107,7 +107,7 @@ fun InboxPage() {
             if (kept == null && entries.isEmpty()) return@Pullable Unfetched(refresh)
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = listPadding()) {
                 top()
-                if (shown.isEmpty()) item { Blank(if (period.isAll) "暂无消息。他人的回复和学院通知会显示在这里" else "所选时间内暂无消息") }
+                if (shown.isEmpty()) item { Blank(if (period.isAll) "暂无消息" else "所选时间内暂无消息") }
                 sliced(shown, { it.key }) { entry ->
                     fun read() = pocket.scope.launch { pocket.messages.markRead(entry) }
                     Slidable(if (entry.unread) Slide("标为已读", Icons.Eye) { read() } else null, ground = colors.card) {

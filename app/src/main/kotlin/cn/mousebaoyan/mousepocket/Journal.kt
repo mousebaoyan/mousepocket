@@ -106,7 +106,7 @@ object Journal {
             "鼠兜 ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}), ${Build.DISPLAY}",
             "notifications ${pocket.notices.allowed}, exact alarms ${pocket.alarms.exact}, battery not restricted ${power.isIgnoringBatteryOptimizations(context.packageName)}, power saving ${power.isPowerSaveMode}, " +
                 "calendars ${pocket.calendar.allowed}",
-            "hears ${choices.hearing}, as alarm clock ${choices.asAlarmClock}, again ${choices.again}, by the calendar ${choices.byCalendar}, muted ${choices.muted}",
+            "hears ${choices.hearing}, as alarm clock ${choices.asAlarmClock}, unseen ${choices.unseen}, muted ${choices.muted}",
         )
     }
 

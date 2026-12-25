@@ -40,7 +40,7 @@ class MainActivity : Speaking() {
                 // Where the phone has three buttons there, what scrolls past would make them hard to tell.
                 window.isNavigationBarContrastEnforced = true
             }
-            PocketTheme(dark, choices.wallpaper) { Shell(arrivals) }
+            PocketTheme(dark) { Shell(arrivals) }
         }
         measureStart()
         pocket.start()

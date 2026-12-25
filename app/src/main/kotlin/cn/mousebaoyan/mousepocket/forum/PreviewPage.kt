@@ -76,7 +76,7 @@ fun PreviewPage(screen: Screen.Preview) {
         TopBar("预览")
         CompositionLocalProvider(LocalTextScale provides choices.textScale) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) {
-                if (shown == null && !signIn.signedIn) Blank("登录后可预览和发布，已写的内容会保留", action = "登录", onAction = { signIn.then {} })
+                if (shown == null && !signIn.signedIn) Blank("登录后可预览和发布", action = "登录", onAction = { signIn.then {} })
                 else if (shown == null) Unfetched(refresh)
                 else {
                     val thread = shown.thread

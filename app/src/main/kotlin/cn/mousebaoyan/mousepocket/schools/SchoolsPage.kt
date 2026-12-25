@@ -281,7 +281,7 @@ private fun TimeBody(cohort: Int, other: Int?, narrow: Narrow, now: Long, again:
             }
             expected(next, other, today, following)
             if (going.isEmpty() && next.isEmpty()) item("none") {
-                Blank(if (narrow.count > 0) "暂无符合条件的项目" else "$cohort 届暂无项目，学院发布通知后会显示在这里")
+                Blank(if (narrow.count > 0) "暂无符合条件的项目" else "$cohort 届暂无项目")
             }
             if (closed.isNotEmpty()) {
                 item("closed") { Box(Modifier.padding(top = 14.dp).slice(first = true, last = !past)) { Unfold("已截止的 ${closed.size} 个", past, { past = !past }, color = colors.soft) } }

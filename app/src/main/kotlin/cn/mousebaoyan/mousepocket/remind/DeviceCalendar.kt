@@ -5,15 +5,11 @@ import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.provider.CalendarContract
-import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.PermissionChecker
@@ -30,14 +26,9 @@ import cn.mousebaoyan.mousepocket.core.exact
 import cn.mousebaoyan.mousepocket.core.firstDay
 import cn.mousebaoyan.mousepocket.core.lastDay
 import cn.mousebaoyan.mousepocket.core.start
-import cn.mousebaoyan.mousepocket.data.Choices
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.key
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.ui.Look
-import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.Sheet
-import cn.mousebaoyan.mousepocket.ui.SheetPick
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -51,38 +42,25 @@ private const val HOUR = 3600L
 /** One thing as a calendar has it. Its [address] tells it from another of the same name at the same time. */
 private data class Entry(val address: String, val title: String, val start: Long, val end: Long, val wholeDay: Boolean)
 
-/** A calendar of an account on this phone, which reaches that account's other devices. */
-data class Synced(val id: Long, val name: String, val account: String)
-
 /**
  * The plan in the phone's calendar, for the system's app and its widgets to show (docs/reminders.md
- * §10): in one of the app's own that is only on this phone, or in one of an account's.
+ * §10), in one of the app's own that is only on this phone.
  */
 class DeviceCalendar(private val pocket: Pocket) {
     private val resolver = pocket.context.contentResolver
-    private val ours = OwnCalendar(resolver, "鼠兜", "鼠兜：报名和活动")
+    private val ours = OwnCalendar(resolver)
     private val one = Mutex()
 
     /** Not turned down by the system's app ops either, as HyperOS may do to reads alone: with none coming back, all would be written again each time. */
     val allowed get() = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         .all { PermissionChecker.checkSelfPermission(pocket.context, it) == PermissionChecker.PERMISSION_GRANTED }
 
-    /** Those of accounts on this phone that can be written to. */
-    suspend fun synced(): List<Synced> = withContext(Dispatchers.IO) {
-        if (!allowed) return@withContext emptyList()
-        resolver.query(
-            Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME),
-            "${Calendars.ACCOUNT_TYPE} != ? AND ${Calendars.CALENDAR_ACCESS_LEVEL} >= ${Calendars.CAL_ACCESS_CONTRIBUTOR}", arrayOf(CalendarContract.ACCOUNT_TYPE_LOCAL), null,
-        )?.use { rows -> buildList { while (rows.moveToNext()) add(Synced(rows.getLong(0), rows.getString(1).orEmpty(), rows.getString(2).orEmpty())) } }.orEmpty()
-    }
-
-    /** Only what differs is written, as an account's calendar tells its other devices of each change. What the app wrote says so itself. */
+    /** Only what differs is written. What the app wrote says so itself. */
     suspend fun write(plan: List<Planned>) = one.withLock {
         withContext(Dispatchers.IO) {
             if (!allowed) return@withContext
-            val choices = pocket.choices.now
             val own = ours.find()
-            val calendar = if (!choices.calendar) null else choices.calendarId?.takeIf { id -> synced().any { it.id == id } } ?: own ?: ours.make()
+            val calendar = if (pocket.choices.now.calendar) own ?: ours.make() else null
             val wanted = if (calendar == null) emptySet() else plan.filter { !it.stage.done }.flatMapTo(LinkedHashSet(), ::entries)
             val stay = HashSet<Entry>()
             val operations = arrayListOf<ContentProviderOperation>()
@@ -92,7 +70,7 @@ class DeviceCalendar(private val pocket: Pocket) {
             for (entry in wanted) if (entry !in stay) operations += ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(entry.values(calendar!!)).build()
             if (operations.isNotEmpty()) resolver.applyBatch(CalendarContract.AUTHORITY, operations)
             // What someone put there themselves stays, and the calendar with it.
-            if (own != null && own != calendar) ours.drop(own)
+            if (own != null && calendar == null) ours.drop(own)
         }
     }
 
@@ -140,26 +118,17 @@ class DeviceCalendar(private val pocket: Pocket) {
     }
 }
 
+/** The switch for it, which first asks for what it takes. */
 @Composable
 fun CalendarChoice() {
     val pocket = LocalContext.current.pocket
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
-    var picking by remember { mutableStateOf(false) }
-    val on = choices.calendar && pocket.calendar.allowed
-    val synced by produceState(emptyList<Synced>(), on) { value = pocket.calendar.synced() }
-    fun set(change: Choices.() -> Choices) {
-        pocket.choices.change(change)
+    fun set(on: Boolean) {
+        pocket.choices.change { copy(calendar = on) }
         pocket.scope.launch { pocket.calendar.write(pocket.store.get(Keys.plan)?.value.orEmpty()) }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (pocket.calendar.allowed) set { copy(calendar = true) } }
-    Toggle("同步到系统日历", "将计划中的截止时间和活动写入系统日历", on) { want ->
-        if (want && !pocket.calendar.allowed) ask.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) else set { copy(calendar = want) }
-    }
-    if (!on || synced.isEmpty()) return
-    val here = synced.find { it.id == choices.calendarId }
-    Pill(here?.let { "写入「${it.name}」" } ?: "写入「鼠兜」，仅保存在本机", { picking = true }, look = Look.QUIET)
-    if (picking) Sheet({ picking = false }, "选择日历") {
-        SheetPick("鼠兜", here == null, { picking = false; set { copy(calendarId = null) } }, "单独的日历，仅保存在本机")
-        for (item in synced) SheetPick(item.name, item == here, { picking = false; set { copy(calendarId = item.id) } }, "${item.account}，会同步到该账号的其他设备")
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (pocket.calendar.allowed) set(true) }
+    Toggle("同步到系统日历", "在手机日历中查看计划里的截止和活动", choices.calendar && pocket.calendar.allowed) { want ->
+        if (want && !pocket.calendar.allowed) ask.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) else set(want)
     }
 }

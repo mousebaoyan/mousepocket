@@ -102,7 +102,7 @@ fun PlanBody(now: Long, again: Boolean) {
     val list = rememberLazyListState()
     PickedAgain(Tab.SCHOOLS, list, refresh, again)
     // Kept from before their session ended, it is still theirs to look at.
-    if (!signIn.signedIn && plan.isEmpty()) return Blank("登录后，想报的项目会记录在这里，包括下一步安排、时间和冲突提示", action = "登录", onAction = { signIn.then {} })
+    if (!signIn.signedIn && plan.isEmpty()) return Blank("登录后可记录想报的项目和进度", action = "登录", onAction = { signIn.then {} })
     Stale(refresh, kept?.at)
     Pullable(refresh) {
         if (plan.isEmpty()) return@Pullable LazyColumn(Modifier.fillMaxSize()) {
@@ -260,7 +260,7 @@ private fun Events(plan: List<Planned>, now: Long) {
 private fun Story(plan: List<Planned>) {
     val navigator = LocalNavigator.current
     Card(Modifier.padding(top = 10.dp)) {
-        Item("恭喜获得优营", about = "流程结束后，欢迎撰写一篇经验帖。草稿已根据计划生成，可以匿名发布", lead = { Lead(Icons.Trophy, Tone.SUN) }, aboutLines = 4)
+        Item("恭喜获得优营", about = "欢迎撰写经验帖，草稿已根据计划生成", lead = { Lead(Icons.Trophy, Tone.SUN) }, aboutLines = 4)
         Unfold("撰写经验帖", false, { navigator.open(Screen.Write(body = story(plan), board = "experience", kind = "discussion")) })
     }
 }

@@ -99,7 +99,7 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
             Rule(Modifier.padding(vertical = 6.dp))
         }
         SheetItem("回复", { onClose(); actions.reply(post) }, Icons.Reply)
-        if (!mine) SheetItem(if (post.my_boost == null) "发表短评" else "修改短评", { signIn.then { asking = "boost" } }, Icons.Bubble, note = "不超过 16 个字，显示在本层下方")
+        if (!mine) SheetItem(if (post.my_boost == null) "发表短评" else "修改短评", { signIn.then { asking = "boost" } }, Icons.Bubble, note = "不超过 16 个字")
         SheetItem("复制", { onClose(); copy(floor.blocks.plain()) }, Icons.Copy)
         SheetItem("选择文字", { asking = "select" }, Icons.Quote)
         SheetItem("复制本层链接", { onClose(); copy("${BuildConfig.FORUM}/t/${post.thread_id}?floor=${post.floor}") }, Icons.Link)
@@ -108,7 +108,7 @@ fun FloorMenu(floor: Floor, thread: ThreadDetail?, mine: Boolean, actions: Floor
         if ("delete" in post.can || post.floor == 1 && "delete" in thread?.can.orEmpty()) SheetItem(if (post.floor == 1) "删除帖子" else "删除", { asking = "delete" }, Icons.Trash, danger = true)
         if (!mine) SheetItem("举报", { signIn.then { asking = "report" } }, Icons.Flag)
         if (post.via == "qq") {
-            SheetItem(if (post.my_archive_flag == true) "撤回收录反馈" else "反馈收录有误", { signIn.then { leave { pocket.threads.flagArchive(post, post.my_archive_flag != true); pocket.say(if (post.my_archive_flag == true) "已撤回反馈" else "已反馈收录有误") } } }, Icons.Flag, note = "本层由群聊收录，内容或作者有误时可反馈")
+            SheetItem(if (post.my_archive_flag == true) "撤回收录反馈" else "反馈收录有误", { signIn.then { leave { pocket.threads.flagArchive(post, post.my_archive_flag != true); pocket.say(if (post.my_archive_flag == true) "已撤回反馈" else "已反馈收录有误") } } }, Icons.Flag, note = "内容或作者有误时反馈")
         }
     }
     when (asking) {
@@ -184,9 +184,9 @@ fun ThreadMenu(id: Int, thread: ThreadDetail?, onlyAsker: Boolean, onOnlyAsker: 
             SheetItem(if (thread?.bookmarked == true) "取消收藏" else "收藏", { signIn.then { pocket.scope.launch { pocket.threads.bookmark(id, thread?.bookmarked != true) } }; onClose() }, if (thread?.bookmarked == true) Icons.StarFilled else Icons.Star)
             SheetItem("提醒", { signIn.then { page = "notify" } }, Icons.Bell, note = LEVELS[thread?.notify_level]?.first)
             SheetItem("只看楼主", { onOnlyAsker(!onlyAsker); onClose() }, Icons.Person, on = onlyAsker)
-            SheetItem("按楼层显示", { pocket.choices.change { copy(byFloor = !byFloor) }; onClose() }, Icons.Filter, note = "逐层排列并显示楼层号", on = choices.byFloor)
+            SheetItem("按楼层显示", { pocket.choices.change { copy(byFloor = !byFloor) }; onClose() }, Icons.Filter, note = "逐层排列，不使用气泡", on = choices.byFloor)
             SheetItem("跳转到指定楼层", { page = "jump" }, Icons.Down, note = "共 $last 楼")
-            SheetItem("生成图片", onShare, Icons.Image, note = "选择楼层生成一张图片，便于分享到群聊")
+            SheetItem("生成图片", onShare, Icons.Image, note = "选择楼层，生成图片")
             SheetItem("分享", {
                 onClose()
                 context.share("${thread?.title.orEmpty()}\n$link")

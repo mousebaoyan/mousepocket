@@ -71,7 +71,6 @@ import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ago
-import cn.mousebaoyan.mousepocket.core.beijing
 import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.daysAway
@@ -188,7 +187,7 @@ fun TodayPage() {
         val at = now()
         // The first time ever, since yesterday morning says enough.
         val before = pocket.choices.now.todayAt.takeIf { it > 0 } ?: at.beijingDay().minusDays(1).unix()
-        pocket.choices.change { (if (at - before > A_WHILE) copy(todaySince = maxOf(before, at - WEEK)) else this).copy(todayAt = at).risen(at) }
+        pocket.choices.change { (if (at - before > A_WHILE) copy(todaySince = maxOf(before, at - WEEK)) else this).copy(todayAt = at) }
         onPauseOrDispose { pocket.choices.change { copy(todayAt = now()) } }
     }
     val since = choices.todaySince.takeIf { it > 0 } ?: today.minusDays(1).unix()
@@ -291,16 +290,6 @@ fun TodayPage() {
                         Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(block, thread) } } }
                     }
                 }
-                if (choices.mornings >= 4 && !choices.offeredDaily && Kind.DAILY in choices.muted) item("daily") {
-                    AskCard(
-                        "每日话题提醒", "每天 8:30 汇总前一晚的新话题", Icons.Bubble,
-                        "开启" to {
-                            pocket.choices.change { copy(offeredDaily = true) }
-                            pocket.letThrough(Kind.DAILY)
-                        },
-                        "暂不开启" to { pocket.choices.change { copy(offeredDaily = true) } },
-                    )
-                }
                 if (fresh != null) item("end") {
                     Column(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                         Mouse()
@@ -316,13 +305,6 @@ fun mySchools(follows: List<Follow>, choices: Choices): Set<String> = follows.ma
 
 /** What is new, with one's own schools first. */
 fun topicsOf(new: NewThreads?, mySchools: Set<String>): List<Thread> = new?.items.orEmpty().sortedByDescending { it.tags.any(mySchools::contains) }
-
-/** Counts the mornings in a row it was opened on. */
-private fun Choices.risen(at: Long): Choices {
-    val today = at.beijingDay().toEpochDay()
-    if (at.beijing().hour !in 5..11 || morning == today) return this
-    return copy(mornings = if (morning == today - 1) mornings + 1 else 1, morning = today)
-}
 
 /** What only has to be asked or said once: how the year went, and that the phone holds reminders back. */
 private fun LazyListScope.askedOnce(choices: Choices, now: Long) {
@@ -341,7 +323,7 @@ private fun LazyListScope.askedOnce(choices: Choices, now: Long) {
         val context = LocalContext.current
         val done = { context.pocket.choices.change { copy(offeredHiding = true) } }
         AskCard(
-            "不再显示「后台连接」通知", "在系统设置中关闭这一类通知，新消息和提醒不受影响", Icons.Bell,
+            "不再显示「后台连接」通知", "不影响接收消息和提醒", Icons.Bell,
             "前往关闭" to { done(); context.openNotificationSettings(Kind.LIVE) }, "保留" to done,
         )
     }

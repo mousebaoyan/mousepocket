@@ -8,34 +8,27 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.core.app.PendingIntentCompat
 import androidx.core.content.edit
 import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Alarm
-import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Echo
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
 import cn.mousebaoyan.mousepocket.core.Moment
-import cn.mousebaoyan.mousepocket.core.NewThreads
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.core.alarmsFor
 import cn.mousebaoyan.mousepocket.core.beijing
-import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.echoed
 import cn.mousebaoyan.mousepocket.core.extrasFor
-import cn.mousebaoyan.mousepocket.core.unix
 import cn.mousebaoyan.mousepocket.data.AlarmChoices
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.Unseen
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
-import java.io.IOException
-import java.time.LocalDateTime
-import java.time.LocalTime
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -46,9 +39,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val LATE = 10 * 60L
 /** Missed while the phone was off: still told within this long. */
 private const val MISSED = 72 * 3600L
-private const val DAY = 86_400L
-/** Before the bot tells the group what was taken in overnight, at 9. */
-private val GLANCE: LocalTime = LocalTime.of(8, 30)
+/** How long after a deadline rang and nobody saw to it it rings again, in minutes. */
+private const val AGAIN = 30
 
 /**
  * Deadlines ring from the phone itself, with no network and no server (docs/reminders.md §3). Only the
@@ -120,7 +112,7 @@ class Alarms(private val pocket: Pocket) {
                 val planned = plan[id] ?: continue
                 if (pocket.notices.due(planned, alarm.moment) && planned.kindOf(alarm.moment) == Kind.DEADLINE) rang += id
             }
-            val (again, left) = echoed(echoes, rang, now, pocket.choices.now.again)
+            val (again, left) = echoed(echoes, rang, now, if (pocket.choices.now.unseen == Unseen.AGAIN) AGAIN else 0)
             val still = again.filter { id -> plan.open(id)?.let { it.at > now } == true }
             for (id in still) pocket.notices.due(plan.getValue(id), plan.open(id))
             echoes = left.filter { echo -> plan.open(echo.programId)?.let { it.at > echo.at } == true }
@@ -130,10 +122,7 @@ class Alarms(private val pocket: Pocket) {
         saved.edit { putLong("rang", now) }
         if (ids.isNotEmpty()) call(next(now))
         // A phone that was off held nothing back.
-        if (pocket.notices.allowed && !pocket.choices.now.byCalendar && asked.values.any { alarms -> alarms.any { it.at > started && now - it.at > LATE } }) pocket.choices.change { copy(rangLate = true) }
-        val glance = LocalDateTime.of(now.beijingDay(), GLANCE).unix()
-        if (last < glance && glance <= now && pocket.notices.shows(Kind.DAILY)) glance(now)
-        pocket.fallback.write(all(now - DAY))
+        if (pocket.notices.allowed && asked.values.any { alarms -> alarms.any { it.at > started && now - it.at > LATE } }) pocket.choices.change { copy(rangLate = true) }
     }
 
     /** Someone has seen to a deadline that rang: it was looked at, or something was done about it. */
@@ -147,12 +136,8 @@ class Alarms(private val pocket: Pocket) {
         if (waited) set()
     }
 
-    /** When the next one rings, or the morning's word comes when that is sooner. */
-    private suspend fun next(now: Long): Long? {
-        val glance = LocalDateTime.of(now.beijingDay(), GLANCE)
-        val morning = glance.plusDays(if (glance.unix() > now) 0 else 1).unix()
-        return listOfNotNull(all(now).firstOrNull()?.at, echoes.minOfOrNull { it.at }, morning.takeIf { pocket.notices.shows(Kind.DAILY) }).minOrNull()
-    }
+    /** When the next one rings. */
+    private suspend fun next(now: Long): Long? = listOfNotNull(all(now).firstOrNull()?.at, echoes.minOfOrNull { it.at }).minOrNull()
 
     private var called: Long? = null
 
@@ -171,22 +156,6 @@ class Alarms(private val pocket: Pocket) {
             exact -> manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
             else -> manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
         }
-    }
-
-    /** What was talked about overnight; not for someone who has looked already, nor without a network. */
-    private suspend fun glance(now: Long) {
-        val looked = pocket.choices.now.todayAt
-        if (looked > now.beijingDay().atTime(5, 0).unix()) return
-        val since = maxOf(looked, now.beijingDay().minusDays(1).atTime(20, 0).unix())
-        val news = try {
-            withTimeoutOrNull(8000) { pocket.forum.get<NewThreads>("/threads/new", "since" to since) }
-        } catch (_: IOException) {
-            null
-        } catch (_: ApiException) {
-            null
-        }
-        val first = news?.items?.firstOrNull() ?: return
-        pocket.notices.daily(news.total, first.title)
     }
 
     suspend fun turn(key: String, on: Boolean) = change { copy(off = if (on) off - key else off + key) }

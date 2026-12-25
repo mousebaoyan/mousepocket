@@ -30,7 +30,6 @@ import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -156,7 +155,7 @@ class Listener(private val pocket: Pocket) {
         }
     }
 
-    /** One look at both, for those who chose not to stay connected. */
+    /** One look at both. */
     suspend fun look() {
         if (!pocket.account.signedIn()) return
         awake { pocket.messages.refreshForum() }
@@ -169,12 +168,6 @@ class Listener(private val pocket: Pocket) {
     /** Has the phone hear as was chosen: on start, on a new choice, and after a restart. */
     suspend fun start() = starting.withLock {
         val how = if (pocket.account.signedIn() && pocket.notices.allowed) pocket.choices.now.hearing else Hearing.NEVER
-        val jobs = context.getSystemService(JobScheduler::class.java)
-        if (how == Hearing.SOMETIMES) {
-            val job = JobInfo.Builder(SyncJob.LOOK, ComponentName(context, SyncJob::class.java)).setPeriodic(TimeUnit.MINUTES.toMillis(15))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build()
-            jobs.schedule(job)
-        } else jobs.cancel(SyncJob.LOOK)
         watch(how == Hearing.LIVE)
         // On the thread the service ends itself on, so that it is either standing or not.
         withContext(Dispatchers.Main) {
@@ -188,7 +181,7 @@ class Listener(private val pocket: Pocket) {
                 Journal.failed("service: can't start now", e)
             }
         }
-        if (pocket.account.signedIn()) tellSites(notifies = how != Hearing.NEVER && !pocket.choices.now.mailToo)
+        if (pocket.account.signedIn()) tellSites(notifies = how == Hearing.LIVE)
     }
 
     /** Some phones end the service all the same. The alarm is an exact one, as no other lets it start again out of sight. */
@@ -281,23 +274,22 @@ class LiveService : Service() {
     }
 }
 
-/** Work the system starts when it sees fit: a look now and then, or sending what waited for a network. */
+/** Sending what waited for a network, which the system starts once there is one. */
 class SyncJob : JobService() {
     private var work: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
+        // Up to 0.1.4 one could look for news every quarter of an hour, and the system goes on starting that.
+        if (params.jobId != SEND) {
+            getSystemService(JobScheduler::class.java).cancel(params.jobId)
+            return false
+        }
         work = pocket.scope.launch {
-            var again = false
+            var sent = false
             try {
-                val sent = pocket.sync.flush()
-                if (params.jobId == LOOK) {
-                    pocket.listener.look()
-                    pocket.report().join()
-                    pocket.updates.alone()
-                }
-                again = params.jobId == SEND && !sent
+                sent = pocket.sync.flush()
             } finally {
-                jobFinished(params, again)
+                jobFinished(params, !sent)
             }
         }
         return true
@@ -309,8 +301,7 @@ class SyncJob : JobService() {
     }
 
     companion object {
-        const val LOOK = 1
-        const val SEND = 2
+        private const val SEND = 2
 
         /** Has the system send what waits once there is a network, even with the app gone; or, not [wanted] any more, leave it. */
         fun later(context: Context, wanted: Boolean) {

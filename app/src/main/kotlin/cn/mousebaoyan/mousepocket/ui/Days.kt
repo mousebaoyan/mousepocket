@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.launch
 
-/** The first threads on the forum are from that year. */
+/** Nothing in any of the lists is from before that. */
 private val OLDEST = LocalDate.of(2024, 1, 1)
 private val DAY = 42.dp
 private val ROW = 40.dp

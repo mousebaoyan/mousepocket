@@ -68,7 +68,7 @@ fun AlarmSheet(planned: Planned, onClose: () -> Unit) {
     Sheet(onClose, "提醒时间", full = true) {
         Column(Modifier.padding(horizontal = 22.dp)) {
             Held((alarms.map { it.moment } + added.map { planned.moment(it.about) }).ifEmpty { listOf(null) }.mapTo(LinkedHashSet(), planned::kindOf))
-            if (alarms.isEmpty() && added.isEmpty()) Words(if (planned.deadline == null) "通知未注明时间，注明后会提醒你。也可以自行添加提醒时间" else "暂无需要提醒的时间", style = Type.small, color = colors.soft)
+            if (alarms.isEmpty() && added.isEmpty()) Words(if (planned.deadline == null) "通知未注明时间，可以自行添加提醒" else "暂无需要提醒的时间", style = Type.small, color = colors.soft)
             for (alarm in alarms) {
                 val on = alarm.key !in choices.off
                 Toggle(whenText(alarm.at), alarm.moment?.text(now().beijingDay().year), on, padding = 0.dp) { pocket.scope.launch { pocket.alarms.turn(alarm.key, it) } }

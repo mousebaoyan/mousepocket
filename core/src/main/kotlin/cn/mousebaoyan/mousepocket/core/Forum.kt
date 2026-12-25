@@ -132,8 +132,6 @@ data class Lottery(
     val cancelled: Boolean = false,
     val entry_count: Int = 0,
     val entered: Boolean? = null,
-    val seed_hash: String = "",
-    val seed: String? = null,
 )
 
 /** Someone taking part; [prize] is the one they won, counting from 0. */
@@ -380,7 +378,7 @@ data class NotifyPref(val site: Boolean = true, val email: Boolean? = null)
 @Serializable
 data class Unlocked(val backgrounds: List<String> = emptyList(), val frames: List<String> = emptyList())
 
-/** [custom_name] and [custom_bio] are null while they follow QQ. */
+/** [custom_name] and [custom_bio] are null while they follow QQ; [proxy_optional] and [usage_optional] tell whether the forum lets members turn those off. */
 @Serializable
 data class MySettings(
     val custom_name: String? = null,
@@ -395,6 +393,8 @@ data class MySettings(
     val hide_from_guests: Boolean = false,
     val relations_public: Boolean = true,
     val allow_proxy: Boolean = true,
+    val proxy_optional: Boolean = false,
+    val usage_optional: Boolean = false,
     val notify_email: Boolean = true,
     val weekly_email: Boolean = true,
     val notify_prefs: Map<String, NotifyPref> = emptyMap(),

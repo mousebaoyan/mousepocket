@@ -161,12 +161,12 @@ class Updates(private val pocket: Pocket) {
 
     /** Someone has the app in front of them, which may have been in the background for days. */
     suspend fun opened() {
-        if (pocket.choices.now.looksForUpdates) check(after = OPENED)
+        check(after = OPENED)
     }
 
     /** Nobody has: a new version is got ready, and told of once. */
     suspend fun alone() {
-        if (!pocket.choices.now.looksForUpdates || metered) return
+        if (metered) return
         check(after = ALONE)
         val release = (state.value as? Update.Ready)?.release ?: return
         if (context.visible.value || saved.getInt("told", 0) == release.code || !pocket.notices.open(Kind.UPDATE)) return

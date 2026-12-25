@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.Items
@@ -61,7 +60,6 @@ import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import kotlin.math.roundToInt
 
@@ -213,7 +211,7 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
                 }
             }
         }
-        onDetails?.let { TextAction("参与名单和公平性说明", it, color = colors.soft, to = To.ON) }
+        onDetails?.let { TextAction("参与名单", it, color = colors.soft, to = To.ON) }
         if (lottery.drawn_at == null && !lottery.cancelled) {
             if (lottery.entry == "reply") Words("开奖前回复本帖即可参与" + if (lottery.min_level > 0) "，需要 L${lottery.min_level}" else "", style = Type.small, color = colors.soft)
             else if (barred != null) Words(barred, style = Type.small, color = colors.soft)
@@ -225,23 +223,17 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
     }
 }
 
-/** Who takes part, and how anyone can see that the draw was fair (鼠洞's design §8.13). */
+/** Who takes part, in the order the draw put them in. */
 @Composable
 fun DrawSheet(threadId: Int, lottery: Lottery, onUser: (Int) -> Unit, onClose: () -> Unit) {
     val pocket = LocalContext.current.pocket
-    val copy = rememberCopy()
     var entries by remember { mutableStateOf<List<LotteryEntry>?>(null) }
     val refresh = rememberRefresh(threadId) { if (pocket.account.signedIn()) entries = pocket.forum.get<Items<LotteryEntry>>("/threads/$threadId/lottery/entries").items }
-    Sheet(onClose, "参与名单和公平性说明", full = true) {
+    Sheet(onClose, "参与名单", full = true) {
         LazyColumn(contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
             item("how") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Words("到时间后由论坛自动开奖，发起人和管理员均无法干预。随机种子在发帖时已确定并公布其 SHA-256，开奖后公开种子，任何人都可以核对", style = Type.small, color = colors.soft)
-                    Hex("种子的 SHA-256", lottery.seed_hash, copy)
-                    lottery.seed?.let {
-                        Hex("种子", it, copy)
-                        Words("核对方法：确认种子的 SHA-256 与上方一致，再对每位参与者计算「种子:用户 ID」的 SHA-256，从小到大排序后依次分配奖项，与下方名单的顺序一致", style = Type.small, color = colors.soft)
-                    }
+                    Words("到时间后自动开奖，发起人和管理员均无法干预", style = Type.small, color = colors.soft)
                     Heading("${lottery.entry_count} 人参与", top = 8.dp)
                 }
             }
@@ -250,21 +242,10 @@ fun DrawSheet(threadId: Int, lottery: Lottery, onUser: (Int) -> Unit, onClose: (
             items(all.orEmpty(), { it.user.id }) { (user, prize) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onUser(user.id) }.padding(vertical = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
                     Avatar(user, 32.dp)
-                    Column(Modifier.weight(1f)) {
-                        Words(user.display_name, lines = 1)
-                        Words("用户 ID ${user.id}", style = Type.tiny, color = colors.soft)
-                    }
+                    Words(user.display_name, Modifier.weight(1f), lines = 1)
                     prize?.let { lottery.prizes.getOrNull(it) }?.let { Words(it.name, style = Type.small, color = colors.clay, weight = FontWeight.Medium, lines = 1) }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Hex(label: String, value: String, copy: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bubble).clickable(onClickLabel = "复制") { copy(value) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
-        Words(label, style = Type.tiny, color = colors.soft)
-        Words(value, style = Type.tiny.copy(fontFamily = FontFamily.Monospace))
     }
 }

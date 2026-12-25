@@ -355,7 +355,7 @@ fun CollegeScreen(screen: Screen.College) {
         AskThem(place, "${place?.name.orEmpty()}${page.name}")
     }
     if (tagging && page != null) Sheet({ tagging = false }, "贴标签", full = true) {
-        Words("选择符合你印象的标签，3 人以上贴过的可用于筛选", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
+        Words("选择符合你印象的标签", Modifier.padding(horizontal = 22.dp).padding(bottom = 4.dp), Type.small, colors.soft)
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(page.tag_counts, key = { it.id }) { tag -> TickRow(tag.name, tag.mine, { pocket.scope.launch { pocket.schools.tag(id, tag, !tag.mine) } }, note = tag.description.ifEmpty { null }, about = tag.count.takeIf { it > 0 }?.let { "$it 人" }) }
         }

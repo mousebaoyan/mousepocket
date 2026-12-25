@@ -57,7 +57,7 @@ class LaterActivity : Speaking() {
             val tag = asked!!.getStringExtra(TAG).orEmpty()
             val choices by pocket.choices.flow.collectAsStateWithLifecycle()
             val plan by pocket.plans.plan.collectAsStateWithLifecycle()
-            PocketTheme(choices.theme.isDark(), choices.wallpaper) {
+            PocketTheme(choices.theme.isDark()) {
                 LaterSheet(plan.find { it.program.id == id }, ::finish) { at ->
                     pocket.usage.count("use.later")
                     pocket.scope.launch {

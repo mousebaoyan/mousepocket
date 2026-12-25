@@ -1,22 +1,18 @@
 package cn.mousebaoyan.mousepocket.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -63,13 +59,6 @@ private val Dark = Palette(
     paper = Color(0xFF161B1A), ground = Color(0xFF101413), card = Color(0xFF1B2120), ink = Color(0xFFECE7DC), soft = Color(0xFFA09F96), bubble = Color(0xFF222927),
     line = Color(0xFF29312F), edge = Color(0xFF3A4441), teal = Color(0xFF7CC4B8), onTeal = Color(0xFF10201D), tealWash = Color(0xFF20332F),
     clay = Color(0xFFFFB59A), clayWash = Color(0xFF33261F), red = Color(0xFFFF8A7E), sun = Color(0xFFC9845F), apricot = Color(0xFFA8694A), dark = true,
-)
-
-/** The phone's own colours, except clay: running out of time looks the same on every phone. */
-private fun Palette.on(scheme: ColorScheme) = Palette(
-    paper = scheme.surface, ground = scheme.surfaceContainerLow, card = if (dark) scheme.surfaceContainer else scheme.surfaceContainerLowest, ink = scheme.onSurface, soft = scheme.onSurfaceVariant, bubble = scheme.surfaceContainerHigh,
-    line = scheme.outlineVariant, edge = scheme.outlineVariant, teal = scheme.primary, onTeal = scheme.onPrimary, tealWash = scheme.primaryContainer,
-    clay = clay, clayWash = clayWash, red = red, sun = sun, apricot = scheme.tertiaryContainer, dark = dark,
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }
@@ -140,14 +129,8 @@ private val shapes = Shapes(
 )
 
 @Composable
-fun PocketTheme(dark: Boolean = isSystemInDarkTheme(), wallpaper: Boolean = false, content: @Composable () -> Unit) {
-    val own = if (dark) Dark else Light
-    val context = LocalContext.current
-    val palette = if (wallpaper && Build.VERSION.SDK_INT >= 31) {
-        own.on(if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
-    } else {
-        own
-    }
+fun PocketTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val palette = if (dark) Dark else Light
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = scheme(palette), typography = typography, shapes = shapes, content = content)
     }

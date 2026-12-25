@@ -122,7 +122,7 @@ fun BadgesPage(first: Int?) {
                 Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp), Arrangement.spacedBy(10.dp)) {
                     Words("已获得 $have / ${all.size}", style = Type.title)
                     Bar(have / all.size.toFloat())
-                    Words("参与讨论、帮助他人即可获得徽章，群里被收录的发言也计入", style = Type.small, color = colors.soft)
+                    Words("参与讨论、帮助他人即可获得徽章", style = Type.small, color = colors.soft)
                 }
             }
             item("which", { GridItemSpan(maxLineSpan) }) { Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp)) { for (one in Which.entries) Chip(one.label, one == which, { which = one }) } }

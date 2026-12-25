@@ -69,7 +69,7 @@ fun Pocket.want(program: Program) = signIn.then {
             }
             besides != null -> say(besides)
             alarmsFor(planned, now(), choices.now.rings).isNotEmpty() -> say("已加入计划，截止前会提醒你")
-            end == null -> say("已加入计划。通知未注明截止时间，注明后会提醒你")
+            end == null -> say("已加入计划，通知未注明截止时间")
             end > now() -> say("已加入计划，${timeLeft(end, now())}后截止")
             else -> say("已加入计划")
         }

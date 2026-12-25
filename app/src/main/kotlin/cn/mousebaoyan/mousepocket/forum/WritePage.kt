@@ -210,7 +210,7 @@ fun WritePage(screen: Screen.Write) {
         Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
         Still(paper.going || !begun, Modifier.weight(1f)) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
             Field(
-                title, if (kind == "positioning") "标题（非必填），不填时按目标院校生成" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
+                title, if (kind == "positioning") "标题（非必填）" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
                 Type.page.copy(fontSize = 20.sp), lines = 3, filled = false, only = InputTransformation.maxLengthTrim(80),
             )
             AnimatedVisibility(similar.isNotEmpty() && kind == "question") {
@@ -257,7 +257,7 @@ fun WritePage(screen: Screen.Write) {
         "有一份未完成的草稿", "继续草稿", { asking = false; begun = true }, { asking = false; navigator.back() },
         "「${title.text.toString().ifBlank { composer.text.text.toString() }.take(40)}」。新建帖子将覆盖这份草稿", no = "新建帖子", onNo = { asking = false; start() },
     )
-    if (dropping) Ask("放弃这份草稿？", "删除", { dropping = false; paper.discard(); navigator.back() }, { dropping = false }, "草稿将被删除。直接返回则会保留草稿", danger = true, no = "继续编辑")
+    if (dropping) Ask("放弃这份草稿？", "删除", { dropping = false; paper.discard(); navigator.back() }, { dropping = false }, "直接返回会保留草稿", danger = true, no = "继续编辑")
     if (boarding) Sheet({ boarding = false }, "选择版块", full = true) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             for (item in open) SheetPick(item.name, item == board, { boarding = false; draft = draft.copy(board = item.slug) }, item.description.ifEmpty { null })

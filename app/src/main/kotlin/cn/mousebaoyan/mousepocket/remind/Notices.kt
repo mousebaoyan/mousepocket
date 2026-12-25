@@ -39,6 +39,7 @@ import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.timeLeft
 import cn.mousebaoyan.mousepocket.core.told
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.Unseen
 import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.ui.NOTIFIED
@@ -65,7 +66,6 @@ enum class Kind(val id: String, val label: String, val about: String, val locked
     COLLEGE("college", "学院新通知", "关注的学院发布了通知", "关注的学院发布了通知", NotificationManager.IMPORTANCE_LOW),
     THREAD("thread", "帖子有新回复", "自己的和关注的帖子", "帖子有新回复", NotificationManager.IMPORTANCE_LOW),
     LIKES("likes", "赞、短评、徽章、升级", "", "有人赞了你", NotificationManager.IMPORTANCE_MIN),
-    DAILY("daily", "每日话题", "每天 8:30 汇总前一晚的新话题", "有新话题", NotificationManager.IMPORTANCE_LOW),
     LIVE("live", "后台连接", "保持后台连接时显示，关闭后不影响接收消息", "已连接", NotificationManager.IMPORTANCE_MIN),
     COUNTDOWN("countdown", "报名倒计时", "点击「前往报名」后，显示距截止的剩余时间", "正在报名", NotificationManager.IMPORTANCE_DEFAULT),
     UPDATE("update", "新版本", "", "新版本可以安装", NotificationManager.IMPORTANCE_LOW),
@@ -89,6 +89,8 @@ class Notices(private val pocket: Pocket) {
     private val manager = NotificationManagerCompat.from(context)
 
     init {
+        // Those of a kind the app had before would go on being listed in the phone's settings.
+        manager.deleteUnlistedNotificationChannels(Kind.entries.map { it.id })
         manager.createNotificationChannelGroup(NotificationChannelGroup("pocket", "鼠兜"))
         manager.createNotificationChannels(
             Kind.entries.map { kind ->
@@ -120,18 +122,14 @@ class Notices(private val pocket: Pocket) {
     }
 
     /** At night nothing makes a sound, but for what closes before the day is out. */
-    private fun quiet(): Boolean {
-        val hour = now().beijing().hour
-        val (from, to) = pocket.choices.now.quietFrom to pocket.choices.now.quietTo
-        return if (from == to) false else if (from < to) hour in from until to else hour >= from || hour < to
-    }
+    private fun quiet(): Boolean = pocket.choices.now.quiet && now().beijing().hour.let { it >= 23 || it < 8 }
 
-    /** On a locked screen only what kind of thing it is, unless someone chose otherwise. */
+    /** On a locked screen that shows no more than it has to, only what kind of thing it is. */
     private fun builder(kind: Kind, title: String, text: String): NotificationCompat.Builder {
         fun plain(title: String, text: String) = NotificationCompat.Builder(context, kind.id)
             .setSmallIcon(R.drawable.notify).setColor(0xFF2B7A6B.toInt()).setContentTitle(title).setContentText(text).setAutoCancel(true)
         return plain(title, text).setPublicVersion(plain("鼠兜", kind.locked).build())
-            .setVisibility(if (pocket.choices.now.showOnLock) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
     }
 
     @SuppressLint("MissingPermission")
@@ -207,17 +205,17 @@ class Notices(private val pocket: Pocket) {
         val tag = "$DUE${program.id}"
         val left = moment?.let { it.at - now() }
         val (title, text) = told(planned, moment, now())
-        val choices = pocket.choices.now
+        val unseen = pocket.choices.now.unseen
         val silent = quiet() && (left == null || left > 12 * 3600)
         val built = builder(kind, title, text).setContentIntent(open("${BuildConfig.CLOCK}/programs/${program.id}"))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSilent(silent).setOngoing(applying && choices.stays).addExtras(Bundle().apply { putString(ABOUT, moment?.key) })
+            .setSilent(silent).setOngoing(applying && unseen != Unseen.ONCE).addExtras(Bundle().apply { putString(ABOUT, moment?.key) })
         if (applying) {
             if (planned.detail?.applyUrl != null) built.addAction(0, "前往报名", open("${BuildConfig.CLOCK}/programs/${program.id}#$APPLY"))
             built.addAction(0, "已报名", act("applied", tag, "program" to "${program.id}"))
             if (moment != null) built.addAction(0, "稍后提醒", LaterActivity.intent(context, program.id, tag))
         }
-        show(tag, built.build().apply { if (applying && choices.insists && !silent) flags = flags or android.app.Notification.FLAG_INSISTENT })
+        show(tag, built.build().apply { if (applying && unseen == Unseen.ON && !silent) flags = flags or android.app.Notification.FLAG_INSISTENT })
         return true
     }
 
@@ -326,11 +324,6 @@ class Notices(private val pocket: Pocket) {
         val active = manager.activeNotifications.find { it.tag == tag }?.notification ?: return
         show(tag, NotificationCompat.Builder(context, active).setContentText("网络未连接，操作未完成。请联网后重试").setStyle(null).setOnlyAlertOnce(true).setSilent(true).build())
     }
-
-    /** What was talked about since someone last looked, for those who asked to be told each morning. */
-    fun daily(topics: Int, first: String) = show(
-        "daily", builder(Kind.DAILY, "$topics 个新话题", first).setContentIntent(open(TODAY)).build(),
-    )
 
     // ---- From 鼠钟
 

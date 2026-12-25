@@ -362,7 +362,7 @@ fun RelationsPage(id: Int, first: Circle) {
             val people = rememberPages("${circle.key} $id", { it.user.id }) { pocket.forum.get<Page<Relation>>("/users/$id/relations", "list" to circle.key, "cursor" to it) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding(top = 6.dp)) {
                 top()
-                paged(people, if (self && circle == Circle.FOLLOWING) "暂未关注他人。点击头像可打开资料卡，关注后，TA 发布新帖时会提醒你" else "暂无${circle.of(self)}") { (user) ->
+                paged(people, if (self && circle == Circle.FOLLOWING) "暂未关注他人" else "暂无${circle.of(self)}") { (user) ->
                     Item(user.display_name, onClick = { navigator.open(Screen.User(user.id)) }, about = standingOf(user.level, user.role, user.title), lead = { Avatar(user, 40.dp) }, lines = 1, aboutLines = 1)
                 }
             }

@@ -21,7 +21,6 @@ import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.remind.Toggle
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.EDGE
@@ -38,7 +37,6 @@ import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
-import cn.mousebaoyan.mousepocket.ui.copy
 import cn.mousebaoyan.mousepocket.ui.leaveFor
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberToday
@@ -82,18 +80,16 @@ fun AboutBody() {
             UpdateButton(update)
         }
         Go("更新日志", { navigator.open(Screen.Settings("changes")) }, Icons.Draft, Tone.SUN)
-        Toggle("自动检查更新", "打开应用时检查，使用无线网络时自动下载，安装前由你确认", choices.looksForUpdates) { pocket.choices.change { copy(looksForUpdates = it) } }
     }
     val crashed = remember { Journal.crashed }
     Card {
         Go(
             "分享运行日志", { pocket.scope.launch { context.share(Journal.gather(context), "text/plain") } }, Icons.Info, if (crashed) Tone.ROSE else Tone.PLUM,
-            about = if (crashed) "上次意外退出，分享日志后便于维护者排查" else "反馈问题时附上，不含帖子、计划和账号的内容",
+            about = if (crashed) "上次意外退出，可分享日志" else "反馈问题时附上",
         )
     }
     Card(title = "开源") {
         Go("鼠兜的源代码", { context.leaveFor("https://github.com/mousebaoyan/mousepocket") }, Icons.Code, about = "MIT 许可证", to = To.OUT)
-        Go("鼠群的 GitHub 组织", { context.leaveFor("https://github.com/mousebaoyan") }, Icons.Pack, Tone.PLUM, about = "官网、鼠洞、鼠钟等项目", to = To.OUT)
     }
 }
 

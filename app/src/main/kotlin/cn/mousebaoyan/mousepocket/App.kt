@@ -35,7 +35,6 @@ import cn.mousebaoyan.mousepocket.plan.Plans
 import cn.mousebaoyan.mousepocket.remind.Alarms
 import cn.mousebaoyan.mousepocket.remind.Badge
 import cn.mousebaoyan.mousepocket.remind.DeviceCalendar
-import cn.mousebaoyan.mousepocket.remind.Fallback
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.remind.Listener
 import cn.mousebaoyan.mousepocket.remind.Notices
@@ -212,7 +211,6 @@ class Pocket(val context: App) {
     val alarms = Alarms(this)
     val listener by lazy { Listener(this) }
     val calendar = DeviceCalendar(this)
-    val fallback = Fallback(this)
     val updates = Updates(this)
 
     /** The files of the emblems that came with the app. */
@@ -258,7 +256,7 @@ class Pocket(val context: App) {
         account.onLapsed = {
             start()
             context.forgetLent()
-            say("登录已过期。草稿和计划均已保留，登录后可继续使用", "登录") { signIn.then {} }
+            say("登录已过期，草稿和计划均已保留", "登录") { signIn.then {} }
         }
         sync.onStranger = account::refresh
         // Its pictures may take long, and what another device wrote meanwhile is asked for after that.
@@ -333,9 +331,8 @@ class Pocket(val context: App) {
         listOfNotNull(
             "notifications".takeIf { notices.allowed }, "exact".takeIf { alarms.exact },
             "battery".takeIf { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) },
-            "hearing.${hearing.name.lowercase()}", "mail".takeIf { mailToo }, "alarm_clock".takeIf { asAlarmClock }, "again".takeIf { again > 0 }, "insists".takeIf { insists },
-            "stays".takeIf { stays }, "by_calendar".takeIf { byCalendar }, "calendar".takeIf { calendar }, "on_lock".takeIf { showOnLock }, "updates".takeIf { looksForUpdates },
-            "theme.${theme.name.lowercase()}", "wallpaper".takeIf { wallpaper }, "large".takeIf { textScale > 1f }, "by_floor".takeIf { byFloor },
+            "hearing.${hearing.name.lowercase()}", "alarm_clock".takeIf { asAlarmClock }, "unseen.${unseen.name.lowercase()}", "quiet".takeIf { quiet }, "calendar".takeIf { calendar },
+            "theme.${theme.name.lowercase()}", "large".takeIf { textScale > 1f }, "by_floor".takeIf { byFloor },
         ) + muted.map { "muted.${it.id}" } + hidden.map { "hidden.${it.name.lowercase()}" }
     }
 
