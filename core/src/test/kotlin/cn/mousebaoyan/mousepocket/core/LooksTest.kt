@@ -35,4 +35,13 @@ class LooksTest {
         val own = Regex("""import androidx\.compose\.(?:foundation\.(?:clickable|combinedClickable|selection\.\w+)|material3\.(?:ripple|\w*Button))\b""")
         assertEquals(listOf("Press.kt"), sources.filter { own.containsMatchIn(it.readText()) }.map { it.name })
     }
+
+    /** Android 16 puts a notification without a group in one of its own making, and lets it make no sound (docs/reminders.md §2). */
+    @Test
+    fun `every notification that may make a sound is in a group`() {
+        val made = Regex("""NotificationCompat\.Builder\(context, (?:Kind\.\w+|kind)\.id\)""")
+        val chains = sources.flatMap { file -> file.readText().let { code -> made.findAll(code).map { code.substring(it.range.first).substringBefore(".build()") } } }
+        assertEquals(4, chains.size)
+        assertEquals(emptyList<String>(), chains.filter { "setGroup(" !in it && "setSilent(true)" !in it })
+    }
 }

@@ -21,7 +21,6 @@ import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.R
 import cn.mousebaoyan.mousepocket.core.ClockMessage
-import cn.mousebaoyan.mousepocket.core.DEADLINE
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Moment
 import cn.mousebaoyan.mousepocket.core.Notification
@@ -38,6 +37,7 @@ import cn.mousebaoyan.mousepocket.core.said
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.timeLeft
 import cn.mousebaoyan.mousepocket.core.told
+import cn.mousebaoyan.mousepocket.core.unix
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Unseen
 import cn.mousebaoyan.mousepocket.data.Write
@@ -83,6 +83,9 @@ fun Planned.kindOf(moment: Moment?): Kind = if (moment?.isDeadline ?: (stage == 
 
 private const val GROUP = "news"
 
+/** The hour the night begins at. */
+private const val NIGHT = 23
+
 /** Everything the app puts in the notification shade (docs/reminders.md §2). */
 class Notices(private val pocket: Pocket) {
     private val context = pocket.context
@@ -122,11 +125,14 @@ class Notices(private val pocket: Pocket) {
     }
 
     /** At night nothing makes a sound, but for what closes before the day is out. */
-    private fun quiet(): Boolean = pocket.choices.now.quiet && now().beijing().hour.let { it >= 23 || it < 8 }
+    private fun quiet(): Boolean = pocket.choices.now.quiet && now().beijing().hour.let { it >= NIGHT || it < 8 }
+
+    private fun hushed(moment: Moment?): Boolean = quiet() && (moment == null || moment.at - now() > 12 * 3600)
 
     /** On a locked screen that shows no more than it has to, only what kind of thing it is. */
     private fun builder(kind: Kind, title: String, text: String): NotificationCompat.Builder {
-        fun plain(title: String, text: String) = NotificationCompat.Builder(context, kind.id)
+        // In a group, or Android 16 puts it in one with whatever else has none, and lets it make no sound.
+        fun plain(title: String, text: String) = NotificationCompat.Builder(context, kind.id).setGroup(kind.id)
             .setSmallIcon(R.drawable.notify).setColor(0xFF2B7A6B.toInt()).setContentTitle(title).setContentText(text).setAutoCancel(true)
         return plain(title, text).setPublicVersion(plain("鼠兜", kind.locked).build())
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -185,37 +191,67 @@ class Notices(private val pocket: Pocket) {
         }
     }
 
-    /** What was told of a program is taken back once that is done with, or the program is out of the plan. */
+    /**
+     * What was told of a program is taken back once that is done with, the program is out of the plan or nobody wants to
+     * be told, and told anew where the deadline has moved. What can't be swiped away or rings on goes on doing so only as
+     * long as that is what it should do.
+     */
     fun settleDue(plan: Map<Int, Planned>) {
-        for (shown in manager.activeNotifications) {
-            val id = shown.tag?.takeIf { it.startsWith(DUE) }?.removePrefix(DUE)?.toInt() ?: continue
+        val unseen = pocket.choices.now.unseen
+        for ((id, shown) in dues()) {
             val planned = plan[id]
-            if (planned == null || planned.stage.done || shown.notification.extras.getString(ABOUT) == DEADLINE && planned.stage != Stage.WANT) cancelDue(id)
+            val ahead = planned?.deadline?.takeIf { it.over > now() }
+            val kind = Kind.entries.first { it.id == shown.channelId }
+            val moved = shown.extras.containsKey(CLOSES) && shown.extras.getLong(CLOSES) != planned?.closes
+            if (planned == null || planned.stage.done || !shows(kind) || kind == Kind.DEADLINE && planned.stage != Stage.WANT || moved && ahead == null) cancelDue(id)
+            else if (moved || shown.has(STAYS) && unseen == Unseen.ONCE || shown.has(RINGS_ON) && (unseen != Unseen.ON || hushed(ahead))) {
+                // Only changed, it would go on ringing: the system stops the sound of what is taken away.
+                cancelDue(id)
+                due(planned, ahead, anew = true)
+            }
         }
+    }
+
+    /** When applying is over, as the notice says now; 0 where it doesn't. */
+    private val Planned.closes get() = deadline?.over ?: 0L
+
+    private fun dues() = manager.activeNotifications.mapNotNull { shown -> shown.tag?.takeIf { it.startsWith(DUE) }?.let { it.removePrefix(DUE).toInt() to shown.notification } }
+
+    private fun android.app.Notification.has(flag: Int) = flags and flag != 0
+
+    /** When what rings on is to stop for the night; [rang], something has only just begun to. */
+    fun nightfall(now: Long, rang: Boolean): Long? {
+        val choices = pocket.choices.now
+        if (!choices.quiet || choices.unseen != Unseen.ON || !rang && dues().none { (_, shown) -> shown.has(RINGS_ON) }) return null
+        val tonight = now.beijingDay().atTime(NIGHT, 0).unix()
+        return if (tonight > now) tonight else tonight + 86_400
     }
 
     fun cancelDue(program: Int) = cancel("$DUE$program")
 
-    /** Whether it was told of. */
-    fun due(planned: Planned, moment: Moment?): Boolean {
+    /** Whether it was told of. [anew], it was up already, and only changes how it is there. */
+    fun due(planned: Planned, moment: Moment?, anew: Boolean = false): Boolean {
         val program = planned.program
         val kind = planned.kindOf(moment)
         val applying = kind == Kind.DEADLINE
         if (!shows(kind)) return false
         val tag = "$DUE${program.id}"
-        val left = moment?.let { it.at - now() }
         val (title, text) = told(planned, moment, now())
         val unseen = pocket.choices.now.unseen
-        val silent = quiet() && (left == null || left > 12 * 3600)
+        val silent = anew || hushed(moment)
+        val stays = applying && unseen != Unseen.ONCE
         val built = builder(kind, title, text).setContentIntent(open("${BuildConfig.CLOCK}/programs/${program.id}"))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSilent(silent).setOngoing(applying && unseen != Unseen.ONCE).addExtras(Bundle().apply { putString(ABOUT, moment?.key) })
+            .setSilent(silent).setOngoing(stays)
+        // It can't be swiped away, so once the time is over it goes by itself.
+        if (stays && moment != null) built.setTimeoutAfter((moment.over - now()) * 1000)
         if (applying) {
+            built.addExtras(Bundle().apply { putLong(CLOSES, planned.closes) })
             if (planned.detail?.applyUrl != null) built.addAction(0, "前往报名", open("${BuildConfig.CLOCK}/programs/${program.id}#$APPLY"))
             built.addAction(0, "已报名", act("applied", tag, "program" to "${program.id}"))
             if (moment != null) built.addAction(0, "稍后提醒", LaterActivity.intent(context, program.id, tag))
         }
-        show(tag, built.build().apply { if (applying && unseen == Unseen.ON && !silent) flags = flags or android.app.Notification.FLAG_INSISTENT })
+        show(tag, built.build().apply { if (applying && unseen == Unseen.ON && !silent) flags = flags or RINGS_ON })
         return true
     }
 
@@ -429,8 +465,10 @@ class Notices(private val pocket: Pocket) {
         private const val SUMMARY = "group"
         private const val THREAD = "thread "
         private const val DUE = "due "
-        /** The key of the moment one was about. */
-        private const val ABOUT = "about"
+        /** [closes] as it was then. */
+        private const val CLOSES = "closes"
+        private const val STAYS = android.app.Notification.FLAG_ONGOING_EVENT
+        private const val RINGS_ON = android.app.Notification.FLAG_INSISTENT
         /** The IDs of what one for a thread is made of. */
         private const val ITEMS = "items"
         private val TALK = setOf("reply", "thread_reply", "mention", "watching", "boost")

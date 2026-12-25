@@ -220,7 +220,7 @@ private fun Reminders() {
             pocket.hear()
         }
         if (standing) Go("隐藏「后台连接」通知", { context.openNotificationSettings(Kind.LIVE) }, about = "不影响接收消息和提醒", to = To.OUT)
-        Toggle("夜间静音", "23 点至 8 点，即将截止的除外", choices.quiet) { pocket.choices.change { copy(quiet = it) } }
+        Toggle("夜间静音", "23 点至 8 点，即将截止的除外", choices.quiet) { pocket.choices.change { copy(quiet = it) }; pocket.hear() }
     }
     val mine = settings?.value
     val clock = emails?.value
@@ -348,7 +348,7 @@ private fun Privacy() {
         if (mine.proxy_optional) Toggle("允许把我在群里的提问和回答整理到论坛", "由鼬鼬bot 整理，署你的名字", mine.allow_proxy) { on -> pocket.scope.launch { pocket.setForum(json("allow_proxy" to on)) { copy(allow_proxy = on) } } }
     }
     if (mine.usage_optional) Card { Toggle("帮助改进鼠兜", "仅发送使用情况，不含个人内容", choices.tellsUsage, onChange = pocket::tellUsage) }
-    else Remark("鼠兜会发送使用情况用于改进，不含个人内容")
+    else if (choices.tellsUsage) Remark("鼠兜会发送使用情况用于改进，不含个人内容")
 }
 
 @Composable

@@ -133,7 +133,7 @@ private fun Times(planned: Planned, moment: Moment) {
     }
     for (one in added) if (one.at !in usual) Added(one, planned)
     TextAction("其他时间", { adding = true })
-    if (adding) WhenPicker({ adding = false }, minOf(now + 86_400, moment.at), before = moment) { at ->
+    if (adding) WhenPicker({ adding = false }, minOf(now + 86_400, moment.at - 1), before = moment) { at ->
         adding = false
         pocket.scope.launch { pocket.alarms.add(ExtraAlarm(id, at, moment.key)) }
     }

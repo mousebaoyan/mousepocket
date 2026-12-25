@@ -120,7 +120,7 @@ class Alarms(private val pocket: Pocket) {
             for (id in rang) asked[id]?.minOf { it.at }?.takeIf { it > started }?.let { pocket.usage.took("reminder", now - it) }
         }
         saved.edit { putLong("rang", now) }
-        if (ids.isNotEmpty()) call(next(now))
+        if (ids.isNotEmpty()) call(next(now, rang = true))
         // A phone that was off held nothing back.
         if (pocket.notices.allowed && asked.values.any { alarms -> alarms.any { it.at > started && now - it.at > LATE } }) pocket.choices.change { copy(rangLate = true) }
     }
@@ -136,8 +136,8 @@ class Alarms(private val pocket: Pocket) {
         if (waited) set()
     }
 
-    /** When the next one rings. */
-    private suspend fun next(now: Long): Long? = listOfNotNull(all(now).firstOrNull()?.at, echoes.minOfOrNull { it.at }).minOrNull()
+    /** When the next one rings, or what rings on stops for the night. */
+    private suspend fun next(now: Long, rang: Boolean = false): Long? = listOfNotNull(all(now).firstOrNull()?.at, echoes.minOfOrNull { it.at }, pocket.notices.nightfall(now, rang)).minOrNull()
 
     private var called: Long? = null
 
