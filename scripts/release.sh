@@ -43,7 +43,10 @@ gh release create "v$version" "${files[@]}" --repo "$REPO" --target "$commit" --
 echo "传到 AtomGit"
 # The token by a file descriptor, not in the arguments others see.
 atomgit() { curl -fsS --retry 3 -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"; }
-git push --quiet "$ATOMGIT.git" "$commit:refs/heads/main" "$commit:refs/tags/v$version"
+# git asks for the same token: this Mac's own helper may hold another repository's.
+login='!f() { printf "username=JunieXD\npassword=%s\n" "$(security find-generic-password -s mousebaoyan-atomgit -w)"; }; f'
+git -c credential.https://atomgit.com.helper= -c credential.https://atomgit.com.helper="$login" \
+  push --quiet "$ATOMGIT.git" "$commit:refs/heads/main" "$commit:refs/tags/v$version"
 if ! curl -fs -o /dev/null "$ATOMGIT_API/releases/v$version"; then
   atomgit -X POST -H 'Content-Type: application/json' "$ATOMGIT_API/releases" \
     -d "$(jq -n --arg tag "v$version" --arg name "鼠兜 $version" --arg body "$body" '{tag_name: $tag, name: $name, body: $body}')" >/dev/null
