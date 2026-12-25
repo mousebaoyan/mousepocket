@@ -113,7 +113,8 @@ private fun codeOf(element: Element): Block.Code {
 }
 
 private fun itemOf(element: Element): Item {
-    val box = element.selectFirst("input[type=checkbox]")
+    // The item's own, which the forum marks, and not one of a list inside it.
+    val box = if (element.hasClass("task")) element.selectFirst("input") else null
     val checked = box?.hasAttr("checked")
     box?.remove()
     return Item(blocksOf(element), checked)

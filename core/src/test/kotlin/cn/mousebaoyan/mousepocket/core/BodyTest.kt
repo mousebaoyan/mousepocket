@@ -75,6 +75,13 @@ class BodyTest {
     }
 
     @Test
+    fun `a box belongs to the item it stands in, not to the one around it`() {
+        val list = parse("""<ul><li>材料<ul><li class="task"><input type="checkbox" disabled checked> 成绩单</li></ul></li></ul>""").single() as Block.Items
+        val inside = Item(listOf(Block.Paragraph(Rich("成绩单"))), checked = true)
+        assertEquals(listOf(Item(listOf(Block.Paragraph(Rich("材料")), Block.Items(listOf(inside), null)))), list.items)
+    }
+
+    @Test
     fun `a callout has its title, and folds when it is a details`() {
         val open = parse("""<div class="callout callout-warning"><p class="callout-title">注意</p><p>别忘了</p></div>""")
         assertEquals(listOf(Block.Callout("warning", Rich("注意"), listOf(Block.Paragraph(Rich("别忘了"))), folds = false, open = false)), open)
