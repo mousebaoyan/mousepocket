@@ -53,8 +53,12 @@ if ! curl -fs -o /dev/null "$ATOMGIT_API/releases/v$version"; then
   atomgit -X POST -H 'Content-Type: application/json' "$ATOMGIT_API/releases" \
     -d "$(jq -n --arg tag "v$version" --arg name "鼠兜 $version" --arg body "$body" '{tag_name: $tag, name: $name, body: $body}')" >/dev/null
 fi
-# Each to the address AtomGit gives for it, with the headers it gives; again, one replaces the other.
+# Each to the address AtomGit gives for it, with the headers it gives. One of the same name from an earlier run has to go first:
+# it would stay the one that is downloaded.
 for file in "${files[@]}"; do
+  for id in $(atomgit "$ATOMGIT_API/releases/v$version" | jq -r --arg name "${file##*/}" '.assets[] | select(.type != "source" and .name == $name) | .id'); do
+    atomgit -X DELETE -o /dev/null "$ATOMGIT_API/releases/v$version/attach_files/$id"
+  done
   upload=$(atomgit "$ATOMGIT_API/releases/v$version/upload_url?file_name=${file##*/}")
   curl -fsS --retry 3 -X PUT -H @<(jq -r '.headers | to_entries[] | "\(.key): \(.value)"' <<<"$upload") --upload-file "$file" "$(jq -r .url <<<"$upload")" >/dev/null
 done

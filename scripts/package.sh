@@ -40,10 +40,16 @@ if [[ $signer != "$SIGNER" ]]; then
   echo "签名不对：安装包是 ${signer}，应当是 $SIGNER" >&2
   exit 1
 fi
-# The changelog of the last ten versions; as plain lists by code too, which is what those up to 0.1.4 read.
+# The changelog of the last ten versions, and for those up to 0.1.4, which read `notes`, a few lines on what leaving them
+# changes: the sheet they show it on doesn't scroll, and more would push its button off the screen.
 log=$(awk '/^## / && ++n > 10 {exit} n' CHANGELOG.md)
-awk '/^## / {v = $2} /^- / {print v "\t" substr($0, 3)}' <<<"$log" | jq -Rn \
-  --argjson code "$code" --arg version "$version" --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" --argjson oldest "$OLDEST" --arg log "$log" '
-  [inputs / "\t"] | reduce .[] as [$v, $text] ([]; if .[-1].version == $v then .[-1].changes += [$text] else . + [{version: $v, changes: [$text]}] end)
-  | to_entries | map({code: ($code - .key)} + .value) | {code: $code, version: $version, file: $file, size: $size, oldest: $oldest, log: $log, notes: .}' > build/release/latest.json
+jq -n --argjson code "$code" --arg version "$version" --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" --argjson oldest "$OLDEST" --arg log "$log" '
+  {code: $code, version: $version, file: $file, size: $size, oldest: $oldest, log: $log, notes: [{code: $code, version: $version, changes: [
+    "修复安卓 16 上，通知栏中留有提醒时，新提醒静音的问题",
+    "截止提醒未处理时，可以每 30 分钟再次提醒，或持续响铃",
+    "回复的时间显示在楼层号旁，点击回复查看具体时间",
+    "移除桌面小组件、每日话题提醒、定时检查消息和跟随壁纸配色",
+    "发送使用情况，用于改进鼠兜，不含个人内容",
+    "安装包减小一半"
+  ]}]}' > build/release/latest.json
 echo "打好了：build/release/$file，$(jq .size build/release/latest.json) 字节"
