@@ -12,4 +12,4 @@
 
 ## 许可
 
-代码按 [MIT](LICENSE) 开源。安装包里还有这些开源项目：Kotlin、kotlinx 的几个库、AndroidX、OkHttp、Coil、ZXing（都是 [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)），jsoup（[MIT](https://jsoup.org/license)，© Jonathan Hedley）。
+代码按 [MIT](LICENSE) 开源。安装包里还有这些开源项目：Kotlin、kotlinx 的几个库、AndroidX、OkHttp、Coil、ZXing（都是 [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)）。

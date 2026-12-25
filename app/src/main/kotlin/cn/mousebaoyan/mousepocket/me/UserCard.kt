@@ -36,6 +36,7 @@ import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.CARD
+import cn.mousebaoyan.mousepocket.ui.Drawing
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
@@ -100,7 +101,7 @@ fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: Stri
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(64.dp)) {
                         Avatar(user?.display_name ?: name, if (user != null) user.avatar_url else avatar, id, 64.dp)
-                        user?.frame?.let { AsyncImage("file:///android_asset/frames/${it.key}.svg", null, Modifier.requiredSize(64.dp * 1.24f)) }
+                        user?.frame?.let { Drawing("frames/${it.key}.svg", Modifier.requiredSize(64.dp * 1.24f)) }
                     }
                     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                         Said(user?.display_name ?: name, Type.title, lines = 2)

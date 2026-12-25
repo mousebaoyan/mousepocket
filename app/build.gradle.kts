@@ -15,8 +15,6 @@ android {
         versionCode = 5
         versionName = "0.1.4"
         androidResources { localeFilters += "zh-rCN" }
-        // All there are but 32-bit x86, which nothing with Android 10 has.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     signingConfigs {
@@ -81,6 +79,8 @@ android {
     packaging {
         // Each update is fetched whole: two fifths less that way, for nothing slower (docs/design.md §13).
         dex { useLegacyPackaging = true }
+        // For walking along a path piece by piece before Android 14, which nothing here does (proguard-rules.pro sees to it).
+        jniLibs { excludes += "**/libandroidx.graphics.path.so" }
         // What only Kotlin's reflection and its debugger would read, and licences README names.
         resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1,androidx/**,versions/**,*.version}", "/kotlin/**", "/DebugProbesKt.bin") }
     }
@@ -155,6 +155,5 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.okhttp)
     implementation(libs.coil.gif)
-    implementation(libs.coil.svg)
     implementation(libs.zxing)
 }

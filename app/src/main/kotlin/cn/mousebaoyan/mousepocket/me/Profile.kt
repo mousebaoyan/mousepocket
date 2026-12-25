@@ -58,6 +58,7 @@ import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.CARD
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Chip
+import cn.mousebaoyan.mousepocket.ui.Drawing
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Go
@@ -134,7 +135,7 @@ fun ProfileBody() {
     Card(title = "头像框") {
         Tiles(listOf<String?>(null) + mine.unlocked.frames.filter { it in FRAMES }, mine.frame, { FRAMES[it] ?: "无" }, { key -> change(json("frame" to key), { copy(frame = key) }) { copy(frame = key?.let { Frame(it) }) } }) { key ->
             Avatar(shown.display_name, shown.avatar_url, id, 42.dp)
-            if (key != null) AsyncImage("file:///android_asset/frames/$key.svg", null, Modifier.requiredSize(42.dp * 1.24f))
+            if (key != null) Drawing("frames/$key.svg", Modifier.requiredSize(42.dp * 1.24f))
         }
     }
     Words("等级提升后可使用更多背景和头像框", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), Type.small, colors.soft)

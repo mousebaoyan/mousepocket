@@ -40,7 +40,7 @@
 | `scripts/release.sh` | 发布：检查、打包，传到 GitHub 和 AtomGit。只在维护者要求时运行 |
 | `scripts/retrace.sh <版本> < 位置.txt` | 把闪退的位置还原成源码里的名字（总体设计 §11） |
 | `node scripts/looks.mjs` | 鼠洞改了头像框或背景以后，重新导出 App 里的那一份 |
-| `scripts/bundle.sh` | 发布前把安装包里带的校徽和官网的内容换成线上最新的 |
+| `scripts/bundle.sh` | 发布前把安装包里带的校徽和官网的内容换成线上最新的；要旁边有鼠洞的仓库，用它的图片库 |
 
 开发用的包只连 `localhost`：鼠洞在 5183，鼠钟在 5184，官网在 4321。手机或模拟器用 `adb reverse tcp:5183 tcp:5183` 这样连到电脑上，另外两个端口也一样。
 

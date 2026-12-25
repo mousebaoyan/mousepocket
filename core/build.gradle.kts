@@ -22,7 +22,6 @@ dependencies {
     api(libs.okhttp)
     implementation(libs.okhttp.coroutines)
     implementation(libs.okhttp.sse)
-    implementation(libs.jsoup)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)

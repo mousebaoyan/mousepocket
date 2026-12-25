@@ -9,4 +9,3 @@ HSPLandroidx/navigationevent/**->**(**)**
 HSPLokhttp3/**->**(**)**
 HSPLokio/**->**(**)**
 HSPLcoil3/**->**(**)**
-HSPLorg/jsoup/**->**(**)**

@@ -27,10 +27,14 @@ export MOUSEPOCKET_KEYSTORE_PASSWORD MOUSEPOCKET_KEYSTORE=$HOME/.config/mousepoc
 file=mousepocket-$version.apk
 rm -rf build/release
 mkdir -p build/release
-cp app/build/outputs/apk/release/app-release.apk "build/release/$file"
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+# Gradle packs it quickly; packed again with more care it is a thirtieth smaller, and has to be signed anew.
+"$tools/zipalign" -f -z 4 app/build/outputs/apk/release/app-release.apk build/packed.apk
+"$tools/apksigner" -J-enable-native-access=ALL-UNNAMED sign --ks "$MOUSEPOCKET_KEYSTORE" --ks-key-alias mousepocket \
+  --ks-pass env:MOUSEPOCKET_KEYSTORE_PASSWORD --key-pass env:MOUSEPOCKET_KEYSTORE_PASSWORD \
+  --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out "build/release/$file" build/packed.apk
 # What scripts/retrace.sh reads a crash of this version with.
 gzip -9c app/build/outputs/mapping/release/mapping.txt > build/mapping.txt.gz
-tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 signer=$("$tools/apksigner" -J-enable-native-access=ALL-UNNAMED verify --print-certs "build/release/$file" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
 if [[ $signer != "$SIGNER" ]]; then
   echo "签名不对：安装包是 ${signer}，应当是 $SIGNER" >&2

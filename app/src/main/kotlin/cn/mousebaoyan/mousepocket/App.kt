@@ -57,7 +57,6 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import coil3.svg.SvgDecoder
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -123,7 +122,6 @@ class App : Application(), SingletonImageLoader.Factory {
         .components {
             add(OkHttpNetworkFetcherFactory(callFactory = { pocket.client }))
             add(AnimatedImageDecoder.Factory())
-            add(SvgDecoder.Factory())
         }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images").toOkioPath()).maxSizeBytes(200L * 1024 * 1024).build() }
         .build()

@@ -33,6 +33,18 @@ class BodyTest {
     }
 
     @Test
+    fun `a footnote's number is raised and goes nowhere, and its way back isn't shown`() {
+        assertEquals(Rich("见注[1]", listOf(Span(2, 5, Style.Raised))), rich("""见注<sup class="footnote-ref"><a href="#fn-1" id="fnref-1">[1]</a></sup>"""))
+        assertEquals("往年名单", rich("""往年名单 <a href="#fnref-1" class="footnote-backref">↩</a>""").text.trim())
+    }
+
+    @Test
+    fun `a table's cells have no empty lines at their ends`() {
+        val table = parse("<table><tbody><tr><td><p>第一组</p><p><br></p></td><td> <strong>8:30</strong><br></td></tr></tbody></table>")
+        assertEquals(listOf(Block.Table(listOf(listOf(Rich("第一组"), Rich("8:30", listOf(Span(0, 4, Style.Bold))))))), table)
+    }
+
+    @Test
     fun `an image among words stands on a line of its own`() {
         val image = """<a href="/uploads/ab/x.webp"><img src="/uploads/ab/x-960.webp" alt="成绩单" width="960" height="540" loading="lazy"></a>"""
         assertEquals(

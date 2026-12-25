@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Brings up to date what the package carries of the sites, so that it shows at once and without a network
 # (docs/design.md §11): the schools' emblems from 鼠钟, and what there is to read on the main site. All of it or nothing.
+# Needs a checkout of 鼠洞 beside this one, for scripts/logos.mjs.
 set -euo pipefail
 cd "$(dirname "$0")/../app/src/main/assets"
+root=../../../..
 CLOCK=https://ddl.mousebaoyan.cn
 HOME_SITE=https://mousebaoyan.cn
 
@@ -32,10 +34,9 @@ for name in $names; do
     continue
   fi
   get "$CLOCK/api/v1/schools/${name%-*}/logo?v=${name#*-}" "$new/logos/$name.webp"
+  # One that is no picture stops it here.
+  node "$root/scripts/logos.mjs" "$root/../mousehole" "$new/logos/$name.webp"
   sleep 0.3
-done
-for logo in "$new"/logos/*; do
-  [[ $(head -c 12 "$logo" | tail -c 4) == WEBP ]] || { echo "校徽 $(basename "$logo") 不是图片" >&2; exit 1; }
 done
 
 /bin/rm -rf home logos

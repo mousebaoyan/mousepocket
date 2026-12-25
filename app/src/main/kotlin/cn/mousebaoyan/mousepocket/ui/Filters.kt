@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.data.now
-import java.time.LocalDate
 
 /** What a list is narrowed by, in a line over it that goes on to the right where there is no room. */
 @Composable
@@ -76,32 +70,4 @@ fun PeriodChips(period: Period, onPick: (Period) -> Unit) {
         Chip(if (period.from == null) "自定义时间段" else period.label(year), period.from != null, { picking = true })
     }
     if (picking) DaysPicker(period, { picking = false }) { picking = false; onPick(it) }
-}
-
-private const val DAY = 86_400_000L
-
-/** From one day to another, none of them still to come; one alone is both. */
-@Composable
-fun DaysPicker(before: Period, onClose: () -> Unit, onPick: (Period) -> Unit) {
-    val today = remember { now().beijingDay() }
-    fun at(day: String?) = day?.let { LocalDate.parse(it).toEpochDay() * DAY }
-    val state = rememberDateRangePickerState(
-        at(before.from), at(before.to), today.toEpochDay() * DAY, yearRange = 2024..today.year,
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis / DAY <= today.toEpochDay()
-            override fun isSelectableYear(year: Int) = year <= today.year
-        },
-    )
-    fun day(millis: Long?) = millis?.let { "${LocalDate.ofEpochDay(it / DAY)}" }
-    val from = day(state.selectedStartDateMillis)
-    val picked = from?.let { Period(from = it, to = day(state.selectedEndDateMillis) ?: it) }
-    DatePickerDialog(
-        onClose, { Say("确定", { picked?.let(onPick) }, enabled = picked != null) }, dismissButton = { Say("取消", onClose, colors.soft) },
-        colors = DatePickerDefaults.colors(containerColor = colors.paper),
-    ) {
-        DateRangePicker(
-            state, Modifier.weight(1f), title = null, showModeToggle = false, colors = DatePickerDefaults.colors(containerColor = colors.paper),
-            headline = { Words(picked?.label(today.year) ?: "请选择开始和结束日期", Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 12.dp), Type.title) },
-        )
-    }
 }

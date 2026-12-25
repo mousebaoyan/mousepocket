@@ -8,15 +8,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,17 +42,16 @@ import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
-import cn.mousebaoyan.mousepocket.ui.Say
 import cn.mousebaoyan.mousepocket.ui.Sheet
 import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.WhenPicker
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.toggleable
-import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
@@ -173,37 +165,6 @@ fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true, p
         Switch(
             on, null, Modifier.heightIn(min = 48.dp), enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = colors.teal, checkedThumbColor = colors.paper, uncheckedTrackColor = colors.bubble, uncheckedThumbColor = colors.soft, uncheckedBorderColor = colors.edge),
-        )
-    }
-}
-
-/** A day, then a time of it, in Beijing's; to tell of something, one [before] it is over. */
-@Composable
-fun WhenPicker(onClose: () -> Unit, start: Long = now() + 86_400, hour: Int = 9, before: Moment? = null, onPick: (Long) -> Unit) {
-    var day by remember { mutableStateOf<LocalDate?>(null) }
-    // The picker counts days in UTC.
-    val dates = rememberDatePickerState(start.beijingDay().toEpochDay() * 86_400_000, selectableDates = object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long) = LocalDate.ofEpochDay(utcTimeMillis / 86_400_000).let { it >= now().beijingDay() && (before == null || it <= before.day) }
-    })
-    val picked = day
-    if (picked == null) DatePickerDialog(
-        onClose, { Say("下一步", { day = dates.selectedDateMillis?.let { LocalDate.ofEpochDay(it / 86_400_000) } }) },
-        dismissButton = { Say("取消", onClose, colors.soft) },
-    ) { DatePicker(dates) }
-    else {
-        val time = rememberTimePickerState(hour, 0, is24Hour = true)
-        val at = picked.atTime(time.hour, time.minute).unix()
-        val wrong = if (at <= now()) "该时间已过" else if (before != null && at >= before.over) "请选择 ${before.text(now().beijingDay().year)} 之前的时间" else null
-        AlertDialog(
-            onClose, { Say("确定", { onPick(at) }, enabled = wrong == null) },
-            dismissButton = { Say("更改日期", { day = null }, colors.soft) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TimePicker(time)
-                    Words(wrong.orEmpty(), style = Type.small, color = colors.clay)
-                }
-            },
-            containerColor = colors.paper,
         )
     }
 }
