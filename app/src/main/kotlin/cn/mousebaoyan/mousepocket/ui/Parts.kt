@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -80,7 +81,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.Writer
@@ -476,9 +479,21 @@ fun Blank(text: String, modifier: Modifier = Modifier, action: String? = null, o
     }
 }
 
-/** Grey shapes where the words will be, the first time a page has nothing kept. */
+/**
+ * Grey shapes where the words will be, the first time a page has nothing kept. How long someone looks at them until
+ * the words come is how long that page kept them waiting; [failed] says that something else came.
+ */
 @Composable
-fun Loading(modifier: Modifier = Modifier, rows: Int = 7) {
+fun Loading(modifier: Modifier = Modifier, rows: Int = 7, failed: () -> Boolean = { false }) {
+    val usage = LocalContext.current.pocket.usage
+    val navigator = LocalNavigator.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LifecycleResumeEffect(Unit) {
+        val page = navigator.here.page
+        val since = SystemClock.elapsedRealtime()
+        // Not of someone who went elsewhere meanwhile.
+        onPauseOrDispose { if (lifecycle.currentState == Lifecycle.State.RESUMED && navigator.here.page == page && !failed()) usage.took("wait.${navigator.here.kind}", SystemClock.elapsedRealtime() - since) }
+    }
     Column(modifier.fillMaxWidth().semantics { contentDescription = "正在加载" }.padding(EDGE), Arrangement.spacedBy(26.dp)) {
         repeat(rows) { row ->
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

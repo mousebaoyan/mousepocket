@@ -21,6 +21,7 @@ class ActionReceiver : BroadcastReceiver() {
         val thread = intent.getStringExtra("thread")?.toInt()
         val floor = intent.getStringExtra("floor")?.toInt()
         work(context) {
+            intent.action?.let { usage.count("notice.$it") }
             when (intent.action) {
                 "applied" -> if (program != null) {
                     plans.of(program)?.let { plans.set(it.program, Stage.APPLIED) }

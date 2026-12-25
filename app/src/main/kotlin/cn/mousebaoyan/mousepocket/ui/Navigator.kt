@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.MainActivity
@@ -98,6 +99,37 @@ val Screen.page: Any get() = when (this) {
     else -> this
 }
 
+/** What kind of page it is, by its name in the tally of what is used (鼠洞's app/routes/admin/stats-app.tsx has them in words). */
+val Screen.kind: String get() = when (this) {
+    Screen.Today -> "today"
+    Screen.Forum -> "forum"
+    Screen.Schools -> "schools"
+    Screen.Me -> "me"
+    is Screen.Thread -> "thread"
+    is Screen.School -> "school"
+    is Screen.College -> "college"
+    is Screen.Program -> "program"
+    is Screen.User -> "user"
+    is Screen.Threads -> "threads"
+    is Screen.Search -> "search"
+    is Screen.Write -> "write"
+    is Screen.Preview -> "preview"
+    Screen.Inbox -> "inbox"
+    Screen.Drafts -> "drafts"
+    Screen.Follows -> "follows"
+    is Screen.Relations -> "relations"
+    is Screen.Settings -> "settings"
+    is Screen.Images -> "images"
+    is Screen.Library -> "library"
+    is Screen.Read -> "read"
+    Screen.Join -> "join"
+    is Screen.Badges -> "badges"
+    Screen.Coins -> "coins"
+    is Screen.Requests -> "requests"
+    is Screen.Snapshot -> "snapshot"
+    is Screen.Web -> "web"
+}
+
 fun Thread.screen(floor: Int? = null, reply: Boolean = false) = Screen.Thread(id, floor, reply, title, floor_count)
 
 enum class Shelf(val label: String) { STORIES("经验"), TALKS("直播"), TOOLS("资源"), CALENDAR("日历"), QUESTIONS("问答") }
@@ -117,11 +149,13 @@ class Navigator(
     private val stacks: Map<Tab, SnapshotStateList<Screen>>, private val tabState: MutableState<Tab>,
     /** The tab already open, picked once more: back to its top, or once there, fetched anew. */
     val again: MutableSharedFlow<Tab> = MutableSharedFlow(extraBufferCapacity = 1), private val beside: Boolean = false,
+    /** Told of each page someone goes to, and from which they do. */
+    private val onOpen: (from: Screen, to: Screen) -> Unit = { _, _ -> },
 ) {
     var tab by tabState
         private set
 
-    fun besideWhatItOpens() = Navigator(stacks, tabState, again, beside = true)
+    fun besideWhatItOpens() = Navigator(stacks, tabState, again, beside = true, onOpen)
 
     val stack get() = stacks.getValue(tab)
     fun stackOf(tab: Tab) = stacks.getValue(tab)
@@ -129,6 +163,7 @@ class Navigator(
 
     fun open(screen: Screen) {
         if (here.page == screen.page) return
+        onOpen(here, screen)
         if (beside && stack.size > 1) stack.removeRange(1, stack.size)
         // One further down comes up, rather than being there twice.
         else stack.indexOfLast { it.page == screen.page }.takeIf { it > 0 }?.let(stack::removeAt)
@@ -148,7 +183,10 @@ class Navigator(
 
     fun pick(to: Tab) {
         when {
-            to != tab -> tab = to
+            to != tab -> {
+                onOpen(here, stackOf(to).last())
+                tab = to
+            }
             stack.size > 1 -> stack.removeRange(1, stack.size)
             else -> again.tryEmit(tab)
         }
@@ -187,7 +225,8 @@ private val PAGES = Saver<SnapshotStateList<Screen>, String>(
 @Composable
 fun rememberNavigator(tab: MutableState<Tab>): Navigator {
     val stacks = Tab.entries.associateWith { key(it) { rememberSaveable(saver = PAGES) { mutableStateListOf(it.root) } } }
-    return remember { Navigator(stacks, tab) }
+    val usage = LocalContext.current.pocket.usage
+    return remember { Navigator(stacks, tab) { from, to -> usage.count("page.${to.kind}", "way.${from.kind}.${to.kind}") } }
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator") }

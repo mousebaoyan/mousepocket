@@ -129,6 +129,7 @@ class Listener(private val pocket: Pocket) {
                 }
             } catch (e: IOException) {
                 Journal.failed("line: closed", e)
+                if (connected.value) pocket.usage.count("line_closed")
             } catch (e: ApiException) {
                 Journal.say("line: refused, ${e.status}")
                 if (e.status == 401) return pocket.account.refresh()
@@ -203,13 +204,18 @@ class Listener(private val pocket: Pocket) {
     /** The watch: brings the service back when it was ended, and sees what was missed meanwhile. */
     suspend fun watched() {
         val ended = !standing.value
-        if (ended) Journal.say("service: was ended, starting it again")
-        if (ended) pocket.choices.change { copy(cutOff = cutOff + 1) }
+        pocket.usage.count("watch")
+        if (ended) {
+            Journal.say("service: was ended, starting it again")
+            pocket.usage.count("cut_off")
+            pocket.choices.change { copy(cutOff = cutOff + 1) }
+        }
         start()
         // The system gives a receiver a minute.
         withTimeoutOrNull(30_000) {
             if (ended) look() else if (!pocket.store.isFresh(Keys.plan, PLAN_FRESH)) awake { pocket.plans.refresh() }
         }
+        pocket.report()
         // The package may take longer, which the service standing leaves it time for.
         pocket.always.launch { pocket.updates.alone() }
     }
@@ -286,6 +292,7 @@ class SyncJob : JobService() {
                 val sent = pocket.sync.flush()
                 if (params.jobId == LOOK) {
                     pocket.listener.look()
+                    pocket.report().join()
                     pocket.updates.alone()
                 }
                 again = params.jobId == SEND && !sent

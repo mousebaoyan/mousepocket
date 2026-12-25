@@ -123,7 +123,7 @@ fun Unfetched(refresh: Refresh) {
     val error = refresh.error
     val pocket = LocalContext.current.pocket
     when {
-        error == null || refresh.busy -> Loading()
+        error == null || refresh.busy -> Loading { refresh.error != null }
         refresh.closed && !pocket.signIn.signedIn -> Blank(error, action = "登录", onAction = { pocket.signIn.then {} })
         else -> Blank(error, action = if (refresh.gone) null else "重试", onAction = refresh::go)
     }

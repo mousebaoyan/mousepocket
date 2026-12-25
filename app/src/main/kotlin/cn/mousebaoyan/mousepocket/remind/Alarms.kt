@@ -96,6 +96,7 @@ class Alarms(private val pocket: Pocket) {
     /** Sets the next one. What came due since the last that rang rings now, one for each program. */
     suspend fun set() = setting.withLock {
         val now = now()
+        val started = now - SystemClock.elapsedRealtime() / 1000
         plan().let { plan ->
             // What was done about meanwhile, here or elsewhere, has nothing more to say.
             val left = echoes.filter { echo -> plan.open(echo.programId)?.let { it.at > echo.at } == true }
@@ -124,11 +125,11 @@ class Alarms(private val pocket: Pocket) {
             for (id in still) pocket.notices.due(plan.getValue(id), plan.open(id))
             echoes = left.filter { echo -> plan.open(echo.programId)?.let { it.at > echo.at } == true }
             Journal.say("alarms: ${asked.size} due, ${rang.size} rang, ${still.size} once more, ${now - (asked.values.flatten().minOfOrNull { it.at } ?: now)} s late")
+            for (id in rang) asked[id]?.minOf { it.at }?.takeIf { it > started }?.let { pocket.usage.took("reminder", now - it) }
         }
         saved.edit { putLong("rang", now) }
         if (ids.isNotEmpty()) call(next(now))
         // A phone that was off held nothing back.
-        val started = now - SystemClock.elapsedRealtime() / 1000
         if (pocket.notices.allowed && !pocket.choices.now.byCalendar && asked.values.any { alarms -> alarms.any { it.at > started && now - it.at > LATE } }) pocket.choices.change { copy(rangLate = true) }
         val glance = LocalDateTime.of(now.beijingDay(), GLANCE).unix()
         if (last < glance && glance <= now && pocket.notices.shows(Kind.DAILY)) glance(now)
@@ -190,7 +191,10 @@ class Alarms(private val pocket: Pocket) {
 
     suspend fun turn(key: String, on: Boolean) = change { copy(off = if (on) off - key else off + key) }
 
-    suspend fun add(alarm: ExtraAlarm) = change { copy(extra = extra + alarm) }
+    suspend fun add(alarm: ExtraAlarm) {
+        pocket.usage.count("use.alarm")
+        change { copy(extra = extra + alarm) }
+    }
 
     suspend fun take(alarm: ExtraAlarm) = change { copy(extra = extra - alarm) }
 

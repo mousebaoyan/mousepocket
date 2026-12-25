@@ -41,6 +41,7 @@ import cn.mousebaoyan.mousepocket.core.told
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.ui.NOTIFIED
 import cn.mousebaoyan.mousepocket.ui.siteUrl
 import cn.mousebaoyan.mousepocket.update.Release
 import coil3.SingletonImageLoader
@@ -161,7 +162,7 @@ class Notices(private val pocket: Pocket) {
     /** Opens the app at an address of the sites', the way a link does. */
     fun open(address: String): PendingIntent = checkNotNull(
         PendingIntentCompat.getActivity(
-            context, 0, Intent(Intent.ACTION_VIEW, address.toUri(), context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false,
+            context, 0, Intent(Intent.ACTION_VIEW, address.toUri(), context, MainActivity::class.java).putExtra(NOTIFIED, true), PendingIntent.FLAG_UPDATE_CURRENT, false,
         ),
     )
 

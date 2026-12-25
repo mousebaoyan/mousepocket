@@ -72,9 +72,14 @@ private fun Planned.passed(asked: Unsettled): Moment? = when (asked) {
 /** So many of them, to be gone through one by one. */
 @Composable
 fun SettleCard(waiting: List<Pair<Planned, Unsettled>>) {
+    val pocket = LocalContext.current.pocket
     var going by remember { mutableStateOf(false) }
+    val go = {
+        pocket.usage.count("use.settle")
+        going = true
+    }
     Card {
-        Item("${waiting.size} 个项目待更新进度", onClick = { going = true }, about = "报名或活动时间已过", lead = { Lead(Icons.Flag, Tone.SUN) }) { Pill("逐项更新", { going = true }, look = Look.TONAL) }
+        Item("${waiting.size} 个项目待更新进度", onClick = go, about = "报名或活动时间已过", lead = { Lead(Icons.Flag, Tone.SUN) }) { Pill("逐项更新", go, look = Look.TONAL) }
     }
     if (going) SettleSheet(waiting) { going = false }
 }

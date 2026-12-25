@@ -28,6 +28,8 @@ file=mousepocket-$version.apk
 rm -rf build/release
 mkdir -p build/release
 cp app/build/outputs/apk/release/app-release.apk "build/release/$file"
+# What scripts/retrace.sh reads a crash of this version with.
+gzip -9c app/build/outputs/mapping/release/mapping.txt > build/mapping.txt.gz
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 signer=$("$tools/apksigner" -J-enable-native-access=ALL-UNNAMED verify --print-certs "build/release/$file" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
 if [[ $signer != "$SIGNER" ]]; then

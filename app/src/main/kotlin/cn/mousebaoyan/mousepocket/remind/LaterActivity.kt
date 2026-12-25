@@ -58,6 +58,7 @@ class LaterActivity : Speaking() {
             val plan by pocket.plans.plan.collectAsStateWithLifecycle()
             PocketTheme(choices.theme.isDark(), choices.wallpaper) {
                 LaterSheet(plan.find { it.program.id == id }, ::finish) { at ->
+                    pocket.usage.count("use.later")
                     pocket.scope.launch {
                         pocket.alarms.add(ExtraAlarm(id, at, DEADLINE))
                         pocket.alarms.seen(id)

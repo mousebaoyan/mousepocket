@@ -18,11 +18,15 @@ fun Context.copy(text: String) {
 }
 
 /** To another app, which the system asks for. */
-fun Context.share(text: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+fun Context.share(text: String) = share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))
 
 /** A picture among the phone's own. */
-fun Context.share(file: Uri, type: String = "image/png") =
-    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+fun Context.share(file: Uri, type: String = "image/png") = share(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+
+private fun Context.share(what: Intent) {
+    pocket.usage.count("use.share")
+    startActivity(Intent.createChooser(what, null))
+}
 
 @Composable
 fun rememberCopy(): (String) -> Unit {

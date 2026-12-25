@@ -435,13 +435,18 @@ private fun Privacy() {
     val pocket = LocalContext.current.pocket
     val settings by rememberKept(Keys.settings)
     val refresh = rememberRefresh(Unit) { pocket.refreshSettings() }
-    val mine = settings?.value ?: return Unfetched(refresh)
-    Card {
+    val choices by pocket.choices.flow.collectAsStateWithLifecycle()
+    val mine = settings?.value
+    if (mine == null) Unfetched(refresh) else Card {
         Toggle("我的内容仅成员可见", "访客将看不到你的帖子标题，以及你在公告中的回复", mine.hide_from_guests) { on -> pocket.scope.launch { pocket.setForum(json("hide_from_guests" to on)) { copy(hide_from_guests = on) } } }
         Toggle("公开我的点赞和关注列表", "其他成员可以查看你赞过的内容、关注和认可的人", mine.relations_public) { on -> pocket.scope.launch { pocket.setForum(json("relations_public" to on)) { copy(relations_public = on) } } }
         Toggle("允许把我在群里的提问和回答整理到论坛", "由鼬鼬bot 整理成帖子和回复，署你的名字，你可以随时编辑或删除", mine.allow_proxy) { on -> pocket.scope.launch { pocket.setForum(json("allow_proxy" to on)) { copy(allow_proxy = on) } } }
     }
-    Remark("鼠兜仅与鼠群的网站、GitHub 和 AtomGit 通信，不含统计、广告和推送 SDK。计划和备注仅自己可见")
+    Card { Toggle("发送使用数据", "便于发现问题和改进鼠兜，仅管理员可见，保留 90 天", choices.tellsUsage, onChange = pocket::tellUsage) }
+    Remark("使用数据包括：手机型号和应用版本，各页面和功能的使用次数，已开启的设置，加载用时，联网失败的原因，提醒是否准时，意外退出的代码位置")
+    Remark("不包括：浏览的帖子和学校，计划，搜索的内容，位置和联系人。关闭后，已发送的数据将被删除")
+    Remark("鼠洞的访问记录与使用网页时相同，保存访问日期、应用版本和手机型号，不受此项影响")
+    Remark("鼠兜仅与鼠群的网站、GitHub 和 AtomGit 通信，不含第三方的统计、广告和推送服务。计划和备注仅自己可见")
 }
 
 @Composable

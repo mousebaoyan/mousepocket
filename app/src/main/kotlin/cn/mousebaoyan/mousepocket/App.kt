@@ -3,7 +3,10 @@ package cn.mousebaoyan.mousepocket
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
@@ -16,6 +19,7 @@ import cn.mousebaoyan.mousepocket.data.Stay
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
 import cn.mousebaoyan.mousepocket.data.ThreadQuery
+import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.httpClient
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.Drafts
@@ -45,6 +49,7 @@ import cn.mousebaoyan.mousepocket.today.topicsOf
 import cn.mousebaoyan.mousepocket.ui.SignIn
 import cn.mousebaoyan.mousepocket.ui.arrive
 import cn.mousebaoyan.mousepocket.update.Updates
+import cn.mousebaoyan.mousepocket.usage.Usage
 import cn.mousebaoyan.mousepocket.web.forgetLent
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -53,6 +58,7 @@ import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -92,11 +98,15 @@ class App : Application(), SingletonImageLoader.Factory {
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var shown = 0
+            private var since = 0L
             override fun onActivityStarted(activity: Activity) { if (++shown == 1) seen(true) }
             override fun onActivityStopped(activity: Activity) { if (--shown == 0) seen(false) }
             private fun seen(on: Boolean) {
                 visible.value = on
                 Journal.say(if (on) "in front" else "out of sight")
+                val now = SystemClock.elapsedRealtime()
+                if (on) pocket.usage.count("opened") else pocket.usage.add("seconds", ((now - since) / 1000).toInt())
+                since = now
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
@@ -169,7 +179,13 @@ class Pocket(val context: App) {
     val choices = ChoiceStore(context)
     val store = Store(PhoneDb(context), always, since = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime / 1000)
     val sessions = Sessions(context)
-    val client = httpClient(sessions)
+
+    /** How the app does on this phone, for the forum's admins, as long as that is wanted. */
+    val usage: Usage = Usage(File(context.filesDir, "usage.json"), BuildConfig.VERSION_NAME, always) { choices.now.tellsUsage && account.me.value != null }
+    val client = httpClient(
+        sessions,
+        usage.watching(mapOf(BuildConfig.FORUM to "forum", BuildConfig.CLOCK to "clock", BuildConfig.HOME to "home")) { context.getSystemService(ConnectivityManager::class.java).activeNetwork != null },
+    )
     val forum = Site(BuildConfig.FORUM, "讨论", client)
     val clock = Site(BuildConfig.CLOCK, "院校", client)
 
@@ -224,9 +240,10 @@ class Pocket(val context: App) {
             notices.clock(news, store.get(Keys.plan)?.value.orEmpty().associateBy { it.program.id })
         }
         // Once the first page is up, which it isn't to wait for.
-        always.launch { context.visible.collect { if (it) always.launch { delay(2000); updates.opened() } } }
+        always.launch { context.visible.collect { if (it) always.launch { delay(2000); report(); updates.opened() } } }
         always.launch(Dispatchers.Main) { store.watch(Keys.me).map { it?.value?.id }.distinctUntilChanged().collect { signIn.know(it) } }
         account.onSignedIn = {
+            always.launch { usage.forget() }
             start()
             // The plan brings its reminders, whichever page this was done on.
             scope.launch { plans.refresh() }
@@ -234,6 +251,7 @@ class Pocket(val context: App) {
         account.onLeaving = { withContext(Dispatchers.Main) { papers.clear() } }
         account.onLeft = {
             always.launch(Dispatchers.Main) { signIn.leave() }
+            always.launch { usage.forget() }
             notices.clear()
             start()
             context.forgetLent()
@@ -298,6 +316,29 @@ class Pocket(val context: App) {
         choices.change { copy(muted = muted - kind) }
         if (!notices.allowed) guide.value = true else if (notices.held(kind) != null) context.openNotificationSettings(kind)
         hear()
+    }
+
+    /** Whether the forum is told how the app does here. Once it isn't to be, it forgets what it was told, too. */
+    fun tellUsage(on: Boolean) {
+        choices.change { copy(tellsUsage = on) }
+        if (!on) scope.launch {
+            usage.forget()
+            sync.act { send(Write(method = "DELETE", path = "/me/phone/days", slot = "usage")) }
+        }
+    }
+
+    /** Tells the forum so, a few times a day. */
+    fun report() = scope.launch { usage.tell(forum, switches()) }
+
+    /** Those that are on: the phone's that reminders hang on, and what was chosen in the app. */
+    private fun switches(): List<String> = with(choices.now) {
+        listOfNotNull(
+            "notifications".takeIf { notices.allowed }, "exact".takeIf { alarms.exact },
+            "battery".takeIf { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) },
+            "hearing.${hearing.name.lowercase()}", "mail".takeIf { mailToo }, "alarm_clock".takeIf { asAlarmClock }, "again".takeIf { again > 0 }, "insists".takeIf { insists },
+            "stays".takeIf { stays }, "by_calendar".takeIf { byCalendar }, "calendar".takeIf { calendar }, "on_lock".takeIf { showOnLock }, "updates".takeIf { looksForUpdates },
+            "theme.${theme.name.lowercase()}", "wallpaper".takeIf { wallpaper }, "large".takeIf { textScale > 1f }, "by_floor".takeIf { byFloor },
+        ) + muted.map { "muted.${it.id}" } + hidden.map { "hidden.${it.name.lowercase()}" }
     }
 
     /** On opening the app, whose alarms and service may have been stopped meanwhile, and as someone comes or goes. */

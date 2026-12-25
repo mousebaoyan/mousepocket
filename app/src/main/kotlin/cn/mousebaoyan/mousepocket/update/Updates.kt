@@ -102,8 +102,12 @@ class Updates(private val pocket: Pocket) {
         for (source in sources) {
             val last = source == sources.last()
             try {
-                return ask(source, last).also { saved.edit { putString("source", source.name) } }
+                return ask(source, last).also {
+                    pocket.usage.count("update.${source.name.lowercase()}")
+                    saved.edit { putString("source", source.name) }
+                }
             } catch (e: IOException) {
+                pocket.usage.count("update.${source.name.lowercase()}_failed")
                 if (last) throw e
                 Journal.failed("$what from ${source.name}", e)
             }

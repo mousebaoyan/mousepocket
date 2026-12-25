@@ -38,6 +38,7 @@
 | `node contract/check.ts forum\|clock <openapi.json 的地址> [--to <目录>]` | 拿清单核对网站的接口文档；`--to` 把清单和核对的代码放进网站的仓库 |
 | `scripts/package.sh` | 打签好名的正式包，连线上的网站，放在 `build/release/`；要有签名密钥（总体设计 §11） |
 | `scripts/release.sh` | 发布：检查、打包，传到 GitHub 和 AtomGit。只在维护者要求时运行 |
+| `scripts/retrace.sh <版本> < 位置.txt` | 把闪退的位置还原成源码里的名字（总体设计 §11） |
 | `node scripts/looks.mjs` | 鼠洞改了头像框或背景以后，重新导出 App 里的那一份 |
 | `scripts/bundle.sh` | 发布前把安装包里带的校徽和官网的内容换成线上最新的 |
 

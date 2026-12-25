@@ -87,7 +87,7 @@ fun <T> LazyListScope.tail(pages: Pages<T>, none: String) {
     val items = pages.items
     when {
         pages.error != null -> item("error") { Blank(pages.error!!, action = "重试", onAction = pages::more, mouse = items == null) }
-        items == null -> item("loading") { Loading() }
+        items == null -> item("loading") { Loading { pages.error != null } }
         items.isEmpty() -> item("none") { Blank(none, mouse = false) }
     }
 }

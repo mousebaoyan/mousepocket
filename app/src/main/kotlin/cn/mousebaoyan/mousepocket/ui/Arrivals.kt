@@ -38,6 +38,18 @@ fun Context.offerShortcuts() {
     ShortcutManagerCompat.setDynamicShortcuts(this, listOf(shortcut("plan", "我的计划", PLAN), shortcut("ask", "提问", ASK), shortcut("search", "搜索", SEARCH)))
 }
 
+/** An intent of the app's own notifications says so. */
+const val NOTIFIED = "notified"
+
+/** How someone came to the app, but for its icon. */
+val Intent.origin: String? get() = when (action) {
+    Intent.ACTION_VIEW -> if (hasExtra(NOTIFIED)) "notification" else if (hasCategory(Intent.CATEGORY_BROWSABLE)) "link" else null
+    SEARCH, ASK, PLAN -> "shortcut"
+    Intent.ACTION_PROCESS_TEXT -> "selection"
+    Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> "share"
+    else -> null
+}
+
 /** What opened the app: a link, a shortcut, or something shared, which [onShared] asks about. */
 fun Navigator.receive(intent: Intent, signIn: SignIn, onShared: (String) -> Unit) {
     when (intent.action) {

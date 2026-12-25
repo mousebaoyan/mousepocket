@@ -79,6 +79,11 @@ private val FORUM = listOf(
     get<Items<SessionInfo>>("/me/sessions"),
     tell("DELETE", "/me/sessions/{}"),
     tell("PUT", "/me/phone", "notifies" to "boolean"),
+    tell(
+        "PUT", "/me/phone/days/{}", "version" to "string", "counts" to json("*" to "integer"), "times" to json("*" to listOf("integer")), "switches" to listOf("string"),
+        "crashes" to listOf(json("at" to "integer", "frozen" to "boolean", "trace" to "string")),
+    ),
+    tell("DELETE", "/me/phone/days"),
     get<Items<DraftBrief>>("/me/drafts"),
     get<Draft>("/me/drafts/{}"),
     draftOf(),

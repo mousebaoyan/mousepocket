@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publishes the pushed commit (docs/design.md §11): the package and latest.json to AtomGit, then to GitHub, where they are a
-# draft until both have them. Needs `gh` signed in and AtomGit's token in the keychain as `mousebaoyan-atomgit`, which git
-# pushes to AtomGit with too, besides what check.sh and scripts/package.sh need.
+# draft until both have them; GitHub also gets what scripts/retrace.sh reads a crash with. Needs `gh` signed in and AtomGit's
+# token in the keychain as `mousebaoyan-atomgit`, which git pushes to AtomGit with too, besides what check.sh and
+# scripts/package.sh need.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -39,7 +40,7 @@ drafts=$(gh release list --repo "$REPO" --json tagName,isDraft --jq '.[] | selec
 if grep -qx "v$version" <<<"$drafts"; then
   gh release delete "v$version" --repo "$REPO" --yes
 fi
-gh release create "v$version" "${files[@]}" --repo "$REPO" --target "$commit" --title "鼠兜 $version" --draft --notes "$body" >/dev/null
+gh release create "v$version" "${files[@]}" build/mapping.txt.gz --repo "$REPO" --target "$commit" --title "鼠兜 $version" --draft --notes "$body" >/dev/null
 
 echo "传到 AtomGit"
 # The token by a file descriptor, not in the arguments others see.

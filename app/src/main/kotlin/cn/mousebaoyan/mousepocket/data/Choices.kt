@@ -95,6 +95,8 @@ data class Choices(
     val putOff: Map<Int, Long> = emptyMap(),
     /** Whether new versions are looked for without being asked. */
     val looksForUpdates: Boolean = true,
+    /** Whether the forum's admins may see how the app does on this phone. */
+    val tellsUsage: Boolean = true,
     /** The version whose changes were last shown. */
     val seenVersion: Int = 0,
 ) {

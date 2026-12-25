@@ -101,6 +101,7 @@ import cn.mousebaoyan.mousepocket.update.Update
 import cn.mousebaoyan.mousepocket.update.UpdateSheet
 import cn.mousebaoyan.mousepocket.web.WebPage
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -127,12 +128,20 @@ fun Shell(arrivals: Channel<Intent>) {
         // Who is signed in is known only once it is read, and what was opened may take an account.
         signIn.know(pocket.store.get(Keys.me)?.value?.id)
         for (intent in arrivals) {
+            intent.origin?.let { pocket.usage.count("from.$it") }
             navigator.receive(intent, signIn) { shared = it }
             val to = navigator.here
             if (intent.data?.fragment == Notices.APPLY && to is Screen.Program) context.goApply(to.id)
         }
     }
     LaunchedEffect(Unit) { context.offerShortcuts() }
+    // What someone came to the app for: the page they left it on, or the one a link or a notification has opened by then.
+    LaunchedEffect(navigator) {
+        pocket.context.visible.collectLatest {
+            delay(1000)
+            if (it) pocket.usage.count("page.${navigator.here.kind}")
+        }
+    }
 
     CompositionLocalProvider(LocalNavigator provides navigator, LocalContentColor provides colors.ink) {
         Surface(Modifier.fillMaxSize(), color = colors.paper, contentColor = colors.ink) {

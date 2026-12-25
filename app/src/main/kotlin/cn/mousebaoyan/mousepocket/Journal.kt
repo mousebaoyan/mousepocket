@@ -1,19 +1,23 @@
 package cn.mousebaoyan.mousepocket
 
-import androidx.core.content.edit
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import cn.mousebaoyan.mousepocket.core.beijing
 import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.usage.Crash
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /**
@@ -24,11 +28,15 @@ import kotlinx.coroutines.withContext
 object Journal {
     /** The file goes aside at this size, in place of the one before. */
     private const val MOST = 256 * 1024L
+    /** So far down a stack is enough to find a place in the code by. */
+    private const val DEEP = 16
+    /** What R8 puts for each source file: which of its mappings names it, the same all over. */
+    private val MAPPING = Regex("r8-map-id-\\w+")
     private lateinit var dir: File
     private val writer = Executors.newSingleThreadExecutor()
     private val file get() = File(dir, "log.txt")
     private val older get() = File(dir, "older.txt")
-    /** There from when the app ended by itself until that was passed on. */
+    /** There from when the app ended by itself until that was passed on: the version and where it was, until the tally has them. */
     private val crash get() = File(dir, "crashed")
 
     val crashed: Boolean get() = crash.exists()
@@ -38,12 +46,21 @@ object Journal {
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             // At once, as the process ends with it.
-            write("crashed on ${thread.name}: ${kinds(e)}\n" + e.stackTrace.joinToString("\n") { "    $it" })
-            crash.createNewFile()
+            write("crashed on ${thread.name}: ${places(e)}")
+            try {
+                crash.writeText("${BuildConfig.VERSION_NAME}\n${places(e)}")
+            } catch (_: IOException) {
+            }
             system?.uncaughtException(thread, e)
         }
         say("started")
-        writer.execute { (about(context) + ends(context)).forEach(::write) }
+        writer.execute {
+            (about(context) + ends(context)).forEach(::write)
+            if (crash.length() == 0L) return@execute
+            val (version, trace) = crash.readText().split('\n', limit = 2)
+            runBlocking { context.pocket.usage.crashed(Crash(crash.lastModified() / 1000, frozen = false, trace), version).join() }
+            crash.writeText("")
+        }
     }
 
     fun say(text: String) {
@@ -59,6 +76,16 @@ object Journal {
 
     /** What it was and what that came of. */
     private fun kinds(e: Throwable) = generateSequence(e) { it.cause }.take(4).joinToString(" < ") { it.javaClass.name }
+
+    /** The same with where each was in the code, as scripts/retrace.sh reads it. */
+    private fun places(e: Throwable) = generateSequence(e) { it.cause }.take(4)
+        .joinToString("\nCaused by: ") { one -> (listOf(one.javaClass.name) + one.stackTrace.take(DEEP).map { "    at $it" }).joinToString("\n") }.replace(MAPPING, "SourceFile")
+
+    /** Where the main thread was as the app stopped answering, from what the system wrote down of all of them. */
+    @RequiresApi(30)
+    private fun stuck(end: ApplicationExitInfo): String = end.traceInputStream?.bufferedReader()?.useLines { lines ->
+        lines.dropWhile { !it.startsWith("\"main\"") }.takeWhile { it.isNotBlank() }.map { it.trim() }.filter { it.startsWith("at ") }.take(DEEP).joinToString("\n") { "    $it" }.replace(MAPPING, "SourceFile")
+    }.orEmpty()
 
     @Synchronized
     private fun write(text: String) {
@@ -90,7 +117,12 @@ object Journal {
         val seen = saved.getLong("ends", 0)
         val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 8).filter { it.timestamp > seen }.sortedBy { it.timestamp }
         ends.lastOrNull()?.let { saved.edit { putLong("ends", it.timestamp) } }
-        return ends.map { "ended at ${(it.timestamp / 1000).beijing()}: ${WHY.getOrElse(it.reason) { "for another reason" }}, status ${it.status}, importance ${it.importance}" }
+        return ends.map { end ->
+            val why = WHY.getOrElse(end.reason) { "for another reason" }
+            context.pocket.usage.count("end.${why.replace(' ', '_')}")
+            if (end.reason == ApplicationExitInfo.REASON_ANR) context.pocket.usage.crashed(Crash(end.timestamp / 1000, frozen = true, stuck(end)))
+            "ended at ${(end.timestamp / 1000).beijing()}: $why, status ${end.status}, importance ${end.importance}"
+        }
     }
 
     /** The reasons of [android.app.ApplicationExitInfo], by number. */

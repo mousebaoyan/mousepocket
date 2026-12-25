@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
+import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ClockMessage
 import cn.mousebaoyan.mousepocket.core.Entry
 import cn.mousebaoyan.mousepocket.core.Follow
@@ -227,7 +228,10 @@ fun TodayPage() {
 
     val list = rememberLazyListState()
     PickedAgain(Tab.TODAY, list, refresh)
-    fun open(thread: Thread, floor: Int? = null, reply: Boolean = false) = navigator.open(thread.screen(floor, reply))
+    fun open(from: TodayBlock, thread: Thread, floor: Int? = null, reply: Boolean = false) {
+        pocket.used(from)
+        navigator.open(thread.screen(floor, reply))
+    }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         RootBar("${today.monthValue}月${today.dayOfMonth}日", about = today.weekday) {
             Tap(Icons.Search, "搜索", { navigator.open(Screen.Search()) })
@@ -242,12 +246,12 @@ fun TodayPage() {
                 for (block in choices.blocks) if (block !in choices.hidden) when (block) {
                     TodayBlock.WEEK -> Unit
                     TodayBlock.TODO -> {
-                        todo(agenda, now, today, onOpen = { navigator.open(Screen.Program(it)) })
+                        todo(agenda, now, today, onOpen = { pocket.used(block); navigator.open(Screen.Program(it)) })
                         if (waiting.isNotEmpty()) item("waiting") { SettleCard(waiting) }
                         if (calls.isNotEmpty()) item("calls") {
                             Card(title = "与我相关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
                                 for (entry in calls.take(3)) key(entry.key) {
-                                    CallRow(entry as Entry.OfThread, now) { pocket.scope.launch { pocket.messages.markRead(entry) }; navigator.open(Screen.Thread(entry.first.thread!!.id, entry.floor, title = entry.first.thread!!.title)) }
+                                    CallRow(entry as Entry.OfThread, now) { pocket.used(block); pocket.scope.launch { pocket.messages.markRead(entry) }; navigator.open(Screen.Thread(entry.first.thread!!.id, entry.floor, title = entry.first.thread!!.title)) }
                                 }
                             }
                         }
@@ -267,7 +271,7 @@ fun TodayPage() {
                         val rest = all && new.total > new.items.size
                         itemsIndexed(shown, key = { _, topic -> "topic ${topic.id}" }) { i, topic ->
                             Box(Modifier.animateItem().slice(i == 0, i == shown.lastIndex && more == 0 && !rest)) {
-                                if (i == 0) HotTopic(topic, now) { open(topic, it) } else TopicRow(topic, now, seen, { open(topic) }, created = true)
+                                if (i == 0) HotTopic(topic, now) { open(block, topic, it) } else TopicRow(topic, now, seen, { open(block, topic) }, created = true)
                             }
                         }
                         if (more > 0) item("more") { Box(Modifier.slice(last = true)) { Unfold("展开其余 $more 个", false, { all = true }) } }
@@ -281,10 +285,10 @@ fun TodayPage() {
                         }
                     }
                     TodayBlock.ASKED -> if (question != null) item("asked") {
-                        Card(title = "等待回答", action = "全部", onAction = { navigator.open(Screen.Threads("等待回答", view = "unanswered")) }) { AskedRow(question, now) { reply -> if (reply) signIn.then { open(question, reply = true) } else open(question) } }
+                        Card(title = "等待回答", action = "全部", onAction = { navigator.open(Screen.Threads("等待回答", view = "unanswered")) }) { AskedRow(question, now) { reply -> if (reply) signIn.then { open(block, question, reply = true) } else open(block, question) } }
                     }
                     TodayBlock.GO_ON -> if (left.isNotEmpty()) item("left") {
-                        Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(thread) } } }
+                        Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(block, thread) } } }
                     }
                 }
                 if (choices.mornings >= 4 && !choices.offeredDaily && Kind.DAILY in choices.muted) item("daily") {
@@ -367,6 +371,9 @@ private fun AskCard(title: String, text: String, icon: ImageVector, vararg answe
     }
 }
 
+/** Something of this block was opened. */
+private fun Pocket.used(block: TodayBlock) = usage.count("today.${block.name.lowercase()}")
+
 /** Something in the plan with a time. */
 private data class Due(val planned: Planned, val moment: Moment) {
     val key = "${planned.program.id} ${moment.key}"
@@ -381,6 +388,7 @@ private fun agendaOf(plan: List<Planned>, now: Long): List<Due> = plan.filter { 
 /** The days ahead with what the plan has on them, and what part of the year it is. */
 @Composable
 private fun CalendarCard(agenda: List<Due>, content: HomeContent, now: Long, today: LocalDate) {
+    val pocket = LocalContext.current.pocket
     val navigator = LocalNavigator.current
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     val phase = content.phaseOn(today)
@@ -391,7 +399,7 @@ private fun CalendarCard(agenda: List<Due>, content: HomeContent, now: Long, tod
             // As it closes, it still has what it showed.
             var picked by remember { mutableStateOf(day) }
             if (day != null) picked = day
-            Folds(day != null) { for (due in agenda.filter { it.moment.day.toString() == picked }) key(due.key) { AgendaRow(due, now) { navigator.open(Screen.Program(due.planned.program.id)) } } }
+            Folds(day != null) { for (due in agenda.filter { it.moment.day.toString() == picked }) key(due.key) { AgendaRow(due, now) { pocket.used(TodayBlock.WEEK); navigator.open(Screen.Program(due.planned.program.id)) } } }
         }
         if (phase != null) {
             val next = content.nextMilestone(today)?.let { "${it.day.text(today.year)} ${it.label}" }
@@ -552,7 +560,10 @@ private fun NewsRow(message: ClockMessage, plan: List<Planned>) {
     val program = remember(table, only) { table.find { it.id == only } }
     val planned = plan.find { it.program.id == only }
     Item(
-        program?.let { "${it.school.name} ${it.college.name}" } ?: message.told(null).first, onClick = { if (only != null) navigator.open(Screen.Program(only, program)) else screenFor(BuildConfig.CLOCK + message.link)?.let(navigator::open) },
+        program?.let { "${it.school.name} ${it.college.name}" } ?: message.told(null).first, onClick = {
+            pocket.used(TodayBlock.COLLEGES)
+            if (only != null) navigator.open(Screen.Program(only, program)) else screenFor(BuildConfig.CLOCK + message.link)?.let(navigator::open)
+        },
         about = message.body.ifEmpty { null }, lead = { if (program != null) SchoolLogo(program.school.name, program.school.logo, 40.dp) else Lead(Icons.Cap) }, lines = 1,
     ) { program?.let { WantButton(it, planned) } }
 }
