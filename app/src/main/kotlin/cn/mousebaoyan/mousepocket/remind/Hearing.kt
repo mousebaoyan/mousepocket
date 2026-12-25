@@ -29,7 +29,6 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.widgets.PlanWidget
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -260,7 +259,6 @@ class LiveService : Service() {
                     stopSelf(last)
                 }
             }
-            launch { pocket.listener.looks.collect { PlanWidget.redraw(this@LiveService) } }
             // Only what it says anew is worth showing, and to nobody who has swiped it away.
             combine(pocket.plans.plan, pocket.listener.looks) { plan, _ -> pocket.notices.nextIn(plan) }.distinctUntilChanged().drop(1).collect {
                 if (pocket.notices.open(Kind.LIVE) && !pocket.listener.swiped.value) getSystemService(NotificationManager::class.java).notify(2, pocket.notices.standing(it))

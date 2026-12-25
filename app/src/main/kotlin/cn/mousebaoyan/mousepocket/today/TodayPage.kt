@@ -368,12 +368,12 @@ private fun AskCard(title: String, text: String, icon: ImageVector, vararg answe
 }
 
 /** Something in the plan with a time. */
-data class Due(val planned: Planned, val moment: Moment) {
+private data class Due(val planned: Planned, val moment: Moment) {
     val key = "${planned.program.id} ${moment.key}"
 }
 
 /** Everything ahead in the plan, soonest first. */
-fun agendaOf(plan: List<Planned>, now: Long): List<Due> = plan.filter { !it.stage.done }.flatMap { planned ->
+private fun agendaOf(plan: List<Planned>, now: Long): List<Due> = plan.filter { !it.stage.done }.flatMap { planned ->
     val moments = if (planned.stage == Stage.WANT) listOfNotNull(planned.next(now)) else planned.dates.filter { it.over > now && it.value.exact }
     moments.map { Due(planned, it) }
 }.sortedBy { it.moment.at }

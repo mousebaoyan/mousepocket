@@ -12,7 +12,7 @@ data class Note(val change: Change, val about: String, val text: String)
 data class Version(val name: String, val day: LocalDate, val notes: List<Note>)
 
 /** What a change can be about, in the order it is told. */
-val AREAS = listOf("今天", "讨论", "院校", "计划", "搜索", "消息", "我的", "提醒", "小组件", "界面", "更新")
+val AREAS = listOf("今天", "讨论", "院校", "计划", "搜索", "消息", "我的", "提醒", "界面", "更新")
 
 private val SECTION = Regex("""## (\d+\.\d+\.\d+) · (\d{4}-\d\d-\d\d)""")
 

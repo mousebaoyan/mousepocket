@@ -97,8 +97,6 @@ data class Choices(
     val looksForUpdates: Boolean = true,
     /** The version whose changes were last shown. */
     val seenVersion: Int = 0,
-    /** The version whose widgets the system has pictures of. */
-    val previewed: Int = 0,
 ) {
     /** Those who have landed are here to answer. */
     val blocks: List<TodayBlock>

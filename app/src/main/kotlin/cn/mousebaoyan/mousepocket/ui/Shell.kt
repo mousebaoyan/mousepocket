@@ -100,12 +100,9 @@ import cn.mousebaoyan.mousepocket.update.NewsSheet
 import cn.mousebaoyan.mousepocket.update.Update
 import cn.mousebaoyan.mousepocket.update.UpdateSheet
 import cn.mousebaoyan.mousepocket.web.WebPage
-import cn.mousebaoyan.mousepocket.widgets.PlanWidget
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** The frame every page is in: the four at the bottom, what is said in passing, signing in. */
 @Composable
@@ -135,10 +132,7 @@ fun Shell(arrivals: Channel<Intent>) {
             if (intent.data?.fragment == Notices.APPLY && to is Screen.Program) context.goApply(to.id)
         }
     }
-    LaunchedEffect(Unit) {
-        context.offerShortcuts()
-        withContext(Dispatchers.Default) { PlanWidget.offer(context) }
-    }
+    LaunchedEffect(Unit) { context.offerShortcuts() }
 
     CompositionLocalProvider(LocalNavigator provides navigator, LocalContentColor provides colors.ink) {
         Surface(Modifier.fillMaxSize(), color = colors.paper, contentColor = colors.ink) {

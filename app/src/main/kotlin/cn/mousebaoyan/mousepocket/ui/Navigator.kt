@@ -162,7 +162,7 @@ class Navigator(
         return true
     }
 
-    /** From a notification, a widget or a link: over the tab it belongs to, so back stays in the app. */
+    /** From a notification or a link: over the tab it belongs to, so back stays in the app. */
     fun arrive(screen: Screen) {
         val home = when (screen) {
             is Screen.School, is Screen.College, is Screen.Program, is Screen.Requests, is Screen.Snapshot, Screen.Schools -> Tab.SCHOOLS

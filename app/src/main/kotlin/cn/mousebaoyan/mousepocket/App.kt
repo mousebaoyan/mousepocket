@@ -46,7 +46,6 @@ import cn.mousebaoyan.mousepocket.ui.SignIn
 import cn.mousebaoyan.mousepocket.ui.arrive
 import cn.mousebaoyan.mousepocket.update.Updates
 import cn.mousebaoyan.mousepocket.web.forgetLent
-import cn.mousebaoyan.mousepocket.widgets.PlanWidget
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -212,7 +211,6 @@ class Pocket(val context: App) {
         plans.onChanged = { plan ->
             alarms.set()
             calendar.write(plan)
-            PlanWidget.redraw(context)
         }
         plans.onMoved = notices::moved
         messages.onNews = { news -> notices.forum(news, listener.openThread.takeIf { context.visible.value }) }
@@ -309,7 +307,6 @@ class Pocket(val context: App) {
             alarms.set()
             listener.start()
             calendar.write(store.get(Keys.plan)?.value.orEmpty())
-            PlanWidget.redraw(context)
             // Schools picked in the welcome, before there was an account to follow them with.
             val picked = choices.now.picked
             if (picked.isNotEmpty() && !choices.now.landed && account.signedIn()) {
