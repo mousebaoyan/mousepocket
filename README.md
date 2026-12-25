@@ -2,7 +2,7 @@
 
 鼠兜是鼠群的安卓 App，把[鼠洞](https://bbs.mousebaoyan.cn)的讨论、[鼠钟](https://ddl.mousebaoyan.cn)的截止时间和[官网](https://mousebaoyan.cn)的经验放在一起：提醒截止时间，汇总群里的讨论，查询院校和往届经验，记录自己的报名进度。
 
-开发中，尚未公开发布。
+正在公测，支持 Android 10 及以上的手机。安装包在 [GitHub](https://github.com/mousebaoyan/mousepocket/releases/latest) 下载，打不开时用 [AtomGit](https://atomgit.com/mousebaoyan/mousepocket/releases)。
 
 - [总体设计](docs/design.md)：目标、决策、架构、技术选型、路线图
 - [体验设计](docs/experience.md)：每个页面的内容、操作和文案
