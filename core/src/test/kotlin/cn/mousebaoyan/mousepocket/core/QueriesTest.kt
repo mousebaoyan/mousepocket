@@ -9,7 +9,7 @@ class QueriesTest {
     @Test
     fun `every other app the code looks for is named in the manifest`() {
         val app = File(File(System.getProperty("user.dir")).parentFile, "app/src/main")
-        val named = Regex("""<package android:name="([^"]+)""").findAll(File(app, "AndroidManifest.xml").readText()).map { it.groupValues[1] }.toSortedSet()
+        val named = Regex("""<(?:package android:name|provider android:authorities)="([^"]+)""").findAll(File(app, "AndroidManifest.xml").readText()).map { it.groupValues[1] }.toSortedSet()
         val sought = File(app, "kotlin").walk().filter { it.extension == "kt" }
             .flatMap { file -> Regex(""""(com\.[a-z0-9.]+)"""").findAll(file.readText()).map { it.groupValues[1] } }.toSortedSet()
         assertEquals(sought, named)

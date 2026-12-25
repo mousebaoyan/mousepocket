@@ -29,6 +29,7 @@ import cn.mousebaoyan.mousepocket.login.Account
 import cn.mousebaoyan.mousepocket.me.People
 import cn.mousebaoyan.mousepocket.plan.Plans
 import cn.mousebaoyan.mousepocket.remind.Alarms
+import cn.mousebaoyan.mousepocket.remind.Badge
 import cn.mousebaoyan.mousepocket.remind.DeviceCalendar
 import cn.mousebaoyan.mousepocket.remind.Fallback
 import cn.mousebaoyan.mousepocket.remind.Kind
@@ -206,6 +207,7 @@ class Pocket(val context: App) {
 
     init {
         threads.onRead = { id, floors -> with(messages) { readIn(id, floors) } }
+        always.launch { messages.unread.collect { Badge.show(context, it) } }
         combine(store.watch(Keys.notifications), store.watch(Keys.messages)) { forum, clock -> notices.settle(forum?.value.orEmpty(), clock?.value.orEmpty()) }.launchIn(always)
         plans.onChanged = { plan ->
             alarms.set()

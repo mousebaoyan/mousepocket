@@ -56,7 +56,7 @@ data class Synced(val id: Long, val name: String, val account: String)
 
 /**
  * The plan in the phone's calendar, for the system's app and its widgets to show (docs/reminders.md
- * §9): in one of the app's own that is only on this phone, or in one of an account's.
+ * §10): in one of the app's own that is only on this phone, or in one of an account's.
  */
 class DeviceCalendar(private val pocket: Pocket) {
     private val resolver = pocket.context.contentResolver
