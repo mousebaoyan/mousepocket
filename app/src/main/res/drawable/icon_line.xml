@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- icon_mouse in one colour, for icons that take the wallpaper's: the ears end where the head is in front of them. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.98"
-        android:scaleY="0.98"
-        android:translateX="22.64"
-        android:translateY="14.31">
-        <path android:pathData="M18.4,30.5a5.6,5.6 0 1,0 11.2,0a5.6,5.6 0 1,0 -11.2,0M34.4,30.5a5.6,5.6 0 1,0 11.2,0a5.6,5.6 0 1,0 -11.2,0M21,42a11,11 0 0,1 22,0z" android:strokeColor="#FFFFFF" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
-        <path android:pathData="M26.5,36.8q1.9,1.5 3.8,0M33.7,36.8q1.9,1.5 3.8,0" android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
-        <path android:pathData="M8,42h48M14,48.5h36M20.5,54.5h23M27,60h10" android:strokeColor="#FFFFFF" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    </group>
+    <path android:pathData="M42.96,48.76A6.72,6.72 0 1,1 51.05,43.13M65.04,48.76A6.72,6.72 0 1,0 56.95,43.13M40.8,56a13.2,13.2 0 0,1 26.4,0M25,56h58M34.1,62.8h39.8M41.2,69.3h25.6M48.3,75.5h11.4" android:strokeColor="#FFFFFF" android:strokeWidth="3.12" android:strokeLineCap="round" />
+    <path android:pathData="M47.58,49.52a2.38,2.38 0 0,0 4.2,0M56.22,49.52a2.38,2.38 0 0,0 4.2,0" android:strokeColor="#FFFFFF" android:strokeWidth="1.62" android:strokeLineCap="round" />
+    <path android:pathData="M52.08,52.46a1.92,1.38 0 1,0 3.84,0a1.92,1.38 0 1,0 -3.84,0" android:fillColor="#FFFFFF" />
 </vector>

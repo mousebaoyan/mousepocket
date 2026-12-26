@@ -19,13 +19,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -46,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -146,15 +143,13 @@ fun Shell(arrivals: Channel<Intent>) {
         }
     }
 
-    CompositionLocalProvider(LocalNavigator provides navigator, LocalContentColor provides colors.ink) {
+    CompositionLocalProvider(LocalNavigator provides navigator, LocalContentColor provides colors.ink, LocalPassing provides snackbar) {
         Surface(Modifier.fillMaxSize(), color = colors.paper, contentColor = colors.ink) {
             if (!choices.welcomed) return@Surface Welcome()
             Box {
                 // By a number, as [navigator] is: what pages save is found again by the keys around them, which have to be the same in a new process.
                 key(signIn.left) { PageStack(navigator, pages) }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 64.dp)) {
-                    Snackbar(it, containerColor = colors.ink, contentColor = colors.paper, actionColor = colors.apricot, shape = RoundedCornerShape(16.dp))
-                }
+                Passing(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 64.dp))
             }
             if (signIn.waiting != null && !signIn.signedIn) LoginSheet { if (!signIn.signedIn) signIn.waiting = null }
             shared?.let { Shared(it) { shared = null } }
@@ -228,7 +223,7 @@ private val pages: (Screen) -> NavEntry<Screen> = entryProvider {
     entry<Screen.School> { SchoolPage(it) }
     entry<Screen.College> { CollegeScreen(it) }
     entry<Screen.Program>({ it.page }) { ProgramPage(it) }
-    entry<Screen.User> { UserPage(it.id) }
+    entry<Screen.User>({ it.page }) { key(it.asked) { UserPage(it.id, it.part) } }
     entry<Screen.Search>(metadata = mapOf(FADES to true)) { SearchPage(it) }
     entry<Screen.Write> { WritePage(it) }
     entry<Screen.Preview> { PreviewPage(it) }
@@ -281,17 +276,28 @@ fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier) {
                     val half = size.width / 2 * wide
                     drawRoundRect(wash.copy(alpha = 0.4f * wide.coerceIn(0f, 1f)), Offset(size.width / 2 - half, 0f), Size(half * 2, size.height), CornerRadius(size.height / 2))
                 }, Alignment.Center,
-            ) { Image(rememberVectorPainter(icon), null, Modifier.size(25.dp)) }
+            ) {
+                Image(rememberVectorPainter(icon), null, Modifier.size(25.dp))
+                // 今天 has the bell itself.
+                if (tab == Tab.TODAY && !on) Unread(Modifier.align(Alignment.TopStart).offset(x = 36.dp, y = (-3).dp))
+            }
             Words(tab.label, style = Type.tiny, color = color, weight = if (on) FontWeight.SemiBold else FontWeight.Medium)
         }
-        // 今天 has the bell itself.
-        if (tab != Tab.TODAY || on) return@Box
-        val unread by pocket.messages.unread.collectAsStateWithLifecycle()
-        if (unread > 0) Words(
-            if (unread > 99) "99+" else "$unread",
-            Modifier.align(Alignment.TopCenter).offset(x = 15.dp, y = 5.dp).background(colors.sun, CircleShape).widthIn(min = 16.dp).padding(horizontal = 4.dp)
-                .semantics { contentDescription = "$unread 条未读消息" },
-            Type.tiny.copy(fontSize = 11.sp), Color(0xFF1F2A28), weight = FontWeight.SemiBold,
-        )
     }
+}
+
+/** How many messages wait: in a circle for one figure, which grows to the right for more; they stand in its middle, however narrow a 1 is. */
+@Composable
+private fun Unread(modifier: Modifier) {
+    val unread by LocalContext.current.pocket.messages.unread.collectAsStateWithLifecycle()
+    if (unread > 0) Words(
+        if (unread > 99) "99+" else "$unread",
+        modifier.background(colors.sun, CircleShape).layout { figures, constraints ->
+            val placed = figures.measure(constraints)
+            val high = maxOf(placed.height, 16.dp.roundToPx())
+            val wide = maxOf(placed.width + 8.dp.roundToPx(), high)
+            layout(wide, high) { placed.place((wide - placed.width) / 2, (high - placed.height) / 2) }
+        }.semantics { contentDescription = "$unread 条未读消息" },
+        Type.tiny.copy(fontSize = 11.sp), Color(0xFF1F2A28), weight = FontWeight.SemiBold,
+    )
 }

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 node --test --test-reporter=dot contract/
-./gradlew --console=plain --quiet :core:test :app:lintDebug :app:assembleTrial
+./gradlew --console=plain --quiet :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleTrial
 
 most=3000000
 size=$(wc -c < app/build/outputs/apk/trial/app-trial.apk | tr -d ' ')

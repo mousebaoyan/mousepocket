@@ -82,6 +82,8 @@ private fun kindOf(type: String) = when (type) {
 fun Planned.kindOf(moment: Moment?): Kind = if (moment?.isDeadline ?: (stage == Stage.WANT)) Kind.DEADLINE else Kind.EVENT
 
 private const val GROUP = "news"
+/** What the phone's settings list the kinds under. */
+private const val ALL = "pocket"
 
 /** The hour the night begins at. */
 private const val NIGHT = 23
@@ -94,12 +96,12 @@ class Notices(private val pocket: Pocket) {
     init {
         // Those of a kind the app had before would go on being listed in the phone's settings.
         manager.deleteUnlistedNotificationChannels(Kind.entries.map { it.id })
-        manager.createNotificationChannelGroup(NotificationChannelGroup("pocket", "鼠兜"))
+        manager.createNotificationChannelGroup(NotificationChannelGroup(ALL, "鼠兜"))
         manager.createNotificationChannels(
             Kind.entries.map { kind ->
                 NotificationChannel(kind.id, kind.label, kind.importance).apply {
                     description = kind.about
-                    group = "pocket"
+                    group = ALL
                     setShowBadge(kind != Kind.LIVE && kind != Kind.COUNTDOWN)
                     if (kind == Kind.COUNTDOWN) setSound(null, null)
                 }
@@ -111,7 +113,8 @@ class Notices(private val pocket: Pocket) {
     val allowed: Boolean get() = manager.areNotificationsEnabled() && (Build.VERSION.SDK_INT >= 33 || pocket.choices.now.notify == true)
 
     /** Whether the system lets this kind through, whatever was chosen in the app. */
-    fun open(kind: Kind): Boolean = allowed && manager.getNotificationChannel(kind.id)?.importance != NotificationManager.IMPORTANCE_NONE
+    fun open(kind: Kind): Boolean =
+        allowed && manager.getNotificationChannelGroup(ALL)?.isBlocked != true && manager.getNotificationChannel(kind.id)?.importance != NotificationManager.IMPORTANCE_NONE
 
     fun shows(kind: Kind): Boolean = kind !in pocket.choices.now.muted && open(kind)
 
@@ -119,8 +122,8 @@ class Notices(private val pocket: Pocket) {
     fun held(kind: Kind): String? = when {
         !allowed -> "通知未开启"
         !shows(kind) -> "「${kind.label}」已关闭"
-        // Some systems do this to a new app by themselves.
-        kind.importance >= NotificationManager.IMPORTANCE_DEFAULT && manager.getNotificationChannel(kind.id)!!.importance < NotificationManager.IMPORTANCE_DEFAULT -> "「${kind.label}」已设为静音"
+        // Some systems do this to a new app by themselves; and someone may have chosen no sound at all.
+        kind.importance >= NotificationManager.IMPORTANCE_DEFAULT && manager.getNotificationChannel(kind.id)!!.run { importance < NotificationManager.IMPORTANCE_DEFAULT || sound == null } -> "「${kind.label}」已设为静音"
         else -> null
     }
 

@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -8,14 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -25,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +48,15 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+/** What is said in passing (Pocket.say), for whatever is over the page to show as well: behind it nobody would see it. */
+val LocalPassing = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+@Composable
+fun Passing(modifier: Modifier) {
+    val said = LocalPassing.current ?: return
+    SnackbarHost(said, modifier) { Snackbar(it, containerColor = colors.ink, contentColor = colors.paper, actionColor = colors.apricot, shape = RoundedCornerShape(16.dp)) }
+}
+
 /**
  * What comes up from the foot of the screen. Everything on it can be reached on the smallest screen and with the largest letters:
  * [content] scrolls, and [foot], what is pressed at the end, stays in sight under it and above the keyboard. A [lazy] list scrolls by itself.
@@ -55,7 +71,10 @@ fun Sheet(onClose: (() -> Unit)?, title: String? = null, lazy: Boolean = false, 
     ) {
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 12.dp)) {
             title?.let { Words(it, Modifier.padding(horizontal = 22.dp).padding(bottom = 6.dp), Type.title) }
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().then(if (lazy) Modifier else Modifier.verticalScroll(rememberScrollState())), content = content)
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().then(if (lazy) Modifier else Modifier.verticalScroll(rememberScrollState())), content = content)
+                Passing(Modifier.align(Alignment.BottomCenter))
+            }
             foot?.let { Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 12.dp), content = it) }
         }
     }
@@ -141,7 +160,10 @@ fun Whole(onClose: () -> Unit, content: @Composable () -> Unit) = Dialog(onClose
         bars.isAppearanceLightStatusBars = light
         bars.isAppearanceLightNavigationBars = light
     }
-    content()
+    Box {
+        content()
+        Passing(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 64.dp))
+    }
 }
 
 /** Asks before something that can't be taken back. [onClose] is what passing it by does. */

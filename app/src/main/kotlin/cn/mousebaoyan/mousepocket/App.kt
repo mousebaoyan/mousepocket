@@ -11,6 +11,7 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.currentCohort
+import cn.mousebaoyan.mousepocket.core.newest
 import cn.mousebaoyan.mousepocket.core.outOfSight
 import cn.mousebaoyan.mousepocket.data.ChoiceStore
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -45,7 +46,6 @@ import cn.mousebaoyan.mousepocket.schools.Schools
 import cn.mousebaoyan.mousepocket.today.UNANSWERED
 import cn.mousebaoyan.mousepocket.today.UNREAD
 import cn.mousebaoyan.mousepocket.today.mySchools
-import cn.mousebaoyan.mousepocket.today.topicsOf
 import cn.mousebaoyan.mousepocket.ui.SignIn
 import cn.mousebaoyan.mousepocket.ui.arrive
 import cn.mousebaoyan.mousepocket.update.Updates
@@ -88,13 +88,7 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         Journal.open(this)
-        warming = thread { pocket.warm() }
-        // For the pages after the first, which doesn't wait for it.
-        thread {
-            warmed()
-            pocket.schools.places.value
-            pocket.warmRest()
-        }
+        if (!Journal.falling) begin()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var shown = 0
             private var since = 0L
@@ -102,9 +96,9 @@ class App : Application(), SingletonImageLoader.Factory {
             override fun onActivityStopped(activity: Activity) { if (--shown == 0) seen(false) }
             private fun seen(on: Boolean) {
                 visible.value = on
-                Journal.say(if (on) "in front" else "out of sight")
+                Journal.seen(on)
                 val now = SystemClock.elapsedRealtime()
-                if (on) pocket.usage.count("opened") else pocket.usage.add("seconds", ((now - since) / 1000).toInt())
+                if (!Journal.falling) if (on) pocket.usage.count("opened") else pocket.usage.add("seconds", ((now - since) / 1000).toInt())
                 since = now
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
@@ -113,6 +107,19 @@ class App : Application(), SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
+    }
+
+    /** Puts together what the app is made of, ahead of the first page. */
+    fun begin() {
+        warming = thread { pocket.warm() }
+        // For the pages after the first, which doesn't wait for it.
+        thread {
+            warmed()
+            pocket.schools.places.value
+            pocket.warmRest()
+            // What started the process may be about to start the service, or to open the app.
+            pocket.always.launch { delay(3000); if (!visible.value) pocket.listener.back() }
+        }
     }
 
     /** What 今天 showed last is read while the system gets the window ready; the first frame has it. */
@@ -283,9 +290,9 @@ class Pocket(val context: App) {
 
     /** Reads what the first page shows into memory. */
     fun warm() {
-        store.warm(Keys.me, Keys.newThreads, Keys.plan, Keys.notifications, Keys.messages, Keys.follows, Keys.home, Keys.schools, Keys.tags, Keys.seen, Keys.threads(UNANSWERED), Keys.threads(UNREAD))
+        store.warm(Keys.me, Keys.lately, Keys.plan, Keys.notifications, Keys.messages, Keys.follows, Keys.home, Keys.schools, Keys.tags, Keys.seen, Keys.threads(UNANSWERED), Keys.threads(UNREAD))
         listOf(account.me, plans.plan, messages.entries, messages.unread, library.content, schools.follows).forEach { it.value }
-        topicsOf(store.peek(Keys.newThreads)?.value, mySchools(schools.follows.value, choices.now)).firstOrNull()?.let { store.warm(Keys.posts(it.id)) }
+        store.peek(Keys.lately)?.value.orEmpty().newest(choices.now.todaySince, mySchools(schools.follows.value, choices.now)).firstOrNull()?.let { store.warm(Keys.posts(it.id)) }
         signIn.know(store.peek(Keys.me)?.value?.id)
     }
 

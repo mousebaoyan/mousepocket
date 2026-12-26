@@ -145,9 +145,12 @@ class Alarms(private val pocket: Pocket) {
     private fun call(time: Long?) {
         if (time != called) Journal.say("alarms: next ${time?.let { "at ${it.beijing()}" } ?: "none"}, ${if (exact) "exact" else "not exact"}")
         called = time
-        val intent = checkNotNull(PendingIntentCompat.getBroadcast(context, 1, Intent(context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
-        if (time == null) return manager.cancel(intent)
+        fun intent(code: Int) = checkNotNull(PendingIntentCompat.getBroadcast(context, code, Intent(context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
+        val (intent, spare) = intent(1) to intent(4)
+        if (time == null) return listOf(intent, spare).forEach(manager::cancel)
         val at = time * 1000
+        // On Android 12 someone can take back that it may ring on the minute, and what was set so is gone without a word: this one stays, and finds that out.
+        if (Build.VERSION.SDK_INT in 31..32) manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, spare)
         when {
             pocket.choices.now.asAlarmClock && exact -> {
                 val open = PendingIntentCompat.getActivity(context, 2, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false)
@@ -175,10 +178,14 @@ class Alarms(private val pocket: Pocket) {
 
 /** An alarm went off, or something happened that lost them all: a restart, an update, a clock set. */
 class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = work(context) {
-        alarms.set()
-        if (intent.action == Listener.WATCH) listener.watched() else listener.start()
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) notices.updated()
+    override fun onReceive(context: Context, intent: Intent) {
+        // Nothing to watch then, and what this puts together may be what fails: only a reminder is worth that.
+        if (Journal.falling && intent.action == Listener.WATCH) return
+        work(context) {
+            alarms.set()
+            if (intent.action == Listener.WATCH) listener.watched() else listener.start()
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) notices.updated()
+        }
     }
 }
 

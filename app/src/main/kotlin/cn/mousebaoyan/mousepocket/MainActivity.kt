@@ -15,6 +15,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.ui.PocketTheme
 import cn.mousebaoyan.mousepocket.ui.Shell
+import cn.mousebaoyan.mousepocket.update.RescueActivity
 import kotlinx.coroutines.channels.Channel
 
 /** The slowest phones take a few seconds until there is a page to put together. */
@@ -27,6 +28,10 @@ class MainActivity : Speaking() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Journal.falling) {
+            startActivity(Intent(this, RescueActivity::class.java))
+            return finish()
+        }
         enableEdgeToEdge()
         if (savedInstanceState == null) arrivals.trySend(intent)
         pocket.context.warmed()

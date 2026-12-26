@@ -1,9 +1,5 @@
 package cn.mousebaoyan.mousepocket.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -17,16 +13,12 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
-import cn.mousebaoyan.mousepocket.BuildConfig
-import cn.mousebaoyan.mousepocket.MainActivity
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.BoardRef
 import cn.mousebaoyan.mousepocket.core.Thread
-import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.me.Circle
+import cn.mousebaoyan.mousepocket.me.Part
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.remind.Notices
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.Serializable
 
@@ -51,7 +43,8 @@ sealed interface Screen {
     @Serializable data class College(val id: Int, val cohort: Int? = null) : Screen
     /** [brief] is what a list had of it, to be there at once. */
     @Serializable data class Program(val id: Int, val brief: cn.mousebaoyan.mousepocket.core.Program? = null) : Screen
-    @Serializable data class User(val id: Int) : Screen
+    /** [part] is where it begins, once more each time it is [asked] for. */
+    @Serializable data class User(val id: Int, val part: Part = Part.ABOUT, val asked: Long = 0) : Screen
     /** Threads of one view, board or tag, and one's own lists: read, posted, bookmarked. */
     @Serializable data class Threads(val title: String, val view: String = "latest", val board: String? = null, val tag: String? = null) : Screen
     /** Of everything, or only of the threads started [by] someone, called [name]. */
@@ -97,6 +90,7 @@ sealed interface Screen {
 val Screen.page: Any get() = when (this) {
     is Screen.Thread -> "thread $id $floor"
     is Screen.Program -> "program $id"
+    is Screen.User -> "user $id"
     else -> this
 }
 
@@ -163,23 +157,47 @@ class Navigator(
     val here get() = stack.last()
 
     fun open(screen: Screen) {
-        if (here.page == screen.page) return
+        if (here.page == screen.page) {
+            // Asked for another part of it, someone's page beside their card begins there.
+            if (screen is Screen.User && screen.asked > 0) stack[stack.size - 1] = screen
+            return
+        }
         onOpen(here, screen)
+        // The four are where they always are, never over another.
+        Tab.entries.find { it.root == screen }?.let { return root(it) }
         if (beside && stack.size > 1) stack.removeRange(1, stack.size)
-        // One further down comes up, rather than being there twice.
-        else stack.indexOfLast { it.page == screen.page }.takeIf { it > 0 }?.let(stack::removeAt)
-        stack.add(screen)
+        stack.put(screen)
     }
 
-    /** In place of this one, as a merged thread's is by the one it went to. */
-    fun replace(screen: Screen) {
-        stack[stack.size - 1] = screen
+    /** In place of [left], as a merged thread's is by the one it went to, wherever that is still open. */
+    fun replace(left: Screen, screen: Screen) {
+        for (pages in stacks.values) {
+            val at = pages.indexOfLast { it.page == left.page }
+            if (at < 1) continue
+            pages[at] = screen
+            pages.withIndex().find { (i, it) -> i != at && it.page == screen.page }?.let { pages.removeAt(it.index) }
+        }
     }
 
-    /** What was being written is a thread now, which takes the place of its page and of its preview. */
-    fun published(thread: Screen.Thread) {
-        stack.removeRange(stack.indexOfLast { it is Screen.Write }, stack.size)
-        stack.add(thread)
+    /** What was being written is a thread now, which takes the place of its page and of its preview; false where those were left meanwhile. */
+    fun published(thread: Screen.Thread): Boolean {
+        val at = stack.indexOfLast { it is Screen.Write }
+        if (at < 0) return false
+        stack.removeRange(at, stack.size)
+        stack.put(thread)
+        return true
+    }
+
+    /** Over the others, where a page is only once, as it can be put together only once: one further down comes up. */
+    private fun MutableList<Screen>.put(screen: Screen) {
+        val before = indexOfLast { it.page == screen.page }.takeIf { it > 0 }?.let(::removeAt)
+        // Someone's stays at the part it was left at, unless another is asked for.
+        add(before?.takeIf { screen is Screen.User && screen.asked == 0L } ?: screen)
+    }
+
+    private fun root(of: Tab) {
+        tab = of
+        if (stack.size > 1) stack.removeRange(1, stack.size)
     }
 
     fun pick(to: Tab) {
@@ -209,8 +227,7 @@ class Navigator(
             Screen.Forum -> Tab.FORUM
             else -> Tab.TODAY
         }
-        tab = home
-        if (stack.size > 1) stack.removeRange(1, stack.size)
+        root(home)
         if (screen != home.root) stack.add(screen)
     }
 }
@@ -231,76 +248,3 @@ fun rememberNavigator(tab: MutableState<Tab>): Navigator {
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator") }
-
-private val FORUM: Uri = BuildConfig.FORUM.toUri()
-private val CLOCK: Uri = BuildConfig.CLOCK.toUri()
-private val HOME: Uri = BuildConfig.HOME.toUri()
-
-private infix fun Uri.isAt(site: Uri) = authority == site.authority
-
-/** The end of a link the bot sent in a group (鼠洞's docs/design.md §8.10). */
-private val PASS = Regex("[a-z0-9]{8}")
-
-private val SHELVES = mapOf("experiences" to Shelf.STORIES, "resources" to Shelf.TOOLS, "talks" to Shelf.TALKS)
-
-/** The app's own page for an address of the group's sites; their page for one it has none for; null elsewhere. */
-fun screenFor(address: String): Screen? {
-    val url = address.toUri()
-    val path = url.pathSegments
-    val id = path.getOrNull(1)?.toIntOrNull()
-    return when {
-        address == Notices.TODAY -> Screen.Today
-        url isAt FORUM -> when (path.firstOrNull()) {
-            "t" if (id != null && (path.size == 2 || path.size == 3 && PASS.matches(path[2]))) ->
-                Screen.Thread(id, url.getQueryParameter("floor")?.toIntOrNull(), pass = path.getOrNull(2))
-            "b" if (path.size == 2) -> Screen.Threads(path[1], board = path[1])
-            "u" if (id != null) -> Screen.User(id)
-            "notifications" -> Screen.Inbox
-            "drafts" -> Screen.Drafts
-            "badges" -> Screen.Badges(id)
-            "coins" -> Screen.Coins
-            "frequent" -> Screen.Threads("高频问题", view = FREQUENT, tag = url.getQueryParameter("tag"))
-            "search" -> Screen.Search(url.getQueryParameter("q").orEmpty())
-            "login", "settings" -> Screen.Settings()
-            null -> url.getQueryParameter("tag")?.let { Screen.Threads(it, tag = it) } ?: Screen.Forum
-            else -> Screen.Web(address)
-        }
-        url isAt CLOCK -> when (path.firstOrNull()) {
-            "programs" if (id != null && path.size == 2) -> Screen.Program(id)
-            "colleges" -> if (id != null) Screen.College(id) else Screen.Schools
-            "messages" -> Screen.Inbox
-            "requests" -> Screen.Requests()
-            "snapshots" if (id != null) -> Screen.Snapshot(id)
-            null -> Screen.Schools
-            else -> Screen.Web(address)
-        }
-        url isAt HOME -> when (val part = path.firstOrNull()) {
-            null -> Screen.Library(Shelf.CALENDAR)
-            in SHELVES if (path.size == 2) -> Screen.Read("/$part/${path[1]}/", url.fragment)
-            in SHELVES -> Screen.Library(SHELVES.getValue(part))
-            "faq" -> Screen.Library(Shelf.QUESTIONS, url.fragment?.let { "/faq/#$it" })
-            "join" -> Screen.Join
-            else -> Screen.Web(address)
-        }
-        else -> null
-    }
-}
-
-/** Opens the app at an address of the sites', from outside its pages. */
-fun Context.arrive(address: String) =
-    startActivity(Intent(Intent.ACTION_VIEW, address.toUri(), this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-
-/** Opens an address wherever it belongs: here, or in the browser. One without a site is the main site's. */
-fun Navigator.openLink(context: Context, address: String) {
-    val screen = screenFor(siteUrl(BuildConfig.HOME, address))
-    if (screen != null) open(screen) else context.leaveFor(address)
-}
-
-/** To whatever on this phone opens such an address: false, having said so, when nothing does. A number is only put in the dialler. */
-fun Context.leaveFor(address: String): Boolean = try {
-    startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    true
-} catch (_: ActivityNotFoundException) {
-    pocket.say("未找到可打开该链接的应用")
-    false
-}

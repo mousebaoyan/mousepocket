@@ -2,6 +2,7 @@ package cn.mousebaoyan.mousepocket.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
@@ -107,12 +108,14 @@ fun ImagesPage(screen: Screen.Images) {
             Tap(Icons.Close, "关闭", { navigator.back() }, color = Color.White)
             if (screen.photos.size > 1) Words("${pager.currentPage + 1} / ${screen.photos.size}", color = Color.White, style = Type.small)
             Row {
-                Tap(Icons.Share, "分享", {
+                fun keep(then: (Uri) -> Unit) {
                     scope.launch {
-                        bitmap()?.let { context.share(context.save(it)) } ?: context.pocket.say("图片尚未加载完成，无法分享")
+                        val picture = bitmap() ?: return@launch context.pocket.say("图片尚未加载完成，请稍后重试")
+                        context.save(picture)?.let(then)
                     }
-                }, color = Color.White)
-                Tap(Icons.Download, "保存到相册", { scope.launch { context.pocket.say(if (bitmap()?.let { context.save(it) } != null) "已保存到相册" else "图片尚未加载完成，无法保存") } }, color = Color.White)
+                }
+                Tap(Icons.Share, "分享", { keep(context::share) }, color = Color.White)
+                Tap(Icons.Download, "保存到相册", { keep { context.pocket.say("已保存到相册") } }, color = Color.White)
             }
         }
     }

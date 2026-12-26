@@ -22,6 +22,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,11 +33,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.pocket
@@ -53,6 +56,7 @@ import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.share
 import cn.mousebaoyan.mousepocket.ui.toggleable
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,9 +74,12 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
     var names by remember { mutableStateOf(false) }
     var drawing by remember { mutableStateOf(false) }
     val layer = rememberGraphicsLayer()
+    var most by remember { mutableIntStateOf(Int.MAX_VALUE) }
     fun keep(then: (Uri) -> Unit) {
+        // Taller than the phone can draw at once, or more than an old one has memory for: it is there twice while it is kept.
+        if (layer.size.height > most || layer.size.width * layer.size.height > MOST_PIXELS) return context.pocket.say("内容过长，请减少楼层")
         scope.launch {
-            then(context.save(layer.toImageBitmap().asAndroidBitmap()))
+            context.save(layer.toImageBitmap().asAndroidBitmap())?.let(then)
             onClose()
         }
     }
@@ -100,6 +107,7 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
             Row(Modifier.padding(horizontal = 22.dp)) { Chip("显示名字", names, { names = !names }) }
             Box(Modifier.padding(horizontal = 22.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(16.dp)).drawWithContent {
+                    most = drawContext.canvas.nativeCanvas.maximumBitmapHeight
                     layer.record { this@drawWithContent.drawContent() }
                     drawLayer(layer)
                 }) {
@@ -137,18 +145,50 @@ private fun Picture(thread: ThreadDetail?, floors: List<Floor>, names: Boolean) 
     }
 }
 
-/** Room for one more among the phone's pictures, where other apps find it; no permission is needed for one's own. */
-fun Context.newPicture(type: String): Uri {
+/** Room for one more among the phone's pictures, where other apps find it; no permission is needed for one's own. Null, having said so, where the phone has none. */
+fun Context.newPicture(type: String): Uri? {
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "mousepocket-${System.currentTimeMillis()}")
         put(MediaStore.Images.Media.MIME_TYPE, type)
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/鼠兜")
     }
-    return checkNotNull(contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) { "No gallery" }
+    val uri = try {
+        contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+    } catch (e: RuntimeException) {
+        // What the phone's gallery turns it down with is the maker's choice.
+        Journal.failed("a new picture", e)
+        null
+    }
+    if (uri == null) pocket.say(NO_ROOM)
+    return uri
 }
 
-suspend fun Context.save(bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
-    val uri = newPicture("image/png")
-    contentResolver.openOutputStream(uri)!!.use { bitmap.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) }
-    uri
+/** The same with [bitmap] in it. */
+suspend fun Context.save(bitmap: Bitmap): Uri? = withContext(Dispatchers.IO) {
+    val uri = newPicture("image/png") ?: return@withContext null
+    try {
+        val out = contentResolver.openOutputStream(uri) ?: throw IOException("No gallery")
+        out.use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("Not written") }
+        uri
+    } catch (e: IOException) {
+        lost(uri, e)
+    } catch (e: SecurityException) {
+        lost(uri, e)
+    }
 }
+
+private fun Context.lost(uri: Uri, e: Exception): Uri? {
+    Journal.failed("a picture", e)
+    try {
+        contentResolver.delete(uri, null, null)
+    } catch (_: RuntimeException) {
+        // Then its empty place stays there.
+    }
+    pocket.say(NO_ROOM)
+    return null
+}
+
+/** About 26 floors of the usual length. */
+private const val MOST_PIXELS = 12_000_000
+
+private const val NO_ROOM = "无法保存图片，请检查存储空间后重试"

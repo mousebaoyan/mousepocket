@@ -23,6 +23,7 @@ import cn.mousebaoyan.mousepocket.R
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Program
 import cn.mousebaoyan.mousepocket.data.now
+import cn.mousebaoyan.mousepocket.forum.AT_ONCE
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.schools.ProgramRow
 import java.io.IOException
@@ -62,8 +63,9 @@ fun Navigator.receive(intent: Intent, signIn: SignIn, onShared: (String) -> Unit
             // Only what another app offers: a path could be to one of this app's own files.
             val images = (IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)))
                 .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
-            if (images.isNotEmpty()) signIn.then { arrive(Screen.Write(images = images.take(9).map(Uri::toString), body = text)) }
+            // No more than a post may have: it goes along with the pages, which the phone keeps only so much of.
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim().take(30_000)
+            if (images.isNotEmpty()) signIn.then { arrive(Screen.Write(images = images.take(AT_ONCE).map(Uri::toString), body = text)) }
             else if (text.isNotEmpty()) {
                 val own = LINK.find(text)?.value?.let(::screenFor)
                 if (own != null) arrive(own) else onShared(text)

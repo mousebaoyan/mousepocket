@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-// Ink lines, filled with apricot where picked: drawn the way the mascot is (docs/experience.md §14).
+// Ink lines, filled with apricot where picked: drawn the way the mascot is, each in the middle of its square (docs/experience.md §14).
 
 private fun icon(vararg lines: String, weight: Float = 1.8f, dots: String? = null, fill: String? = null, fillColor: Color? = null, ink: Color = Color.Black): ImageVector =
     ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
@@ -30,8 +30,8 @@ object Icons {
     val Back = icon("M14.5 5 8 12l6.500 7")
     val Close = icon("M6 6l12 12M18 6 6 18")
     val Check = icon("m5 12.5 4.5 4.500L19 7.500", weight = 2.2f)
-    val Down = icon("m7 10 5 5 5-5")
-    val Next = icon("m9.500 6 6 6-6 6")
+    val Down = icon("m7 9.500 5 5 5-5")
+    val Next = icon("m9 6 6 6-6 6")
     val Filter = icon("M4 7h16M7 12h10M10 17h4")
     val More = icon(dots = "M5.5 12h.01M12 12h.01M18.5 12h.01")
     val Send = icon("M12 19V5M6 11l6-6 6 6", weight = 2f)
@@ -44,7 +44,7 @@ object Icons {
     val StarFilled = icon(fill = "m12 4 2.500 5.200 5.700.8-4.100 4 1 5.600L12 16.900l-5.100 2.700 1-5.600-4.100-4 5.700-.8z", fillColor = Color(0xFFF6BD94))
     val Share = icon("M12 15V4M8 7.500 12 3.500l4 4M6.800 11.500A1.800 1.800 0 0 0 5 13.300v4.900A1.800 1.800 0 0 0 6.800 20h10.400a1.800 1.800 0 0 0 1.800-1.800v-4.900a1.800 1.800 0 0 0-1.800-1.800")
     val Copy = icon("M10.800 9h6.400A1.800 1.800 0 0 1 19 10.800v7.400a1.800 1.800 0 0 1-1.800 1.800h-6.400A1.800 1.800 0 0 1 9 18.200v-7.400A1.800 1.800 0 0 1 10.800 9zM15 5.800A1.800 1.800 0 0 0 13.200 4H6.800A1.800 1.800 0 0 0 5 5.800v7.400a1.800 1.800 0 0 0 .9 1.560")
-    val Reply = icon("M10 6 4.500 11.500 10 17M5 11.500h8.500a6 6 0 0 1 6 6V19")
+    val Reply = icon("M10 5.500 4.500 11 10 16.500M5 11h8.500a6 6 0 0 1 6 6v1.500")
     val Edit = icon("M5 19h3.500L19 8.500 15.500 5 5 15.500zM13.500 7l3.500 3.500")
     val Trash = icon("M5 7h14M9.500 7V5.700A1.300 1.300 0 0 1 10.800 4.400h2.400a1.300 1.300 0 0 1 1.300 1.300V7M7 7l.7 10.800a1.800 1.800 0 0 0 1.800 1.700h5a1.800 1.800 0 0 0 1.800-1.700L17 7M10.300 10.500v5.500M13.700 10.500v5.500")
     val Flag = icon("M6 20V4.500M6 5h11.500l-2.500 4 2.500 4H6")
@@ -61,8 +61,8 @@ object Icons {
     val Phone = icon("M8.500 3.500h7A1.500 1.500 0 0 1 17 5v14a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 19V5a1.500 1.500 0 0 1 1.500-1.500zM11 17.500h2")
     val Contrast = icon(circle(12f, 12f, 8.2f), "M12 3.800v16.400M12 8h7M12 12h8.200M12 16h7")
     val Info = icon(circle(12f, 12f, 8.3f), "M12 11.500v4.800", dots = "M12 8.200h.01")
-    val Cap = icon("M2.500 9.500 12 5l9.500 4.500L12 14zM6.500 11.500V16c1.500 1.600 3.300 2.300 5.500 2.300s4-.7 5.500-2.300v-4.500")
-    val Sprout = icon("M12 20v-8.500M12 12.500c0-3.600-2.300-6-6.500-6 0 3.600 2.300 6 6.500 6zM12 15c0-2.900 1.900-4.800 6-4.800 0 3.200-1.900 4.800-6 4.800")
+    val Cap = icon("M2.500 9.850 12 5.350l9.500 4.500L12 14.350zM6.500 11.850v4.500c1.500 1.600 3.300 2.300 5.500 2.300s4-.7 5.500-2.300v-4.500")
+    val Sprout = icon("M12.250 18.750v-8.500M12.250 11.250c0-3.600-2.300-6-6.500-6 0 3.600 2.300 6 6.500 6zM12.250 13.750c0-2.900 1.900-4.800 6-4.800 0 3.200-1.900 4.800-6 4.800")
     val Coin = icon(circle(12f, 12f, 8.3f), "M9 8.500l3 3.500 3-3.500M12 12v4.500M9.500 13h5")
     val Play = icon("M5 5.500h14a1.500 1.500 0 0 1 1.500 1.500v10a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 17V7A1.500 1.500 0 0 1 5 5.500zM10.300 9.300l4.400 2.700-4.400 2.700z")
     val Pack = icon("M4.500 8 12 4.300 19.500 8v8L12 19.700 4.500 16zM4.500 8l7.500 3.700L19.500 8M12 11.700v8")
@@ -71,7 +71,7 @@ object Icons {
     val Link = icon("M10 14a4 4 0 0 0 6 0l2.500-2.500a4 4 0 0 0-5.700-5.700L11.500 7M14 10a4 4 0 0 0-6 0l-2.500 2.500a4 4 0 0 0 5.700 5.700L12.500 17")
     val Open = icon("M13 5h6v6M19 5l-8.500 8.500M10 6.500H6.800A1.800 1.800 0 0 0 5 8.300v8.900A1.800 1.800 0 0 0 6.800 19h8.900a1.800 1.800 0 0 0 1.800-1.800V14")
     /** Out of the app; [Next] stays in it. */
-    val Out = icon("M8 16l8.500-8.500M9.500 7h7.500v7.500")
+    val Out = icon("M7.500 16.500l8.500-8.500M9 7.500h7.500v7.500")
     val Book = icon("M12 6.500C10.500 5.300 8.300 4.900 5.800 4.950A1.300 1.300 0 0 0 4.500 6.250v10.500a1.200 1.200 0 0 0 1.250 1.200C8.300 17.900 10.500 18.300 12 19.500c1.500-1.200 3.700-1.600 6.250-1.550a1.200 1.200 0 0 0 1.250-1.200V6.250a1.300 1.300 0 0 0-1.300-1.300C15.700 4.900 13.500 5.300 12 6.500zM12 6.500v13")
     val Bubble = icon("M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6.500a3 3 0 0 1-3 3h-5.500L7 20.500v-4a3 3 0 0 1-3-3z")
     val Draft = icon("M7.800 3.500h5.700L18 8v10.700a1.800 1.800 0 0 1-1.800 1.800H7.800A1.800 1.800 0 0 1 6 18.700V5.300A1.800 1.800 0 0 1 7.800 3.500zM13.500 3.700v2.900A1.400 1.400 0 0 0 14.900 8h2.900M9 12.300h6M9 15.800h4")
@@ -80,7 +80,7 @@ object Icons {
     val Refresh = icon("M19 12a7 7 0 1 1-2.100-5M19 4v4h-4")
     val Gift = icon("M5.200 9h13.600a.7.7 0 0 1 .7.7v2.100a.7.7 0 0 1-.7.7H5.200a.7.7 0 0 1-.7-.7V9.700a.7.7 0 0 1 .7-.7zM6 12.500v6A1.500 1.500 0 0 0 7.500 20h9a1.500 1.500 0 0 0 1.500-1.500v-6M12 9v11M12 9C10.800 5.800 9.300 4 7.800 4.300 5.800 4.800 6.300 8.800 12 9c5.700-.2 6.200-4.200 4.200-4.700C14.700 4 13.200 5.800 12 9")
     val Rise = icon("m4 16.500 5.500-5.500 3.500 3.500 7-7M15 7.500h5v5")
-    val Wrench = icon("M14.700 6.300a1 1 0 0 0 0 1.400l1.600 1.600a1 1 0 0 0 1.400 0l3-3a5.500 5.500 0 0 1-7.300 7.300l-6.300 6.300a2 2 0 0 1-2.800-2.800l6.300-6.300a5.500 5.500 0 0 1 7.300-7.300z")
+    val Wrench = icon("M14.150 6.650a1 1 0 0 0 0 1.400l1.600 1.600a1 1 0 0 0 1.400 0l3-3a5.500 5.500 0 0 1-7.300 7.300l-6.300 6.300a2 2 0 0 1-2.800-2.800l6.300-6.300a5.500 5.500 0 0 1 7.300-7.300z")
     val Quote = icon("M5 7h14M5 12h14M5 17h8")
     /** A badge, as the forum draws one; its colour says of what metal it is. */
     val Medal = icon(circle(12f, 9.2f, 5.7f), "M8.500 13.900 7.300 20.300l4.700-2.600 4.700 2.600-1.200-6.400")
@@ -88,9 +88,9 @@ object Icons {
 
     // The four at the bottom, with the part that fills when picked. Two colours, so they are drawn in
     // both rather than tinted.
-    fun today(on: Color?, ink: Color = Color.Black) = icon("M2.5 17h19M7 20.500h10M12 5.500V8M5 8.700l1.600 1.600M19 8.700l-1.600 1.600", weight = 1.7f, fill = "M6.500 17a5.500 5.500 0 0 1 11 0z", fillColor = on, ink = ink)
+    fun today(on: Color?, ink: Color = Color.Black) = icon("M2.5 16h19M7 19.500h10M12 4.500V7M5 7.700l1.600 1.600M19 7.700l-1.600 1.600", weight = 1.7f, fill = "M6.500 16a5.500 5.500 0 0 1 11 0z", fillColor = on, ink = ink)
     fun forum(on: Color?, ink: Color = Color.Black) = icon("M8.500 9h7M8.500 12.300h4", weight = 1.7f, fill = "M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6.500a3 3 0 0 1-3 3h-5.500L7 20.500v-4a3 3 0 0 1-3-3z", fillColor = on, ink = ink)
-    fun schools(on: Color?, ink: Color = Color.Black) = icon("M6 11.500V16c1.500 1.700 3.500 2.500 6 2.500s4.500-.8 6-2.500v-4.500M21.500 9.200V15", weight = 1.7f, fill = "M12 4.500 2.500 9.200 12 14l9.500-4.800z", fillColor = on, ink = ink)
+    fun schools(on: Color?, ink: Color = Color.Black) = icon("M6 12v4.500c1.500 1.700 3.500 2.500 6 2.500s4.500-.8 6-2.500V12M21.500 9.700v5.800", weight = 1.7f, fill = "M12 5 2.500 9.700l9.500 4.800 9.500-4.800z", fillColor = on, ink = ink)
     fun me(on: Color?, ink: Color = Color.Black) = icon(
         "M6.52 10.14A2.7 2.7 0 1 1 9.70 8.24M14.30 8.24A2.7 2.7 0 1 1 17.48 10.14", weight = 1.7f, dots = "M9.500 14.300h.01M14.500 14.300h.01",
         fill = "M4.700 14.500a7.300 6.600 0 0 1 14.600 0c0 3-2.100 4.500-4.900 4.500H9.600c-2.800 0-4.900-1.500-4.900-4.500z", fillColor = on, ink = ink,

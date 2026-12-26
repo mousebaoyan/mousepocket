@@ -6,6 +6,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
@@ -28,6 +30,8 @@ import kotlinx.coroutines.withContext
 object Journal {
     /** The file goes aside at this size, in place of the one before. */
     private const val MOST = 256 * 1024L
+    /** One that ends within this many milliseconds of being opened can't be used. */
+    private const val SOON = 20_000L
     /** So far down a stack is enough to find a place in the code by. */
     private const val DEEP = 16
     /** What R8 puts for each source file: which of its mappings names it, the same all over. */
@@ -41,26 +45,61 @@ object Journal {
 
     val crashed: Boolean get() = crash.exists()
 
+    /** Which version ended by itself, and how often without anyone leaving it in between. */
+    private val falls get() = File(dir, "falls")
+    /** When someone opened it in this process, or this began. */
+    private var opened = Process.getStartElapsedRealtime()
+
+    /** It has ended by itself again and again as it was opened, and is not to be opened that way once more (update/Rescue.kt). */
+    var falling = false
+        private set
+
     fun open(context: Context) {
         dir = File(context.filesDir, "journal").apply { mkdirs() }
+        falling = fallen() > 1
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             // At once, as the process ends with it.
             write("crashed on ${thread.name}: ${places(e)}")
             try {
+                // After it was in use for a while, it can be opened.
+                falls.writeText("${BuildConfig.VERSION_CODE} ${if (SystemClock.elapsedRealtime() - opened < SOON) fallen() + 1 else 1}")
                 crash.writeText("${BuildConfig.VERSION_NAME}\n${places(e)}")
             } catch (_: IOException) {
             }
             system?.uncaughtException(thread, e)
         }
-        say("started")
-        writer.execute {
+        say(if (falling) "started, after ${fallen()} crashes" else "started")
+        // The rest asks the app.
+        if (!falling) writer.execute {
             (about(context) + ends(context)).forEach(::write)
             if (crash.length() == 0L) return@execute
-            val (version, trace) = crash.readText().split('\n', limit = 2)
-            runBlocking { context.pocket.usage.crashed(Crash(crash.lastModified() / 1000, frozen = false, trace), version).join() }
+            // Without its second half where the phone was full.
+            crash.readText().split('\n', limit = 2).takeIf { it.size == 2 }?.let { (version, trace) ->
+                runBlocking { context.pocket.usage.crashed(Crash(crash.lastModified() / 1000, frozen = false, trace), version).join() }
+            }
             crash.writeText("")
         }
+    }
+
+    private fun fallen(): Int = try {
+        // Half of it is all there may be, as the app was ending.
+        val said = falls.readText().split(' ').map(String::toIntOrNull)
+        if (said.first() == BuildConfig.VERSION_CODE) said.getOrNull(1) ?: 0 else 0
+    } catch (_: IOException) {
+        0
+    }
+
+    /** Someone has it in front of them, or no longer: whoever could leave it had it open. */
+    fun seen(on: Boolean) {
+        say(if (on) "in front" else "out of sight")
+        if (on) opened = SystemClock.elapsedRealtime() else if (!falling) writer.execute { falls.delete() }
+    }
+
+    /** To be opened as ever. */
+    fun risen() {
+        falling = false
+        falls.delete()
     }
 
     fun say(text: String) {
@@ -136,7 +175,7 @@ object Journal {
         val to = File(context.cacheDir, "journal/mousepocket-log.txt").apply { parentFile!!.mkdirs() }
         // After what was said till now.
         writer.submit {
-            to.writeText((about(context) + "").joinToString("\n"))
+            to.writeText((if (falling) listOf("鼠兜 ${BuildConfig.VERSION_NAME}", "") else about(context) + "").joinToString("\n"))
             for (one in listOf(older, file)) if (one.exists()) to.appendBytes(one.readBytes())
         }.get()
         crash.delete()

@@ -67,7 +67,6 @@ import cn.mousebaoyan.mousepocket.core.HomeContent
 import cn.mousebaoyan.mousepocket.core.InboxFilter
 import cn.mousebaoyan.mousepocket.core.KINDS
 import cn.mousebaoyan.mousepocket.core.Moment
-import cn.mousebaoyan.mousepocket.core.NewThreads
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Stage
 import cn.mousebaoyan.mousepocket.core.Thread
@@ -76,6 +75,7 @@ import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.daysAway
 import cn.mousebaoyan.mousepocket.core.exact
+import cn.mousebaoyan.mousepocket.core.newest
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.core.quote
 import cn.mousebaoyan.mousepocket.core.said
@@ -153,7 +153,6 @@ import kotlinx.coroutines.launch
 
 /** Opened again after this long, what is new counts from the last time. */
 private const val A_WHILE = 4 * 3600L
-private const val WEEK = 7 * 86_400L
 
 /** How much of a kind is listed before the rest is asked for. */
 private const val FEW = 3
@@ -175,7 +174,7 @@ fun TodayPage() {
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val entries by pocket.messages.entries.collectAsStateWithLifecycle()
     val unread by pocket.messages.unread.collectAsStateWithLifecycle()
-    val fresh by rememberKept(Keys.newThreads)
+    val lately by rememberKept(Keys.lately)
     val asked by rememberKept(Keys.threads(UNANSWERED))
     val goOn by rememberKept(Keys.threads(UNREAD))
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
@@ -183,19 +182,19 @@ fun TodayPage() {
     val seen = seenKept?.value.orEmpty()
 
     // Started, as far as whoever opened the app is concerned.
-    ReportDrawnWhen { fresh != null }
+    ReportDrawnWhen { lately != null }
     // A visit ends once it has been left for a while; until then what is new stays put.
     LifecycleResumeEffect(Unit) {
         val at = now()
         // The first time ever, since yesterday morning says enough.
         val before = pocket.choices.now.todayAt.takeIf { it > 0 } ?: at.beijingDay().minusDays(1).unix()
-        pocket.choices.change { (if (at - before > A_WHILE) copy(todaySince = maxOf(before, at - WEEK)) else this).copy(todayAt = at) }
+        pocket.choices.change { (if (at - before > A_WHILE) copy(todaySince = before) else this).copy(todayAt = at) }
         onPauseOrDispose { pocket.choices.change { copy(todayAt = now()) } }
     }
     val since = choices.todaySince.takeIf { it > 0 } ?: today.minusDays(1).unix()
-    val refresh = rememberRefresh(since to signIn.signedIn) {
+    val refresh = rememberRefresh(signIn.signedIn) {
         val anyone = arrayOf<suspend () -> Unit>(
-            { pocket.threads.refreshNew(since) },
+            { pocket.threads.refreshLately() },
             { pocket.threads.refresh(UNANSWERED) },
             { pocket.schools.refreshSchools() },
             // The main site may take its time, and nothing here waits for it.
@@ -216,15 +215,16 @@ fun TodayPage() {
     val agenda = remember(plan, now / 60) { agendaOf(plan, now) }
     val waiting = remember(plan, choices.putOff, now / 3600) { plan.waiting(choices, now) }
     val mySchools = remember(follows, choices.picked) { mySchools(follows, choices) }
-    val news = remember(entries) { entries.filterIsInstance<Entry.OfClock>().map { it.message }.filter { it.kind == "college_news" && it.created_at > since } }
+    val news = remember(entries, since, today) { entries.filterIsInstance<Entry.OfClock>().map { it.message }.filter { it.kind == "college_news" && it.created_at > maxOf(since, today.minusDays(7).unix()) } }
     val calls = remember(entries) { entries.filter { it.unread && it is Entry.OfThread && it.fits(InboxFilter.ME) } }
     // The one that suits them best; the others are a tap away.
     val question = remember(asked, mySchools, choices.directions) { asked?.value?.items.orEmpty().maxByOrNull { t -> t.tags.count { it in mySchools || it in choices.directions } } }
         .takeIf { TodayBlock.ASKED !in choices.hidden }
     // Nothing is there twice.
-    val topics = remember(fresh, mySchools, question) { topicsOf(fresh?.value, mySchools).filter { it.id != question?.id } }
-    val left = remember(goOn, seen, topics) { goOn?.value?.items.orEmpty().filter { t -> t.unreadCount(seen) > 0 && topics.none { it.id == t.id } }.take(3) }
     var all by rememberSaveable(since) { mutableStateOf(false) }
+    val topics = remember(lately, since, mySchools, question) { lately?.value.orEmpty().filter { it.id != question?.id }.newest(since, mySchools) }
+    val shown = if (TodayBlock.NEW in choices.hidden) emptyList() else if (all) topics else topics.upTo(5)
+    val left = remember(goOn, seen, shown) { goOn?.value?.items.orEmpty().filter { t -> t.unreadCount(seen) > 0 && shown.none { it.id == t.id } }.take(3) }
     var allNews by rememberSaveable(since) { mutableStateOf(false) }
 
     val list = rememberLazyListState()
@@ -238,7 +238,7 @@ fun TodayPage() {
             Tap(Icons.Search, "搜索", { navigator.open(Screen.Search()) })
             Tap(Icons.Bell, if (unread > 0) "消息，$unread 条未读" else "消息", { signIn.then { navigator.open(Screen.Inbox) } }, dot = unread > 0)
         }
-        Stale(refresh, fresh?.at)
+        Stale(refresh, lately?.at)
         Pullable(refresh, Modifier.weight(1f)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                 top()
@@ -258,21 +258,22 @@ fun TodayPage() {
                         }
                     }
                     TodayBlock.NEW -> {
-                        val new = fresh?.value
-                        if (new == null) {
+                        val kept = lately?.value
+                        if (kept == null) {
                             item("loading") { Unfetched(refresh) }
                             continue
                         }
-                        val shown = if (all) topics else topics.upTo(5)
-                        item("since") {
-                            val count = new.total - (new.items.size - topics.size)
-                            Heading("最新话题", Modifier.padding(start = 24.dp, end = 16.dp), note = if (count == 0) "暂无" else "$count 个")
+                        item("newest") {
+                            val count = topics.count { it.created_at.beijingDay() == today }
+                            Heading("最新话题", Modifier.padding(start = 24.dp, end = 16.dp), note = if (count == 0) null else "今天 $count 个")
                         }
                         val more = topics.size - shown.size
-                        val rest = all && new.total > new.items.size
+                        // Away for long, they missed more than one page of the forum's list has.
+                        val rest = all && kept.lastOrNull()?.let { it.created_at > since } == true
                         itemsIndexed(shown, key = { _, topic -> "topic ${topic.id}" }) { i, topic ->
                             Box(Modifier.animateItem().slice(i == 0, i == shown.lastIndex && more == 0 && !rest)) {
-                                if (i == 0) HotTopic(topic, now) { open(block, topic, it) } else TopicRow(topic, now, seen, { open(block, topic) }, created = true)
+                                // The first has more room, for what is said in it.
+                                if (i == 0 && topic.reply_count > 0) HotTopic(topic, now) { open(block, topic, it) } else TopicRow(topic, now, seen, { open(block, topic) }, created = true)
                             }
                         }
                         if (more > 0) item("more") { Box(Modifier.slice(last = true)) { Unfold("展开其余 $more 个", false, { all = true }) } }
@@ -292,7 +293,7 @@ fun TodayPage() {
                         Card(title = "继续阅读") { for (thread in left) key(thread.id) { GoOnRow(thread, thread.unreadCount(seen)) { open(block, thread) } } }
                     }
                 }
-                if (fresh != null) item("end") {
+                if (lately != null) item("end") {
                     Column(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                         Mouse()
                         Words("已全部看完", style = Type.small, color = colors.soft)
@@ -304,9 +305,6 @@ fun TodayPage() {
 }
 
 fun mySchools(follows: List<Follow>, choices: Choices): Set<String> = follows.mapTo(HashSet()) { it.school.name } + choices.picked
-
-/** What is new, with one's own schools first. */
-fun topicsOf(new: NewThreads?, mySchools: Set<String>): List<Thread> = new?.items.orEmpty().sortedByDescending { it.tags.any(mySchools::contains) }
 
 /** What only has to be asked or said once: how the year went, and that the phone holds reminders back. */
 private fun LazyListScope.askedOnce(choices: Choices, now: Long) {

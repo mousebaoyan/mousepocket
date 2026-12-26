@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -16,15 +17,21 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /** Letters stand in the middle of their line whatever font the phone has, so the hint is where what is typed will be. */
@@ -39,10 +46,11 @@ fun Field(
     onGo: (() -> Unit)? = null, trail: @Composable RowScope.() -> Unit = {},
 ) {
     val even = style.copy(lineHeightStyle = EVEN)
+    var laid by remember { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     BasicTextField(
         state, modifier, !LocalStill.current, inputTransformation = only,
         textStyle = LocalTextStyle.current.merge(even).copy(color = colors.ink), cursorBrush = SolidColor(colors.teal), keyboardOptions = keys,
-        onKeyboardAction = onGo?.let { go -> { go() } },
+        onKeyboardAction = onGo?.let { go -> { go() } }, onTextLayout = { laid = it },
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(1, lines),
         decorator = { inner ->
             Row(
@@ -51,7 +59,8 @@ fun Field(
             ) {
                 Box(Modifier.weight(1f).align(if (filled) Alignment.CenterVertically else Alignment.Top).padding(vertical = if (filled) 10.dp else 0.dp), if (lines == 1) Alignment.CenterStart else Alignment.TopStart) {
                     if (state.text.isEmpty()) Words(hint, style = even, color = colors.soft, lines = if (lines == 1) 1 else 3)
-                    inner()
+                    // As the hint is, but by the whole of the text: what is seen of it may have been scrolled.
+                    Box(Modifier.offset { IntOffset(0, laid()?.let { toMiddle(it.size.height, it.firstBaseline, it.lastBaseline, style.fontSize) } ?: 0) }) { inner() }
                 }
                 trail()
             }

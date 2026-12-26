@@ -65,7 +65,7 @@ private val USES = listOf(
     "PUT /users/{}/follow" to "follow",
     "PUT /users/{}/endorsement" to "endorse",
     "PATCH /me" to "profile",
-    "PUT /colleges/{}/follow" to "college",
+    "PATCH /me/follows" to "college",
     "PUT /colleges/{}/tags/{}" to "tag",
     "POST /inclusion-requests" to "request",
     "PUT /programs/{}/application" to "plan",

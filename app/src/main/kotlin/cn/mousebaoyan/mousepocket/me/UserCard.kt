@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Look
+import cn.mousebaoyan.mousepocket.ui.Navigator
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Sheet
@@ -67,7 +69,7 @@ fun UserCard(writer: Writer, onClose: () -> Unit) {
             Pill("查看主页", { onClose(); navigator.open(Screen.User(writer.id)) }, Modifier.weight(1f), Look.QUIET, wide = true)
         }
     }) {
-        Portrait(user?.value, writer.display_name, writer.avatar_url, writer.id, standingOf(writer.level, writer.role, writer.title), Modifier.padding(horizontal = 22.dp).clip(CARD).background(colors.ground))
+        Portrait(user?.value, writer.display_name, writer.avatar_url, writer.id, standingOf(writer.level, writer.role, writer.title), Modifier.padding(horizontal = 22.dp).clip(CARD).background(colors.ground), onFigure = { onClose(); navigator.openFigure(writer.id, it) })
     }
 }
 
@@ -86,10 +88,11 @@ private fun Said(text: String, style: TextStyle, modifier: Modifier = Modifier, 
 
 /**
  * Someone as others see them: on what they chose to stand before, out to its edges, and in what frame
- * (鼠洞's design §8.16). [name] and [avatar] are for until [user] is here.
+ * (鼠洞's design §8.16). [name] and [avatar] are for until [user] is here; [onFigure] is
+ * asked for the part of their page one of their figures counts, or for their followers.
  */
 @Composable
-fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: String, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null) {
+fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: String, modifier: Modifier = Modifier, onFigure: ((Part?) -> Unit)? = null, onOpen: (() -> Unit)? = null) {
     val behind = user?.background?.let { it.card_url?.let { url -> siteUrl(BuildConfig.FORUM, url) } ?: it.preset?.let { preset -> "file:///android_asset/backdrops/$preset.webp" } }
     Box(modifier.fillMaxWidth()) {
         if (behind != null) {
@@ -109,14 +112,14 @@ fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: Stri
                         Said(standing, Type.small, color = colors.soft)
                     }
                 }
-                About(user)
+                About(user, onFigure)
             }
         }
     }
 }
 
 @Composable
-private fun About(user: User?) {
+private fun About(user: User?, onFigure: ((Part?) -> Unit)?) {
     if (user == null) return
     user.user_status?.let { Said("${it.emoji} ${it.text}", Type.small) }
     if (user.bio.isNotBlank()) Said(user.bio, Type.small, color = colors.soft)
@@ -125,16 +128,28 @@ private fun About(user: User?) {
             for (badge in user.badges) BadgeTag(badge, if (LocalHalo.current != null) colors.card.copy(alpha = 0.85f) else colors.bubble)
         }
     }
+    val me by LocalContext.current.pocket.account.me.collectAsStateWithLifecycle()
     // On a ground of its own, as the picture behind may be of any colour.
-    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp).background(if (LocalHalo.current != null) colors.card.copy(alpha = 0.82f) else colors.bubble, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(8.dp)) {
-        for ((label, count) in listOf("帖子" to user.stats.threads, "回复" to user.stats.posts, "获赞" to user.stats.likes, "被采纳" to user.stats.solved, "粉丝" to user.stats.followers)) {
-            Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp).clip(RoundedCornerShape(14.dp)).background(if (LocalHalo.current != null) colors.card.copy(alpha = 0.82f) else colors.bubble)) {
+        // What was liked is in the first part, under 获赞最多.
+        for ((label, count, part) in listOf(
+            Triple("帖子", user.stats.threads, Part.THREADS), Triple("回复", user.stats.posts, Part.REPLIES), Triple("获赞", user.stats.likes, Part.ABOUT),
+            Triple("被采纳", user.stats.solved, Part.SOLVED), Triple("粉丝", user.stats.followers, null),
+        )) {
+            val leads = onFigure != null && count > 0 && (part != null || me?.id == user.id || user.relations_public)
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).then(if (leads) Modifier.clickable(role = Role.Button, onClickLabel = "查看") { onFigure(part) } else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Words("$count", style = Type.title.copy(fontFeatureSettings = "tnum"))
                 Words(label, style = Type.tiny, color = colors.soft)
             }
         }
     }
 }
+
+fun Navigator.openFigure(user: Int, part: Part?) = open(if (part != null) Screen.User(user, part, System.currentTimeMillis()) else Screen.Relations(user, Circle.FOLLOWERS))
 
 @Composable
 fun FollowButton(user: User, modifier: Modifier = Modifier, wide: Boolean = false, onCard: Boolean = true) {

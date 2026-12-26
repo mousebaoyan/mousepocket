@@ -77,6 +77,17 @@
       "answer": "CollegePage"
     },
     {
+      "call": "PATCH /me/follows",
+      "body": {
+        "follow": [
+          "integer"
+        ],
+        "unfollow": [
+          "integer"
+        ]
+      }
+    },
+    {
       "call": "PUT /colleges/{}/follow"
     },
     {

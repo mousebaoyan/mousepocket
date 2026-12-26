@@ -63,8 +63,17 @@ private val AUTOSTART = listOf(
 private fun Context.autostart(): Intent? = AUTOSTART.map { (pkg, name) -> Intent().setComponent(ComponentName(pkg, name)) }
     .firstOrNull { packageManager.resolveActivity(it, 0) != null }
 
-/** Xiaomi's phones have both of their switches on the app's page of the system's settings. */
-private val XIAOMI = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+/** What a maker calls its own switches for an app that goes on by itself, and what to choose there; the phone doesn't tell an app how they are. */
+private val OWN: Pair<String, String>? = when (Build.MANUFACTURER.lowercase()) {
+    "xiaomi" -> "自启动和省电策略" to "允许「自启动」，「省电策略」选「无限制」"
+    "huawei", "honor" -> "应用启动管理" to "关闭鼠兜的「自动管理」，再允许自启动、关联启动和后台活动"
+    "vivo" -> "自启动和后台耗电" to "允许「自启动」和「后台高耗电」"
+    "oppo", "oneplus", "realme" -> "自启动和后台运行" to "允许「自启动」和「完全后台行为」"
+    else -> null
+}
+
+/** These cut every app off the network with the screen off, unless told not to; the switch for that has no address of its own. */
+private val OFFLINE_ASLEEP = Build.MANUFACTURER.lowercase() in setOf("huawei", "honor")
 
 private fun Context.openAppPage() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
@@ -125,12 +134,13 @@ fun GuideSheet(onClose: () -> Unit) {
             if (Build.VERSION.SDK_INT in 31..32) Step("闹钟和提醒", "关闭时提醒可能延迟", Icons.Clock, pocket.alarms.exact) {
                 context.go(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
             } else null,
-            if (XIAOMI) Step("自启动和省电策略", "允许「自启动」，「省电策略」选「无限制」", Icons.Refresh, null) { context.openAppPage() } else null,
-            start?.let { Step("自启动", "在打开的列表中允许鼠兜", Icons.Refresh, null) { context.go(it) } },
+            // Where its list can't be opened, the app's own page in the system's settings leads to them.
+            OWN?.let { (name, what) -> Step(name, what, Icons.Refresh, null) { if (start != null) context.go(start) else context.openAppPage() } },
+            if (OFFLINE_ASLEEP) Step("锁屏时保持联网", "在系统设置中搜索「休眠时始终保持网络连接」并开启", Icons.Link, null) { context.go(Intent(Settings.ACTION_SETTINGS)) } else null,
             Step("不限制后台耗电", "避免提醒被省电功能阻止", Icons.Phone, battery.isIgnoringBatteryOptimizations(context.packageName)) {
                 context.go(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
             },
-            if (XIAOMI || start != null) Step("横幅通知", "允许「悬浮通知」或「横幅」", Icons.Eye, null) { context.openNotificationSettings(Kind.DEADLINE) } else null,
+            if (OWN != null) Step("横幅通知", "允许「悬浮通知」或「横幅」", Icons.Eye, null) { context.openNotificationSettings(Kind.DEADLINE) } else null,
         )
     }
     Sheet(onClose, "确保提醒准时", foot = {

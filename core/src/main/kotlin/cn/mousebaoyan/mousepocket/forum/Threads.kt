@@ -7,7 +7,6 @@ import cn.mousebaoyan.mousepocket.core.FloorRef
 import cn.mousebaoyan.mousepocket.core.Frequent
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Lottery
-import cn.mousebaoyan.mousepocket.core.NewThreads
 import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Poll
 import cn.mousebaoyan.mousepocket.core.Post
@@ -89,7 +88,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
             "cursor" to cursor, "lines" to true,
         )
 
-    suspend fun refreshNew(since: Long) = sync.fetch(false, ask = { forum.get<NewThreads>("/threads/new", "since" to since) }) { put(Keys.newThreads, it) }
+    suspend fun refreshLately() = sync.fetch(false, ask = { fetch(ThreadQuery("created"), null) }) { put(Keys.lately, it.items) }
 
     suspend fun refreshBoards() {
         store.take(ask = { forum.get<Items<Board>>("/boards") }) { put(Keys.boards, it.items) }
@@ -299,7 +298,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     private fun Store.Turn.relist(id: Int, change: (Thread) -> Thread?) {
         fun List<Thread>.changed() = mapNotNull { if (it.id == id) change(it) else it }
         updateAll(Keys.lists) { it.copy(items = it.items.changed()) }
-        update(Keys.newThreads) { it.copy(items = it.items.changed()) }
+        update(Keys.lately) { it.changed() }
     }
 
     /** It is out, and at the top of the lists it was written from, which stay as far as they went. */

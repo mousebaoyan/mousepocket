@@ -74,12 +74,15 @@ fun Changes(versions: List<Version>, modifier: Modifier = Modifier) {
     }
 }
 
-/** What can be done about a new version, as far as it has come. */
 @Composable
 fun UpdateButton(update: Update) {
     val pocket = LocalContext.current.pocket
-    fun install() = pocket.always.launch { pocket.updates.install() }
-    fun fetch(release: Release) = pocket.always.launch { if (pocket.updates.download(release)) pocket.updates.install() }
+    UpdateButton(update, { pocket.always.launch { if (pocket.updates.download(it)) pocket.updates.install() } }, { pocket.always.launch { pocket.updates.install() } })
+}
+
+/** What can be done about a new version, as far as it has come. */
+@Composable
+fun UpdateButton(update: Update, fetch: (Release) -> Unit, install: () -> Unit) {
     when (update) {
         is Update.None -> Unit
         is Update.Found -> Pill("下载并安装（${(update.release.size + 500_000) / 1_000_000} MB）", { fetch(update.release) }, Modifier.fillMaxWidth(), wide = true)

@@ -33,6 +33,11 @@ class BodyTest {
     }
 
     @Test
+    fun `someone with a number there can't be is a link like any other`() {
+        assertEquals(listOf(Span(0, 2, Style.Link("$SITE/u/2147483648"))), rich("""<a href="/u/2147483648" class="mention">@a</a>""").spans)
+    }
+
+    @Test
     fun `a footnote's number is raised and goes nowhere, and its way back isn't shown`() {
         assertEquals(Rich("见注[1]", listOf(Span(2, 5, Style.Raised))), rich("""见注<sup class="footnote-ref"><a href="#fn-1" id="fnref-1">[1]</a></sup>"""))
         assertEquals("往年名单", rich("""往年名单 <a href="#fnref-1" class="footnote-backref">↩</a>""").text.trim())

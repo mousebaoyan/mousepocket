@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
 /** A picture with what is being written: [address] is how the text has it, null until a copy is taken, or for good when that can't be. */
 data class Attached(val source: Any, val address: String? = null, val going: Boolean = false, val error: String? = null)
 
+/** Pictures added at one time. */
+const val AT_ONCE = 9
+
 private val MENTION = Regex("""\[@([^\]]+)]\(/u/(\d+)\)""")
 /**
  * What someone is writing. Mentions show as @小满 and pictures as pictures, and only become Markdown
@@ -48,7 +51,7 @@ class Composer(private val pocket: Pocket) {
     /** As the forum takes it. */
     fun markdown(): String {
         var body = text.text.toString().trim()
-        for ((name, id) in mentioned) body = body.replace(Regex("@${Regex.escape(name)}(?=\\s|$|[，。！？、：])"), "[@$name](/u/$id)")
+        for ((name, id) in mentioned) body = body.replace(Regex("@${Regex.escape(name)}(?=\\s|$|[，。！？、：])")) { "[@$name](/u/$id)" }
         return withPictures(body, images.mapNotNull { it.address })
     }
 
@@ -61,7 +64,7 @@ class Composer(private val pocket: Pocket) {
         for (picture in pictures) if (picture.startsWith(HERE)) pocket.scope.launch(Dispatchers.Main) { upload(picture) }
         mentioned.clear()
         val words = MENTION.replace(body) { found ->
-            mentioned[found.groupValues[1]] = found.groupValues[2].toInt()
+            mentioned[found.groupValues[1]] = found.groupValues[2].toIntOrNull() ?: return@replace found.value
             "@${found.groupValues[1]}"
         }
         text.setTextAndPlaceCursorAtEnd(words)
@@ -103,7 +106,9 @@ class Composer(private val pocket: Pocket) {
     }
 
     fun attach(uris: List<Uri>) {
-        for (uri in uris) {
+        // Phones without the system's own picker let someone choose any number.
+        if (uris.size > AT_ONCE) pocket.say("一次最多添加 $AT_ONCE 张图片")
+        for (uri in uris.take(AT_ONCE)) {
             val image = Attached(uri, going = true)
             images += image
             // By the app, as the page may be left at once.

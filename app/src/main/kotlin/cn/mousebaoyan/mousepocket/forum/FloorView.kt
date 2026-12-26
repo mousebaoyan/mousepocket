@@ -91,12 +91,12 @@ interface FloorActions {
 /** Who wrote a floor, towards the thread and whoever reads it, who may have asked. */
 data class Standing(val asker: Boolean, val mine: Boolean, val iAsked: Boolean = false)
 
-/** Where someone left off. */
+/** Where someone left off. What follows may have been there then, so it isn't called new. */
 @Composable
 fun NewLine() {
     Row(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(1.dp).background(colors.sun.copy(alpha = 0.55f)))
-        Words("以下为新回复", style = Type.tiny, color = colors.clay)
+        Words("上次读到这里", style = Type.tiny, color = colors.clay)
         Box(Modifier.weight(1f).height(1.dp).background(colors.sun.copy(alpha = 0.55f)))
     }
 }

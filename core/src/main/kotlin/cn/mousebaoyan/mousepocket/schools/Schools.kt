@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.schools
 
 import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.College
 import cn.mousebaoyan.mousepocket.core.CollegePage
 import cn.mousebaoyan.mousepocket.core.CollegeTag
@@ -27,6 +28,7 @@ import cn.mousebaoyan.mousepocket.core.places
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Store
 import cn.mousebaoyan.mousepocket.data.Sync
+import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.switch
 import cn.mousebaoyan.mousepocket.login.Account
@@ -38,6 +40,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 
 private const val DAY = 86_400L
 
@@ -142,21 +147,30 @@ class Schools(
     suspend fun follow(names: Set<String>, directions: Set<String>) {
         refreshFollows()
         val already = store.get(Keys.follows)?.value.orEmpty().mapTo(HashSet()) { it.school.name }
-        for (school in store.get(Keys.schools)?.value.orEmpty()) if (school.name in names && school.name !in already) {
-            for (college in school.suiting(directions)) follow(school, college.id, true)
-        }
+        val new = store.get(Keys.schools)?.value.orEmpty().filter { it.name in names && it.name !in already }
+        follow(new, new.flatMap { it.suiting(directions) }.associate { it.id to true })
     }
 
-    suspend fun follow(school: School, collegeId: Int, on: Boolean) = sync.act {
+    /** Which colleges of [schools] someone follows from now on, by their IDs, and which no longer. */
+    suspend fun follow(schools: List<School>, changes: Map<Int, Boolean>) = sync.act {
+        val (on, off) = changes.keys.partition(changes::getValue)
         update(Keys.follows, emptyList()) { follows ->
-            val rest = follows.filter { it.college.id != collegeId }
-            val college = school.colleges.find { it.id == collegeId }
-            if (!on || college == null) rest
-            else rest + Follow(FollowCollege(college.id, college.name), FollowSchool(school.id, school.name, school.logo))
+            follows.filter { it.college.id !in changes } + schools.flatMap { school ->
+                school.colleges.filter { it.id in on }.map { Follow(FollowCollege(it.id, it.name), FollowSchool(school.id, school.name, school.logo)) }
+            }
         }
-        send(switch("/colleges/$collegeId/follow", on, toClock = true), Keys.follows)
+        // In one with those that wait: 鼠钟 takes thirty writes a minute, and picking a few schools comes to more colleges than that.
+        val before = waiting.find { it.write.slot == FOLLOWS }?.let { ApiJson.decodeFromJsonElement<FollowChanges>(it.write.body!!) }
+        val all = FollowChanges(before?.follow.orEmpty() - off + on, before?.unfollow.orEmpty() - on + off)
+        send(Write(toClock = true, "PATCH", FOLLOWS, ApiJson.encodeToJsonElement(all), slot = FOLLOWS), Keys.follows)
     }
 }
+
+private const val FOLLOWS = "/me/follows"
+
+/** What 鼠钟 has yet to hear of the colleges someone follows. */
+@Serializable
+private data class FollowChanges(val follow: Set<Int>, val unfollow: Set<Int>)
 
 /** The colleges of someone's own directions, and the one that speaks for the whole school. */
 fun School.suiting(directions: Set<String>): List<College> =

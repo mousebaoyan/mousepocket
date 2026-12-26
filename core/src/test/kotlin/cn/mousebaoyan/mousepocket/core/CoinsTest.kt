@@ -16,6 +16,11 @@ class CoinsTest {
     }
 
     @Test
+    fun `two of a second are told apart by their threads`() {
+        assertEquals(2, coinLines(listOf(entry(12, "question", -1, thread = 7), entry(12, "question", -1, thread = 8))).map { it.key }.distinct().size)
+    }
+
+    @Test
     fun `days one only came by on are one line, up to a day with more`() {
         val all = listOf(entry(9, "check_in"), entry(8, "check_in"), entry(6, "check_in"), entry(5, "liked", 1), entry(5, "check_in"), entry(4, "check_in"), entry(3, "check_in"), entry(3, "accepted", 10))
         assertEquals(listOf("09 06 check_in+check_in+check_in 6", "05 check_in+liked 3", "04 check_in 2", "03 check_in 2", "03 accepted 10"), told(coinLines(all)))

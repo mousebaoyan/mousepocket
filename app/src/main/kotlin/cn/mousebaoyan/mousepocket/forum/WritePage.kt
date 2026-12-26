@@ -143,7 +143,7 @@ fun WritePage(screen: Screen.Write) {
     LaunchedEffect(paper.became) {
         val thread = paper.became ?: return@LaunchedEffect
         paper.became = null
-        navigator.published(Screen.Thread(thread.id, title = thread.title))
+        if (!navigator.published(Screen.Thread(thread.id, title = thread.title))) pocket.published(thread)
     }
     LaunchedEffect(Unit) {
         snapshotFlow { title.text.toString().trim() }.collectLatest { words ->

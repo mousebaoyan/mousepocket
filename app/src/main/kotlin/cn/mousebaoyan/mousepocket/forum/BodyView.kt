@@ -73,6 +73,7 @@ import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.combinedClickable
+import cn.mousebaoyan.mousepocket.ui.middle
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberCopy
 import coil3.compose.AsyncImage
@@ -156,7 +157,7 @@ fun RichText(text: Rich, style: TextStyle, modifier: Modifier = Modifier, lines:
     val words = remember(text, shown, palette, ink) {
         text.annotated(palette, ink, shown, onReveal = { shown = !shown }, onLink = { navigator.openLink(context, it) }, onUser = { navigator.open(Screen.User(it)) })
     }
-    Text(words, modifier, style = reading(style), maxLines = lines)
+    Text(words, modifier.middle(style.fontSize), style = reading(style), maxLines = lines)
 }
 
 private fun Rich.annotated(

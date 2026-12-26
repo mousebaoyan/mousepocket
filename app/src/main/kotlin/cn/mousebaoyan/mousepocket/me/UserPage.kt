@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,14 +117,14 @@ import cn.mousebaoyan.mousepocket.ui.upTo
 import kotlinx.coroutines.launch
 
 /** What there is of someone, a part at a time. */
-private enum class Part(val label: String) { ABOUT("概览"), THREADS("帖子"), REPLIES("回复"), SOLVED("被采纳"), BADGES("徽章"), LIKES("赞过") }
+enum class Part(val label: String) { ABOUT("概览"), THREADS("帖子"), REPLIES("回复"), SOLVED("被采纳"), BADGES("徽章"), LIKES("赞过") }
 
 /** Where in the list the names of the parts are. */
 private const val PARTS = 2
 
 /** Someone else's page, or one's own as others see it (docs/experience.md §10.2). */
 @Composable
-fun UserPage(id: Int) {
+fun UserPage(id: Int, first: Part) {
     val pocket = LocalContext.current.pocket
     val navigator = LocalNavigator.current
     val signIn = rememberSignIn()
@@ -132,13 +133,14 @@ fun UserPage(id: Int) {
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val kept by rememberKept(Keys.user(id))
     val about by rememberKept(Keys.about(id))
-    var part by rememberSaveable { mutableStateOf(Part.ABOUT) }
+    var part by rememberSaveable { mutableStateOf(first) }
     var period by rememberSaveable { mutableStateOf(Period.ALL) }
     var badge by remember { mutableStateOf<WonBadge?>(null) }
     val refresh = rememberRefresh(id) { together({ pocket.people.open(id) }, { pocket.people.look(id) }) }
     val user = kept?.value
     val self = me?.id == id
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val within = period.on(today)
     val span = arrayOf<Pair<String, Any?>>("since" to within.since, "until" to within.until)
@@ -147,6 +149,10 @@ fun UserPage(id: Int) {
     val solved = if (part != Part.SOLVED) null else rememberPages("solved $id $within", { it.id }) { pocket.forum.get<Page<UserPost>>("/users/$id/posts", "solved" to true, *span, "cursor" to it) }
     val likes = if (part != Part.LIKES) null else rememberPages("likes $id $within", { it.id }) { pocket.forum.get<Page<LikedPost>>("/users/$id/likes", *span, "cursor" to it) }
     fun open(thread: ThreadRef, floor: Int? = null) = navigator.open(Screen.Thread(thread.id, floor, title = thread.title))
+    fun show(new: Part) {
+        part = new
+        period = Period.ALL
+    }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(user?.display_name.orEmpty(), titleShown = headGone) {
             if (user != null) Tap(Icons.Search, if (self) "搜索我的帖子" else "搜索 TA 的帖子", { navigator.open(Screen.Search(by = id, name = user.display_name)) })
@@ -154,7 +160,15 @@ fun UserPage(id: Int) {
         Stale(refresh, kept?.at)
         if (user == null) return@Column Unfetched(refresh)
         LazyColumn(Modifier.weight(1f), list, contentPadding = listPadding()) {
-            item("card") { Portrait(user, user.display_name, user.avatar_url, user.id, standingOf(user.level, user.role, user.title), Modifier.padding(horizontal = SIDE).clip(CARD).background(colors.card)) }
+            item("card") {
+                Portrait(user, user.display_name, user.avatar_url, user.id, standingOf(user.level, user.role, user.title), Modifier.padding(horizontal = SIDE).clip(CARD).background(colors.card), onFigure = {
+                    if (it == null) navigator.openFigure(id, null) else {
+                        show(it)
+                        // With the names of the parts at the top, there is room for what they asked for.
+                        scope.launch { list.animateScrollToItem(PARTS) }
+                    }
+                })
+            }
             item("acts") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
                     if (self) Pill("编辑资料", { navigator.open(Screen.Settings("profile")) }, Modifier.weight(1f), Look.QUIET, Icons.Edit, wide = true)
@@ -168,8 +182,7 @@ fun UserPage(id: Int) {
             stickyHeader("parts") {
                 val parts = Part.entries.filter { (it != Part.SOLVED || user.stats.solved > 0) && (it != Part.LIKES || self || user.relations_public) }
                 Tabs(parts.map { it.label }, parts.indexOf(part), {
-                    part = parts[it]
-                    period = Period.ALL
+                    show(parts[it])
                     // From down in one part another begins at its top, under these names.
                     if (list.firstVisibleItemIndex > PARTS) list.requestScrollToItem(PARTS)
                 }, Modifier.fillMaxWidth().background(colors.ground).padding(top = 4.dp, bottom = 6.dp))

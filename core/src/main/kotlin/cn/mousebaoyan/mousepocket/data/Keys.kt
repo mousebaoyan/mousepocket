@@ -16,7 +16,6 @@ import cn.mousebaoyan.mousepocket.core.HomeContent
 import cn.mousebaoyan.mousepocket.core.LevelProgress
 import cn.mousebaoyan.mousepocket.core.Me
 import cn.mousebaoyan.mousepocket.core.MySettings
-import cn.mousebaoyan.mousepocket.core.NewThreads
 import cn.mousebaoyan.mousepocket.core.Notification
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Post
@@ -89,7 +88,8 @@ object Keys {
     /** What the names of all lists of threads start with. */
     val lists = key<ThreadList>("threads:")
     fun threads(query: ThreadQuery) = key<ThreadList>(listOfNotNull("threads", query.view, query.board.orEmpty(), query.tag.orEmpty(), query.within.since, query.within.until).joinToString(":"))
-    val newThreads = key<NewThreads>("new-threads")
+    /** The last page of them by when they were begun. */
+    val lately = key<List<Thread>>("lately")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")
     fun posts(id: Int, part: Int = 0) = key<List<Post>>("posts:$id:$part")
     fun user(id: Int) = key<User>("user:$id")

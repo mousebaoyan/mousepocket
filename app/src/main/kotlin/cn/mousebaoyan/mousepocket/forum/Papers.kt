@@ -300,7 +300,7 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
                 if (written.kind == "positioning") pocket.store.put(Keys.background, written.positioning.orDefault().fields)
                 show(null)
                 last = now()
-                if (pages > 0) became = thread else pocket.say("已发布", "查看") { pocket.context.arrive(thread.url) }
+                if (pages > 0) became = thread else pocket.published(thread)
                 pocket.asking.value = Kind.REPLY
                 // A question has cost a coin.
                 pocket.scope.launch { together({ pocket.account.refresh() }, { pocket.threads.published(thread) }) }
@@ -316,6 +316,9 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
         }
     }
 }
+
+/** Says so to someone who has left the page it was written on. */
+fun Pocket.published(thread: ThreadDetail) = say("已发布", "查看") { context.arrive(thread.url) }
 
 class ChangePaper(pocket: Pocket, private val post: Post) : Paper<Edit?>(pocket) {
     /** As it stands on the forum, null until that is known. */

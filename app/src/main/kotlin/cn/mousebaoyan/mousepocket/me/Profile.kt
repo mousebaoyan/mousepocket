@@ -73,6 +73,7 @@ import cn.mousebaoyan.mousepocket.ui.SheetPick
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.ask
 import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberKept
@@ -91,7 +92,8 @@ private val FACES = listOf("📚", "💪", "🎯", "✍️", "☕", "🌙", "�
 /** One's own card as others see it, and under it all that can be changed of it. */
 @Composable
 fun ProfileBody() {
-    val pocket = LocalContext.current.pocket
+    val context = LocalContext.current
+    val pocket = context.pocket
     val me by pocket.account.me.collectAsStateWithLifecycle()
     val id = me?.id ?: return
     val user by rememberKept(Keys.user(id))
@@ -100,7 +102,7 @@ fun ProfileBody() {
     var asking by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) pocket.act {
-            pocket.pictures.wear(uri)
+            if (!pocket.pictures.wear(uri)) return@act pocket.say("无法使用这张图片，请选择其他图片")
             pocket.say("头像已更新")
             pocket.seenAnew(id)
         }
@@ -141,7 +143,7 @@ fun ProfileBody() {
     Words("等级提升后可使用更多背景和头像框", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), Type.small, colors.soft)
     when (asking) {
         "avatar" -> Sheet({ asking = null }, "头像") {
-            SheetItem("从相册选择", { asking = null; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Icons.Image)
+            SheetItem("从相册选择", { asking = null; pick.ask(context, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Icons.Image)
             if (mine.avatar_custom) SheetItem("使用 QQ 头像", {
                 asking = null
                 pocket.act {

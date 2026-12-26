@@ -83,7 +83,7 @@ fun MePage() {
                 }
             } else {
                 Card {
-                    Portrait(user?.value, mine.display_name, mine.avatar_url, mine.id, standingOf(mine.level, mine.role, user?.value?.title.orEmpty()), Modifier.cell()) { navigator.open(Screen.User(mine.id)) }
+                    Portrait(user?.value, mine.display_name, mine.avatar_url, mine.id, standingOf(mine.level, mine.role, user?.value?.title.orEmpty()), Modifier.cell(), onFigure = { navigator.openFigure(mine.id, it) }) { navigator.open(Screen.User(mine.id)) }
                     LevelBar(level?.value)
                 }
                 Card(title = "我的内容") {

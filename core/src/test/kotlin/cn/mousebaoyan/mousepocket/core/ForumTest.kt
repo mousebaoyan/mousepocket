@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.core
 
+import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -82,5 +83,19 @@ class ForumTest {
         assertEquals(listOf(2048, 1536), sent(4000, 3000))
         assertEquals(listOf(1080, 8000), sent(1440, 10667))
         assertEquals(listOf(885, 16383), sent(1080, 20000))
+    }
+
+    @Test
+    fun `a day with nothing new yet goes on with the one before`() {
+        fun begun(id: Int, day: Int, hour: Int, replies: Int = 0, vararg tags: String) =
+            Thread(id, BoardRef("ask", "保研问答", "#2B7A6B"), title = "帖子 $id", tags = tags.toList(), reply_count = replies, created_at = LocalDate.of(2026, 7, day).unix() + hour * 3600)
+        fun List<Thread>.since(day: Int, hour: Int) = newest(LocalDate.of(2026, 7, day).unix() + hour * 3600, setOf("北辰大学")).map { it.id }
+        val before = listOf(begun(1, 7, 9, 30), begun(2, 8, 10, 4), begun(3, 8, 12, 9), begun(4, 8, 15, 1, "北辰大学"), begun(5, 8, 20), begun(6, 8, 22, 2))
+        assertEquals("nothing today", listOf(4, 3, 2, 6, 5), before.since(8, 23))
+        assertEquals("the day comes before how much goes on", listOf(7, 4, 3, 2, 6, 5), (before + begun(7, 9, 8)).since(8, 23))
+        val busy = before + (7..11).map { begun(it, 9, 8, it) }
+        assertEquals("enough today, and what came since the last time", listOf(11, 10, 9, 8, 7, 6), busy.since(8, 21))
+        assertEquals("away for days, nothing is missed", listOf(11, 10, 9, 8, 7, 4, 3, 2, 6, 5, 1), busy.since(7, 0))
+        assertEquals("few in a day, on to the one before that", listOf(5, 2, 1), listOf(begun(1, 6, 9), begun(2, 6, 10, 3), begun(5, 8, 9)).since(8, 23))
     }
 }

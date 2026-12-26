@@ -1,6 +1,7 @@
 package cn.mousebaoyan.mousepocket.remind
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -18,10 +19,12 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.app.NotificationCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.app.ServiceCompat
 import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.Pocket
+import cn.mousebaoyan.mousepocket.R
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.data.Hearing
@@ -167,31 +170,53 @@ class Listener(private val pocket: Pocket) {
 
     /** Has the phone hear as was chosen: on start, on a new choice, and after a restart. */
     suspend fun start() = starting.withLock {
-        val how = if (pocket.account.signedIn() && pocket.notices.allowed) pocket.choices.now.hearing else Hearing.NEVER
+        val how = wished()
         watch(how == Hearing.LIVE)
         // On the thread the service ends itself on, so that it is either standing or not.
         withContext(Dispatchers.Main) {
             wanted.value = how == Hearing.LIVE
             looks.value++
-            // Asked for once more, it would have to show its notification again.
-            if (how == Hearing.LIVE && !standing.value) try {
-                context.startForegroundService(Intent(context, LiveService::class.java))
-            } catch (e: IllegalStateException) {
-                // Not allowed from the background just now: the watch tries again.
-                Journal.failed("service: can't start now", e)
-            }
+            if (how == Hearing.LIVE) stand()
         }
         if (pocket.account.signedIn()) tellSites(notifies = how == Hearing.LIVE)
+    }
+
+    /**
+     * For a process started out of sight: once the app is swiped away some phones start it again and leave out the service.
+     * The watch stays set as it is, for where this isn't allowed.
+     */
+    suspend fun back() = starting.withLock {
+        if (wished() == Hearing.LIVE) withContext(Dispatchers.Main) { stand() }
+    }
+
+    /** Not while the app can't be opened: the emails go instead. */
+    private suspend fun wished() = if (!Journal.falling && pocket.account.signedIn() && pocket.notices.allowed) pocket.choices.now.hearing else Hearing.NEVER
+
+    private fun stand() {
+        // Asked for once more, it would have to show its notification again.
+        if (!standing.value) try {
+            context.startForegroundService(Intent(context, LiveService::class.java))
+        } catch (e: IllegalStateException) {
+            // Not allowed from the background just now: the watch tries again.
+            Journal.failed("service: can't start now", e)
+        }
     }
 
     /** Some phones end the service all the same. The alarm is an exact one, as no other lets it start again out of sight. */
     private fun watch(on: Boolean) {
         val manager = context.getSystemService(AlarmManager::class.java)
-        val intent = checkNotNull(PendingIntentCompat.getBroadcast(context, 3, Intent(WATCH, null, context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
-        if (!on) return manager.cancel(intent)
+        fun intent(code: Int) = checkNotNull(PendingIntentCompat.getBroadcast(context, code, Intent(WATCH, null, context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
+        val (intent, spare) = intent(3) to intent(5)
+        if (!on) return listOf(intent, spare).forEach(manager::cancel)
         val at = SystemClock.elapsedRealtime() + WATCH_MS
-        if (pocket.alarms.exact) manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
-        else manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+        // As for a reminder (Alarms.call).
+        if (Build.VERSION.SDK_INT in 31..32) manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, spare)
+        when {
+            // Up to Android 11 any alarm may start the service, and a phone that sleeps lets an app ring once in nine minutes, which is left to the reminders.
+            Build.VERSION.SDK_INT < 31 -> manager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+            pocket.alarms.exact -> manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+            else -> manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+        }
     }
 
     /** The watch: brings the service back when it was ended, and sees what was missed meanwhile. */
@@ -235,14 +260,15 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Brought back by the system after the app ended by itself. It may have been asked for just before that, and ended without having stood it would take the app with it.
+        if (Journal.falling) {
+            stand(NotificationCompat.Builder(this, Kind.LIVE.id).setSmallIcon(R.drawable.notify).build())
+            stopSelf()
+            return START_NOT_STICKY
+        }
         last = startId
         val pocket = pocket
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
-        try {
-            ServiceCompat.startForeground(this, 2, pocket.notices.standing(pocket.notices.nextIn(pocket.plans.plan.value)), type)
-        } catch (e: IllegalStateException) {
-            // Brought back by the system when it may not stand: the watch starts it again.
-            Journal.failed("service: can't stand now", e)
+        if (!stand(pocket.notices.standing(pocket.notices.nextIn(pocket.plans.plan.value)))) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -266,7 +292,17 @@ class LiveService : Service() {
         return START_STICKY
     }
 
+    /** Whether the system lets it. Where it brought it back when it doesn't, the watch starts it again. */
+    private fun stand(shown: Notification): Boolean = try {
+        ServiceCompat.startForeground(this, 2, shown, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0)
+        true
+    } catch (e: IllegalStateException) {
+        Journal.failed("service: can't stand now", e)
+        false
+    }
+
     override fun onDestroy() {
+        if (showing == null) return super.onDestroy()
         showing?.cancel()
         pocket.listener.standing.value = false
         pocket.listener.swiped.value = false
@@ -279,6 +315,8 @@ class SyncJob : JobService() {
     private var work: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
+        // It is asked for again as the app is opened.
+        if (Journal.falling) return false
         // Up to 0.1.4 one could look for news every quarter of an hour, and the system goes on starting that.
         if (params.jobId != SEND) {
             getSystemService(JobScheduler::class.java).cancel(params.jobId)

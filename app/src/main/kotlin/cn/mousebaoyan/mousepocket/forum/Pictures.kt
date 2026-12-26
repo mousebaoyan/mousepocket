@@ -19,7 +19,6 @@ import cn.mousebaoyan.mousepocket.ui.siteUrl
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -32,6 +31,8 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.buffer
+import okio.source
 
 private val ADDRESS = Regex("$HERE([0-9a-f-]+)")
 
@@ -43,10 +44,12 @@ class Pictures(private val context: Context, private val store: Store, private v
     private val folder get() = File(context.filesDir, "pictures").apply { mkdirs() }
     private val uploads = ConcurrentHashMap<String, Deferred<String>>()
 
+    /** Two at a time, as each is drawn in memory. */
+    private val taking = Dispatchers.IO.limitedParallelism(2)
+
     /** Takes a copy, and gives how a text has it until it is there; null for one larger than the forum takes. */
-    suspend fun take(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val picture = context.contentResolver.picture(uri)
-        if (picture.size > MOST_THERE) return@withContext null
+    suspend fun take(uri: Uri): String? = withContext(taking) {
+        val picture = context.contentResolver.picture(uri) ?: return@withContext null
         val name = UUID.randomUUID().toString()
         File(folder, name).writeBytes(picture)
         HERE + name
@@ -66,9 +69,15 @@ class Pictures(private val context: Context, private val store: Store, private v
 
     private val ApiException.passes get() = status == 401 || status == 429 || status >= 500
 
-    /** As one's avatar, which the forum cuts to a square. */
-    suspend fun wear(uri: Uri): Unit = withContext(Dispatchers.IO) {
-        forum.write("PUT", "/me/avatar", form(context.contentResolver.picture(uri).toRequestBody()))
+    /** As one's avatar, which the forum cuts to a square; false for one that can't be. */
+    suspend fun wear(uri: Uri): Boolean = withContext(taking) {
+        val picture = try {
+            context.contentResolver.picture(uri)
+        } catch (_: IOException) {
+            null
+        }
+        if (picture != null) forum.write("PUT", "/me/avatar", form(picture.toRequestBody()))
+        picture != null
     }
 
     private fun form(picture: RequestBody) = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", "picture", picture).build()
@@ -106,15 +115,17 @@ class Pictures(private val context: Context, private val store: Store, private v
 
 /** What the forum reads and how large. */
 private val READ_THERE = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")
-private const val MOST_THERE = 20 * 1024 * 1024
+private const val MOST_THERE = 20 * 1024 * 1024L
 
-/** As the phone has it, or drawn anew where its camera made it in a format of its own or many times larger than the forum keeps. */
-private fun ContentResolver.picture(uri: Uri): ByteArray {
-    val bytes = openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Can't read $uri")
+/** As the phone has it, or drawn anew where its camera made it in a format of its own or many times larger than the forum keeps; null for one larger than it takes. */
+private fun ContentResolver.picture(uri: Uri): ByteArray? {
+    /** Null past [most], and no more of it is read then: there are files larger than the app has memory for. */
+    fun read(most: Long) = (openInputStream(uri) ?: throw IOException("Can't read $uri")).source().buffer().use { if (it.request(most + 1)) null else it.readByteArray() }
     val type = getType(uri)
     // One that moves would be left standing still.
-    if (type in READ_THERE && (type == "image/gif" || bytes.size < 3_000_000)) return bytes
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+    if (type == "image/gif") return read(MOST_THERE)
+    if (type in READ_THERE) read(3_000_000)?.let { return it }
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uri)) { decoder, info, _ ->
         val scale = keptScale(info.size.width, info.size.height)
         if (scale < 1) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

@@ -4,7 +4,10 @@ import kotlinx.serialization.Serializable
 
 /** 鼠币 that came, or with a negative [amount] went. */
 @Serializable
-data class CoinEntry(val amount: Int, val reason: String, val day: String, val created_at: Long, val thread: ThreadRef? = null)
+data class CoinEntry(val amount: Int, val reason: String, val day: String, val created_at: Long, val thread: ThreadRef? = null) {
+    /** What tells it from the others: two may have come in one second, for two threads. */
+    val key: String get() = "$day $reason $created_at ${thread?.id}"
+}
 
 /** What one reason brought or took over the days asked for. */
 @Serializable
@@ -19,7 +22,7 @@ private val DAILY = setOf("check_in", "liked")
 /** One line of the details, of [day] or of so many [days] up to it. A day's routine is one, and anything else one by itself; the [first] of a day says which it is. */
 data class CoinLine(val day: String, val entries: List<CoinEntry>, val first: Boolean = true) {
     val amount: Int = entries.sumOf { it.amount }
-    val key: String = entries.first().let { if (it.reason in DAILY) day else "$day ${it.reason} ${it.created_at}" }
+    val key: String = entries.first().let { if (it.reason in DAILY) day else it.key }
     /** With nothing but coming by, which many days in a row are. */
     val idle: Boolean = entries.all { it.reason == "check_in" }
     /** The earliest of its days, where it has more than one. */

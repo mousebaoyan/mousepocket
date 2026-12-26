@@ -8,7 +8,11 @@ interface Db {
     /** Gives how many rows it changed. */
     fun run(sql: String, vararg with: Any?): Int
 
+    /** Rows of short things: Android passes rows on two megabytes at a time, and one that is larger ends the app. */
     fun <T> rows(sql: String, vararg with: String, read: (Row) -> T): List<T>
+
+    /** The one value asked for, of any length; null where there is no such row. */
+    fun text(sql: String, with: String): String?
 
     interface Row {
         fun text(at: Int): String?

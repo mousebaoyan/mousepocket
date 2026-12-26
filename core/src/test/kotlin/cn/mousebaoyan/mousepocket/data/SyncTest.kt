@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,8 +27,9 @@ class SyncTest {
 
     /** What the forum answers to a request: by default that all is well. */
     private var says: (String) -> Pair<Int, String>? = { 200 to "{}" }
+    private var clockSays: () -> Pair<Int, String>? = { 200 to "{}" }
     private val forum = FakeSite("讨论") { what, _ -> says(what) }
-    private val clock = FakeSite("院校") { _, _ -> 200 to "{}" }
+    private val clock = FakeSite("院校") { _, _ -> clockSays() }
     private val sync = Sync(store, forum.site, clock.site, stay, onClock = { it() }, later = {})
 
     @After
@@ -81,6 +83,37 @@ class SyncTest {
         assertFalse(sync.flush())
         assertEquals(listOf("POST /threads/1/posts", "POST /threads/2/posts"), forum.heard)
         assertEquals(2, store.waiting.value.size)
+    }
+
+    @Test
+    fun `told to wait, it asks no more until then, and goes on by itself`() = test {
+        clockSays = { refused(429, "rate_limited") }
+        store.turn { for (id in 1..3) send(switch("/programs/$id/application", true, toClock = true)) }
+        repeat(3) { assertFalse(sync.flush()) }
+        assertEquals(listOf("PUT /programs/1/application"), clock.heard)
+        clockSays = { 204 to "" }
+        store.waiting.first { it.isEmpty() }
+        assertEquals(4, clock.heard.size)
+    }
+
+    @Test
+    fun `too much of one kind in the forum leaves room for the others`() = test {
+        says = { if (it.endsWith("/posts")) refused(429, "rate_limited") else 200 to "{}" }
+        reply(1, "a")
+        star(2, true)
+        repeat(2) { assertFalse(sync.flush()) }
+        assertEquals(listOf("POST /threads/1/posts", "PUT /threads/2/bookmark"), forum.heard)
+    }
+
+    @Test
+    fun `something of any length is kept and read again`() = test {
+        val long = "长".repeat(3_000_000)
+        store.put(key<String>("draft:1"), long)
+        store.turn { send(Write(method = "PUT", path = "/me/drafts/1", body = json("body" to long), slot = "draft")) }
+        val again = Store(db, always)
+        assertEquals(long, again.get(key<String>("draft:1"))?.value)
+        assertEquals(json("body" to long), again.waiting.value.single().write.body)
+        assertEquals(2, again.written().size)
     }
 
     @Test

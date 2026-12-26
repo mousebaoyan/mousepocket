@@ -239,17 +239,21 @@ class Store(private val db: Db, private val always: CoroutineScope, private val 
         return flow
     }
 
-    private fun <T> read(key: Key<T>): Kept<T>? = db.rows("SELECT value, at, tag FROM kept WHERE name = ?", key.name) { row ->
+    private fun <T> read(key: Key<T>): Kept<T>? {
+        val (at, tag) = db.rows("SELECT at, tag FROM kept WHERE name = ?", key.name) { it.number(0) to it.text(1) }.firstOrNull() ?: return null
         // Kept by a version of the app that had it otherwise: fetched again.
-        runCatching { ApiJson.decodeFromString(key.serializer, row.text(0)!!) }.getOrNull()?.let { Kept<T>(it, row.number(1), row.text(2)) }
-    }.firstOrNull()
+        return runCatching { ApiJson.decodeFromString(key.serializer, value(key.name)) }.getOrNull()?.let { Kept(it, at, tag) }
+    }
+
+    private fun value(name: String) = db.text("SELECT value FROM kept WHERE name = ?", name)!!
+
+    private fun write(id: Long) = db.text("SELECT write FROM outbox WHERE id = ?", "$id")!!
 
     /** Everything written here and not sent yet, as it is kept. */
     suspend fun written(): List<String> = withContext(turns) {
-        db.rows("SELECT value FROM kept WHERE name GLOB 'draft:*' OR name GLOB 'edit:*' UNION ALL SELECT write FROM outbox") { it.text(0)!! }
+        db.rows("SELECT name FROM kept WHERE name GLOB 'draft:*' OR name GLOB 'edit:*'") { it.text(0)!! }.map(::value) + db.rows("SELECT id FROM outbox") { it.number(0) }.map(::write)
     }
 
-    private fun readUnsent(): List<Waiting> = db.rows("SELECT id, write, at, error FROM outbox ORDER BY id") {
-        Waiting(it.number(0), ApiJson.decodeFromString(it.text(1)!!), it.number(2), it.text(3))
-    }
+    private fun readUnsent(): List<Waiting> = db.rows("SELECT id, at, error FROM outbox ORDER BY id") { Triple(it.number(0), it.number(1), it.text(2)) }
+        .map { (id, at, error) -> Waiting(id, ApiJson.decodeFromString(write(id)), at, error) }
 }

@@ -156,4 +156,5 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.coil.gif)
     implementation(libs.zxing)
+    testImplementation(libs.junit)
 }

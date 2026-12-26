@@ -58,7 +58,7 @@ fun TopicRow(thread: Thread, now: Long, seen: Map<Int, Int>, onOpen: () -> Unit,
     val more = thread.unreadCount(seen)
     val fresh = thread.isFresh(seen)
     val read = thread.isRead(seen)
-    val state = listOfNotNull(if (fresh) "未读" else null, if (more > 0) "$more 条新回复" else null, if (read) "已读" else null)
+    val state = listOfNotNull(if (fresh) "未读" else null, if (more > 0) "$more 楼未读" else null, if (read) "已读" else null)
     Row(
         modifier.fillMaxWidth().cell().combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = "预览")
             .semantics { if (state.isNotEmpty()) contentDescription = state.joinToString("，") }.padding(horizontal = EDGE, vertical = 13.dp),

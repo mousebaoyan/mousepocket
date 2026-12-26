@@ -38,8 +38,14 @@ class MemoryDb : Db {
         statement.executeQuery().use { rows -> buildList { while (rows.next()) add(read(Here(rows))) } }
     }
 
+    override fun text(sql: String, with: String): String? = connection.prepareStatement(sql).use { statement ->
+        statement.setString(1, with)
+        statement.executeQuery().use { if (it.next()) it.getString(1) else null }
+    }
+
     private class Here(private val rows: ResultSet) : Db.Row {
-        override fun text(at: Int): String? = rows.getString(at + 1)
+        /** As on the phone, where a row is no longer than two megabytes. */
+        override fun text(at: Int): String? = rows.getString(at + 1)?.also { check(it.length < 2_000_000) { "Row too big to fit into CursorWindow" } }
         override fun number(at: Int): Long = rows.getLong(at + 1)
     }
 }
@@ -56,7 +62,7 @@ class FakeSite(holds: String, private val says: FakeSite.(what: String, body: St
                 heard += what
                 request.headers["Idempotency-Key"]?.let(keys::add)
                 val (status, answer) = says(what, body) ?: return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
-                return MockResponse.Builder().code(status).body(answer).addHeader("Content-Type", "application/json").build()
+                return MockResponse.Builder().code(status).body(answer).addHeader("Content-Type", "application/json").apply { if (status == 429) addHeader("Retry-After", 1) }.build()
             }
         }
         start()

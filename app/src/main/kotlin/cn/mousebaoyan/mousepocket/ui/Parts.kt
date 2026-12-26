@@ -67,6 +67,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -82,7 +90,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -96,6 +107,7 @@ import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.pocket
 import coil3.compose.AsyncImage
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -117,9 +129,37 @@ fun Words(
     weight: FontWeight? = null,
     align: TextAlign? = null,
 ) = Text(
-    text, modifier, color = color, style = style, maxLines = lines, fontWeight = weight,
+    text, modifier.middle(style.fontSize), color = color, style = style, maxLines = lines, fontWeight = weight,
     overflow = TextOverflow.Ellipsis, textAlign = align,
 )
+
+/**
+ * Puts words in the middle of their own height by what is seen of them, beside icons and in buttons. Each phone's font leaves other room over and
+ * under them, Android's own so much over Chinese that it all stood a dp too low.
+ */
+fun Modifier.middle(size: TextUnit): Modifier = this then Middle(size)
+
+private data class Middle(val size: TextUnit) : ModifierNodeElement<MiddleNode>() {
+    override fun create() = MiddleNode(size)
+
+    override fun update(node: MiddleNode) {
+        node.size = size
+    }
+}
+
+/** The middle of a character, and of a figure, is so much of their size over the line they stand on. */
+private const val MIDDLE = 0.37f
+
+private class MiddleNode(var size: TextUnit) : Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val words = measurable.measure(constraints)
+        val down = toMiddle(words.height, words[FirstBaseline].toFloat(), words[LastBaseline].toFloat(), size)
+        return layout(words.width, words.height) { words.place(0, down) }
+    }
+}
+
+/** How far down words go for what is seen of them to be in the middle of [height], with their lines standing on [first] to [last]. */
+fun Density.toMiddle(height: Int, first: Float, last: Float, size: TextUnit) = (height / 2f - (first + last) / 2f + size.toPx() * MIDDLE).roundToInt()
 
 @Composable
 fun Mark(icon: ImageVector, size: Dp, color: Color = LocalContentColor.current, label: String? = null) =
@@ -268,7 +308,8 @@ fun Go(title: String, onClick: () -> Unit, icon: ImageVector? = null, tone: Tone
 /** Around what a list has, so that its end isn't under the phone's own bar. */
 @Composable
 fun listPadding(sides: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 20.dp) =
-    PaddingValues(sides, top, sides, bottom + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+    // Some phones on Android 11 say less than nothing while they turn.
+    PaddingValues(sides, top, sides, (bottom + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()).coerceAtLeast(0.dp))
 
 /** A cell of a card that goes on for too long to be one item of a list; not [whole] where the next is part of it. */
 @Composable
@@ -375,7 +416,7 @@ fun Fab(text: String, icon: ImageVector, onClick: () -> Unit, wordy: Boolean, mo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Mark(icon, 24.dp, colors.onTeal, text)
-        AnimatedVisibility(wordy, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) { Words(text, Modifier.padding(start = 9.dp, end = 5.dp), Type.button.copy(fontSize = 16.sp), colors.onTeal, lines = 1) }
+        AnimatedVisibility(wordy, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) { Words(text, Modifier.padding(start = 9.dp, end = 3.dp), Type.button.copy(fontSize = 16.sp), colors.onTeal, lines = 1) }
     }
 }
 
@@ -446,7 +487,7 @@ fun Reachable(text: String, modifier: Modifier = Modifier, style: TextStyle = Ty
             }
         }
     }
-    Text(words, modifier, colors.ink, style = style)
+    Text(words, modifier.middle(style.fontSize), colors.ink, style = style)
 }
 
 /** Letters rather than characters, as names often start with a year: 26-南京大学-CV. */

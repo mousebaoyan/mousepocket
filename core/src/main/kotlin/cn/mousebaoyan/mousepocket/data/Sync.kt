@@ -4,10 +4,12 @@ import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +39,11 @@ class Sync(
     var onStranger: suspend () -> Unit = {}
 
     private val sending = mapOf(false to Mutex(), true to Mutex())
+
+    /** Until when there is no room for more: 鼠钟 counts all that someone writes together, the forum each kind by itself. */
+    private val full = ConcurrentHashMap<String, Long>()
+
+    private val Write.room get() = if (toClock) "clock" else line
 
     /** Does something here at once, and tells the sites as soon as they can be told, even should the app end now. */
     suspend fun <R> act(work: Store.Turn.() -> R): R {
@@ -84,16 +91,18 @@ class Sync(
             val stuck = HashSet<String>()
             // What was written waits for whoever wrote it to be back.
             while (store.get(Keys.me) != null) {
-                val next = store.waiting.value.firstOrNull { it.error == null && it.write.toClock == toClock && it.write.line !in stuck } ?: break
+                val next = left(toClock).firstOrNull { it.write.line !in stuck && now() >= (full[it.write.room] ?: 0) } ?: break
                 when (send(next)) {
                     Sent.DONE -> Unit
                     Sent.STUCK -> stuck += next.write.line
                     Sent.LATER -> return@withLock false
                 }
             }
-            store.get(Keys.me) == null || stuck.isEmpty()
+            store.get(Keys.me) == null || left(toClock).isEmpty()
         }
     }.await()
+
+    private fun left(toClock: Boolean) = store.waiting.value.filter { it.error == null && it.write.toClock == toClock }
 
     private enum class Sent { DONE, STUCK, LATER }
 
@@ -123,8 +132,18 @@ class Sync(
             if (e.status == 401 && !write.toClock) onStranger()
             // Signed out meanwhile, or the site is down.
             if (e.status == 401 || e.status > 500) return Sent.LATER
-            // Too much of the same, or still at it since the last time.
-            if (e.status == 429 || e.code == "idempotency_in_progress" || e.status == 500 && !old) return Sent.STUCK
+            // Too much at once: it goes on by itself when there is room again, and asking before that would only be turned down.
+            if (e.status == 429) {
+                val rest = e.retryAfterSeconds ?: 30
+                full[write.room] = now() + rest
+                scope.launch {
+                    delay(rest * 1000)
+                    flush(write.toClock)
+                }
+                return Sent.STUCK
+            }
+            // Still at it since the last time.
+            if (e.code == "idempotency_in_progress" || e.status == 500 && !old) return Sent.STUCK
             elsewhere(write, e)?.let { path ->
                 store.turn { redirect(id, path) }
                 return Sent.DONE

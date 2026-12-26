@@ -240,7 +240,7 @@ fun ThreadPage(screen: Screen.Thread) {
             } catch (_: IOException) {
             } catch (_: ApiException) {
             }
-            navigator.replace(Screen.Thread(e.threadId, e.floor))
+            navigator.replace(screen, Screen.Thread(e.threadId, e.floor))
         }
     }
     // What was unread when the page opened stays marked while it is read.

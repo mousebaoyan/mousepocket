@@ -259,7 +259,8 @@ private fun FollowSheet(school: School, directions: Set<String>, onClose: () -> 
     Sheet(onClose, "选择关注的学院", lazy = true, foot = {
         Pill(if (picked.isNotEmpty()) "关注所选的 ${picked.size} 个" else if (before.isEmpty()) "暂不关注" else "取消全部关注", {
             onClose()
-            pocket.scope.launch { for (college in school.colleges) if ((college.id in picked) != (college.id in before)) pocket.schools.follow(school, college.id, college.id in picked) }
+            val changes = school.colleges.map { it.id }.filter { (it in picked) != (it in before) }.associateWith { it in picked }
+            if (changes.isNotEmpty()) pocket.scope.launch { pocket.schools.follow(listOf(school), changes) }
             if (picked.isNotEmpty()) pocket.asking.value = Kind.COLLEGE
         }, Modifier.fillMaxWidth(), wide = true)
     }) {

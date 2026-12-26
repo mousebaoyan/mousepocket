@@ -341,7 +341,7 @@ fun FollowCollege(following: Following, schoolName: String, collegeId: Int, onCa
     val school = following.school(schoolName)
     Pill(if (on) "已关注" else "关注", {
         pocket.signIn.then {
-            school?.let { pocket.scope.launch { pocket.schools.follow(it, collegeId, !on) } }
+            school?.let { pocket.scope.launch { pocket.schools.follow(listOf(it), mapOf(collegeId to !on)) } }
             if (!on) pocket.asking.value = Kind.COLLEGE
         }
     }, look = if (!on) Look.TONAL else if (onCard) Look.DONE else Look.QUIET, icon = Icons.Check.takeIf { on }, enabled = school != null)
@@ -391,15 +391,16 @@ private fun SchoolGrid(cohort: Int, other: Int?, now: Long) {
     val places = remember(all) { all.filter { it.school != null } }
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     val programs = rememberKept(Keys.programs(cohort)).value?.value.orEmpty()
-    val talked by rememberKept(Keys.newThreads)
+    val talked by rememberKept(Keys.lately)
+    val visited = pocket.choices.flow.collectAsStateWithLifecycle().value.todaySince
     val mine = follows.mapTo(HashSet()) { it.school.name }
     val refresh = rememberRefresh(Unit) { together({ pocket.schools.refreshSchools() }, { pocket.threads.refreshTags() }) }
     if (places.isEmpty()) return Unfetched(refresh)
-    // A notice of these three days, or a thread 今天 has as new.
-    val news = remember(places, programs, talked, now.beijingDay()) {
+    // A notice of these three days, or a thread begun since they were last here.
+    val news = remember(places, programs, talked, visited, now.beijingDay()) {
         val since = now.beijingDay().minusDays(3).toString()
         val noticed = programs.filter { (it.notice.published_on ?: "") >= since }.mapTo(HashSet()) { it.school.name }
-        val tags = talked?.value?.items.orEmpty().flatMapTo(HashSet()) { it.tags }
+        val tags = talked?.value.orEmpty().filter { it.created_at > visited }.flatMapTo(HashSet()) { it.tags }
         places.filter { place -> place.name in noticed || place.tags.any { it.name in tags } }.mapTo(HashSet()) { it.name }
     }
     val sorted = remember(places, mine) { places.sortedWith(compareBy<Place> { it.name !in mine }.thenByDescending { it.threads }) }

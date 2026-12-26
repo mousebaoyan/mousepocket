@@ -66,6 +66,7 @@ import cn.mousebaoyan.mousepocket.ui.Tap
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Whole
 import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.ask
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
@@ -75,8 +76,9 @@ import java.io.IOException
 /** Pictures picked with the system's own picker, which needs no permission. */
 @Composable
 fun rememberPicturePicker(composer: Composer): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9), composer::attach)
-    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AT_ONCE), composer::attach)
+    return { launcher.ask(context, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
 /** The phone's own camera; what it takes is among the phone's pictures as well. */
@@ -90,9 +92,10 @@ fun rememberCamera(composer: Composer): () -> Unit {
         if (taken) composer.attach(listOf(uri)) else context.contentResolver.delete(uri, null, null)
     }
     return {
-        val uri = context.newPicture("image/jpeg")
-        going = uri
-        launcher.launch(uri)
+        context.newPicture("image/jpeg")?.let { uri ->
+            going = uri
+            launcher.ask(context, uri)
+        }
     }
 }
 

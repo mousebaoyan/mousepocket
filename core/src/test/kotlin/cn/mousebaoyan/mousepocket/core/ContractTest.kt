@@ -38,6 +38,10 @@ private data class Rendered(val html: String)
 
 private val MARKDOWN = json("markdown" to "string")
 private val PRIZES = listOf(json("name" to "string", "winners" to "1..100"))
+/** What 今天 asked for up to 0.3.0. */
+@Serializable
+private data class NewThreads(val items: List<Thread>, val total: Int)
+
 private const val WRITINGS = "discussion|question|poll|positioning|lottery|null"
 
 private fun draftOf(poll: Any = "null", lottery: Any = "null", positioning: Any = "null") = tell(
@@ -187,6 +191,8 @@ private val CLOCK = listOf(
     tell("POST", "/messages/shown", "ids" to listOf("integer")),
     get<SchoolList>("/colleges"),
     get<CollegePage>("/colleges/{}"),
+    tell("PATCH", "/me/follows", "follow" to listOf("integer"), "unfollow" to listOf("integer")),
+    // Up to 0.3.0.
     tell("PUT", "/colleges/{}/follow"),
     tell("DELETE", "/colleges/{}/follow"),
     tell("PUT", "/colleges/{}/tags/{}"),

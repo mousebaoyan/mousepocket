@@ -20,12 +20,15 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -35,9 +38,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import cn.mousebaoyan.mousepocket.BuildConfig
@@ -49,7 +54,11 @@ import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Tap
+import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.TopBar
+import cn.mousebaoyan.mousepocket.ui.Type
+import cn.mousebaoyan.mousepocket.ui.Words
+import cn.mousebaoyan.mousepocket.ui.ask
 import cn.mousebaoyan.mousepocket.ui.colors
 import cn.mousebaoyan.mousepocket.ui.openLink
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
@@ -90,6 +99,10 @@ private fun Context.browse(address: String) {
         pocket.say("未找到浏览器")
     }
 }
+
+/** The oldest of Chrome's versions the sites are made for (鼠洞's vite.config.ts). A phone's web view may be older, and shows them in disorder. */
+private const val SITES_NEED = 100
+private val CHROME = Regex("Chrome/(\\d+)")
 
 private val NOT_IN_NAMES = Regex("[\\\\/:*?\"<>|]")
 
@@ -132,6 +145,11 @@ fun WebPage(address: String) {
             Tap(Icons.Open, "在浏览器中打开", { context.browse(view?.url ?: address) })
         }
         if (progress < 1f) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(), colors.teal, colors.paper)
+        val old = remember(view) { view?.settings?.userAgentString?.let(CHROME::find)?.groupValues?.get(1)?.toInt()?.let { it < SITES_NEED } == true }
+        if (old) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Words("当前页面可能显示异常", Modifier.weight(1f), Type.small, colors.soft)
+            TextAction("在浏览器中打开", { context.browse(view?.url ?: address) })
+        }
         val paper = colors.paper.toArgb()
         val dark = colors.dark
         Box(Modifier.weight(1f).navigationBarsPadding()) {
@@ -190,9 +208,8 @@ fun WebPage(address: String) {
                             override fun onReceivedTitle(view: WebView, text: String?) { title = text.orEmpty().substringBefore(" - ").substringBefore(" · ") }
                             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                                 chosen?.onReceiveValue(null)
-                                chosen = callback
-                                pick.launch(params.acceptTypes.filter { it.contains('/') }.ifEmpty { listOf("*/*") }.toTypedArray())
-                                return true
+                                chosen = callback.takeIf { pick.ask(activity, params.acceptTypes.filter { it.contains('/') }.ifEmpty { listOf("*/*") }.toTypedArray()) }
+                                return chosen != null
                             }
                         }
                         setDownloadListener { url, _, disposition, mime, _ -> activity.download(url, URLUtil.guessFileName(url, disposition, mime)) }

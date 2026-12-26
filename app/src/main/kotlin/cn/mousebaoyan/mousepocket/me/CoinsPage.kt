@@ -84,7 +84,7 @@ fun CoinsPage() {
     val within = period.on(today)
     val only = reason
     val totals = viewModel(key = "coin totals $within ${rememberSignIn().who}") { Totals() }
-    val entries = rememberPages("coins $within $only", { "${it.day} ${it.reason} ${it.created_at} ${it.thread?.id}" }) { cursor ->
+    val entries = rememberPages("coins $within $only", { it.key }) { cursor ->
         val page = pocket.forum.get<CoinPage>("/me/coins", "since" to within.since, "until" to within.until, "reason" to only, "cursor" to cursor)
         totals.all = page.totals
         Page(page.items, page.next_cursor)

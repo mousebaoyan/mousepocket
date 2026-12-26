@@ -66,7 +66,7 @@ private class Open(val name: String, val attributes: Map<String, String>, val fr
 fun parseHtml(html: String): Element {
     val open = mutableListOf(Open("", emptyMap(), 0))
     fun close(index: Int, to: Int) {
-        while (open.size > index) open.removeLast().let { open.last().nodes += Element(it.name, it.attributes, it.nodes, html, it.from..<to) }
+        while (open.size > index) open.removeAt(open.lastIndex).let { open.last().nodes += Element(it.name, it.attributes, it.nodes, html, it.from..<to) }
     }
     fun say(text: String) {
         if (text.isNotEmpty()) open.last().nodes += Words(text.decoded())

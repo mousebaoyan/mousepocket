@@ -89,6 +89,7 @@ fun PageStack(navigator: Navigator, pages: (Screen) -> NavEntry<Screen>) {
     val over = stacks.getValue(navigator.tab).drop(1)
     val keys = over.map { it.contentKey }
     val layers = remember { mutableStateListOf<Layer>().apply { over.forEach { add(Layer(it, 0f)) } } }
+    fun clearUnder(layer: Layer) = layers.removeAll { it.leaving && layers.indexOf(it) < layers.indexOf(layer) }
     var tab by remember { mutableStateOf(navigator.tab) }
     LaunchedEffect(navigator.tab, keys) {
         if (tab != navigator.tab) {
@@ -103,15 +104,21 @@ fun PageStack(navigator: Navigator, pages: (Screen) -> NavEntry<Screen>) {
         val here = layers.filter { !it.leaving }
         val gone = here.filter { it.key !in keys }
         val new = over.filter { entry -> here.none { it.key == entry.contentKey } }
-        // One that comes in goes over what it takes the place of, which is gone once that is hidden.
-        new.forEach { layers += Layer(it, 1f) }
+        // One that comes in goes over what it takes the place of, which is gone once that is hidden. A page may be put together only once at a time,
+        // so one opened again on its way out turns round.
+        new.forEach { entry ->
+            val back = layers.find { it.key == entry.contentKey }?.also { layers.remove(it); it.leaving = false }
+            layers += back ?: Layer(entry, 1f)
+        }
         for (layer in gone) {
             layer.leaving = true
-            if (new.isEmpty() && layer === here.last()) scope.launch {
-                layer.shift.animateTo(1f, MOVE)
-                layers.remove(layer)
-            }
-            else if (new.isEmpty()) layers.remove(layer)
+            if (new.isEmpty() && layer === here.last()) {
+                clearUnder(layer)
+                scope.launch {
+                    layer.shift.animateTo(1f, MOVE)
+                    if (layer.leaving) layers.remove(layer)
+                }
+            } else if (new.isEmpty()) layers.remove(layer)
         }
     }
     PredictiveBackHandler(navigator.stack.size > 1 || navigator.tab != Tab.TODAY) { progress ->
@@ -127,13 +134,14 @@ fun PageStack(navigator: Navigator, pages: (Screen) -> NavEntry<Screen>) {
     val latest = over.associateBy { it.contentKey }
     val shown = @Composable { from: List<Layer> ->
         from.forEachIndexed { i, layer ->
-            key(layer.key) {
+            // The same page may be open under two of the four, each where it was left.
+            key(tab, layer.key) {
                 val above = from.getOrNull(i + 1)
                 // Its first frame may take a while, and is not part of the way in.
-                LaunchedEffect(layer) {
-                    if (layer.shift.value == 0f || layer.leaving) return@LaunchedEffect
+                LaunchedEffect(layer, layer.leaving) {
+                    if (layer.leaving) return@LaunchedEffect
                     layer.shift.animateTo(0f, MOVE)
-                    layers.removeAll { it.leaving && layers.indexOf(it) < layers.indexOf(layer) }
+                    clearUnder(layer)
                 }
                 Page(layer, above) { if (i >= from.size - KEPT) (latest[layer.key] ?: layer.entry).Content() }
             }
@@ -146,10 +154,11 @@ fun PageStack(navigator: Navigator, pages: (Screen) -> NavEntry<Screen>) {
     }
 }
 
-/** [own] is null for the four. While something is [above] it, a page is there to look at, not to touch or hear. */
+/** [own] is null for the four. While something is [above] it, and on its way out, a page is there to look at, not to touch or hear. */
 @Composable
 private fun Page(own: Layer?, above: Layer?, content: @Composable () -> Unit) {
     val under = above != null && !above.leaving
+    val shut = under || own?.leaving == true
     fun covered() = above?.let { 1 - it.shift.value } ?: 0f
     Surface(
         Modifier.fillMaxSize().graphicsLayer {
@@ -166,7 +175,7 @@ private fun Page(own: Layer?, above: Layer?, content: @Composable () -> Unit) {
             }
             drawContent()
             if (covered > 0f && above?.fades != true) drawRect(Color.Black, alpha = covered * DIMS)
-        }.then(if (under) Modifier.clearAndSetSemantics { }.untouched() else Modifier),
+        }.then(if (shut) Modifier.clearAndSetSemantics { }.untouched() else Modifier),
         color = colors.paper, contentColor = colors.ink,
     ) {
         CompositionLocalProvider(LocalLifecycleOwner provides rememberLifecycleOwner(if (under) Lifecycle.State.STARTED else Lifecycle.State.RESUMED), content)

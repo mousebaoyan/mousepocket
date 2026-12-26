@@ -195,7 +195,7 @@ private class Reader(private val origin: String) {
         // One to a place on the same page, as a footnote's, has nowhere to go here.
         val address = element["href"]?.takeUnless { it.startsWith("#") } ?: return null
         val url = absolute(origin, address).ifEmpty { return null }
-        if ("mention" in element.classes) MENTION.matchEntire(url)?.let { return Style.Mention(it.groupValues[1].toInt()) }
+        if ("mention" in element.classes) MENTION.matchEntire(url)?.groupValues?.get(1)?.toIntOrNull()?.let { return Style.Mention(it) }
         return Style.Link(url)
     }
 }

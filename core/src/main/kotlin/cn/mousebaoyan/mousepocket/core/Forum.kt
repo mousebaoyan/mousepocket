@@ -102,8 +102,15 @@ data class Frequent(val thread: Thread, val askers: Int, val lead: String? = nul
 /** How much goes on in it, weighed as the forum's own hot list does (its docs/design.md §8.9). */
 val Thread.heat: Int get() = reply_count * 2 + like_count + view_count / 20
 
-@Serializable
-data class NewThreads(val items: List<Thread>, val total: Int)
+/**
+ * Those begun [since] someone was last here, and of the days before as many as it takes for [least], each as a whole, so that there is always
+ * something. A later day comes first; of one day those of [schools], then what has the most going on.
+ */
+fun List<Thread>.newest(since: Long, schools: Set<String>, least: Int = 5): List<Thread> =
+    groupBy { it.created_at.beijingDay() }.toSortedMap(reverseOrder()).values.fold(emptyList()) { later, day ->
+        later + day.filter { later.size < least || it.created_at > since }
+            .sortedWith(compareByDescending<Thread> { it.tags.any(schools::contains) }.thenByDescending { it.heat })
+    }
 
 @Serializable
 data class PollOption(val id: Int, val row: Int = 0, val label: String, val votes: Int? = null, val abstain: Boolean = false)
