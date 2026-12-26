@@ -10,7 +10,24 @@ REPO=mousebaoyan/mousepocket
 ATOMGIT=https://atomgit.com/$REPO
 ATOMGIT_API=https://api.atomgit.com/api/v5/repos/$REPO
 
-git fetch --quiet origin
+# Tries again where the connection broke off, as those to GitHub do now and then. What it refuses isn't asked twice.
+errors=$(mktemp)
+trap '/bin/rm -f "$errors"' EXIT
+steady() {
+  local status wait
+  for wait in 10 20 30 60 60 0; do
+    status=0
+    "$@" 2> "$errors" || status=$?
+    if ((status == 0 || wait == 0)) || ! grep -qiE 'TLS|time.?out|timed out|deadline|reset|EOF|connect' "$errors"; then
+      cat "$errors" >&2
+      return "$status"
+    fi
+    echo "和 GitHub 的连接断了，$wait 秒后重试" >&2
+    sleep "$wait"
+  done
+}
+
+steady git fetch --quiet origin
 commit=$(git rev-parse HEAD)
 if [[ $commit != $(git rev-parse origin/main) || -n $(git status --porcelain) ]]; then
   echo "先把改动提交并推送到 main，再发布" >&2
@@ -19,7 +36,7 @@ fi
 version=$(sed -n '/^## /{s/^## \([0-9.]*\) .*/\1/p;q;}' CHANGELOG.md)
 [[ -n $version ]] || { echo "CHANGELOG.md 最上面一节还没有版本号" >&2; exit 1; }
 # Built again, it would differ from what is out. 2: no such tag.
-if git ls-remote --exit-code --quiet origin "refs/tags/v$version" >/dev/null; then
+if steady git ls-remote --exit-code --quiet origin "refs/tags/v$version" >/dev/null; then
   echo "v$version 发布过了" >&2
   exit 1
 elif [[ $? != 2 ]]; then
@@ -36,11 +53,14 @@ body=$(awk '/^## / && ++n > 1 {exit} n && !/^## /' CHANGELOG.md)
 files=(build/release/*)
 
 echo "传到 GitHub 的草稿"
-drafts=$(gh release list --repo "$REPO" --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')
-if grep -qx "v$version" <<<"$drafts"; then
-  gh release delete "v$version" --repo "$REPO" --yes
-fi
-gh release create "v$version" "${files[@]}" build/mapping.txt.gz --repo "$REPO" --target "$commit" --title "鼠兜 $version" --draft --notes "$body" >/dev/null
+# One that broke off is there without all its files.
+draft() {
+  local drafts
+  drafts=$(gh release list --repo "$REPO" --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName') || return
+  if grep -qx "v$version" <<<"$drafts"; then gh release delete "v$version" --repo "$REPO" --yes || return; fi
+  gh release create "v$version" "${files[@]}" build/mapping.txt.gz --repo "$REPO" --target "$commit" --title "鼠兜 $version" --draft --notes "$body" >/dev/null
+}
+steady draft
 
 echo "传到 AtomGit"
 # The token by a file descriptor, not in the arguments others see.
@@ -69,5 +89,5 @@ for file in "${files[@]}"; do
   fi
 done
 
-gh release edit "v$version" --repo "$REPO" --draft=false --latest >/dev/null
+steady gh release edit "v$version" --repo "$REPO" --draft=false --latest >/dev/null
 echo "已发布鼠兜 $version"
