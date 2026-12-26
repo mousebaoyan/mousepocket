@@ -207,15 +207,23 @@ class Listener(private val pocket: Pocket) {
         val manager = context.getSystemService(AlarmManager::class.java)
         fun intent(code: Int) = checkNotNull(PendingIntentCompat.getBroadcast(context, code, Intent(WATCH, null, context, AlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT, false))
         val (intent, spare) = intent(3) to intent(5)
-        if (!on) return listOf(intent, spare).forEach(manager::cancel)
+        if (!on) {
+            pocket.choices.change { copy(cuts = 0) }
+            return listOf(intent, spare).forEach(manager::cancel)
+        }
         val at = SystemClock.elapsedRealtime() + WATCH_MS
-        // As for a reminder (Alarms.call).
-        if (Build.VERSION.SDK_INT in 31..32) manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, spare)
         when {
             // Up to Android 11 any alarm may start the service, and a phone that sleeps lets an app ring once in nine minutes, which is left to the reminders.
             Build.VERSION.SDK_INT < 31 -> manager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
-            pocket.alarms.exact -> manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
-            else -> manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+            pocket.alarms.exact -> {
+                manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+                // It may be lost without a word there, as a reminder may (Alarms.call). Each look sets both anew, and the two at once would count as two.
+                if (Build.VERSION.SDK_INT <= 32) manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at + 60_000, spare)
+            }
+            else -> {
+                manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent)
+                manager.cancel(spare)
+            }
         }
     }
 
@@ -226,8 +234,8 @@ class Listener(private val pocket: Pocket) {
         if (ended) {
             Journal.say("service: was ended, starting it again")
             pocket.usage.count("cut_off")
-            pocket.choices.change { copy(cutOff = cutOff + 1) }
         }
+        pocket.choices.change { looked(ended) }
         start()
         // The system gives a receiver a minute.
         withTimeoutOrNull(30_000) {

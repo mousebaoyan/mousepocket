@@ -305,6 +305,7 @@ class Pocket(val context: App) {
     private var allowed: Boolean? = null
     /** In front again, perhaps from the system's pages, where notifications may have been let through or held back. */
     fun looked() {
+        choices.change { countAnew() }
         val before = allowed
         allowed = notices.allowed
         if (before != null && before != allowed) hear()

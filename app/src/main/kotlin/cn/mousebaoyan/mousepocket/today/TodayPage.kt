@@ -327,9 +327,9 @@ private fun LazyListScope.askedOnce(choices: Choices, now: Long) {
             "前往关闭" to { done(); context.openNotificationSettings(Kind.LIVE) }, "保留" to done,
         )
     }
-    if (choices.rangLate || choices.cutOff >= 3) item("held") {
+    if (choices.rangLate || choices.cutOften) item("held") {
         val pocket = LocalContext.current.pocket
-        val settle = { pocket.choices.change { copy(rangLate = false, cutOff = 0) } }
+        val settle = { pocket.choices.change { copy(rangLate = false, offeredGuide = true) } }
         AskCard(
             if (choices.rangLate) "有提醒延迟较久" else "后台连接多次中断", if (choices.rangLate) "可能受到手机省电功能的限制" else "新消息可能延迟", Icons.Clock,
             "查看设置方法" to { settle(); pocket.guide.value = true }, "忽略" to settle,

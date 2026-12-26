@@ -41,6 +41,9 @@ enum class TodayBlock(val label: String) {
     GO_ON("继续阅读"),
 }
 
+/** So many looks in a row that found the live connection ended, and nobody opened the app meanwhile: that is the phone's doing. */
+private const val OFTEN = 3
+
 /** What someone chose on this phone, signed in or not. */
 @Serializable
 data class Choices(
@@ -67,9 +70,11 @@ data class Choices(
     /** When the phone rings where nothing else was chosen for a program. */
     val rings: Rings = Rings(),
     val unseen: Unseen = Unseen.ONCE,
-    /** A reminder rang long after its time, and how often the live connection was found ended: 今天 says so once. */
+    /** A reminder rang long after its time, which 今天 is to say. */
     val rangLate: Boolean = false,
-    val cutOff: Int = 0,
+    /** How many looks in a row found the live connection ended, and whether the phone's switches were then offered. */
+    val cuts: Int = 0,
+    val offeredGuide: Boolean = false,
     /** The notification of the standing connection was swiped away, and whether it was then offered to turn it off for good. */
     val swiped: Boolean = false,
     val offeredHiding: Boolean = false,
@@ -90,6 +95,14 @@ data class Choices(
     /** Those who have landed are here to answer. */
     val blocks: List<TodayBlock>
         get() = if (landed) TodayBlock.entries.sortedBy { it != TodayBlock.ASKED } else TodayBlock.entries
+
+    /** The phone keeps ending the live connection, which 今天 says once. */
+    val cutOften: Boolean get() = cuts >= OFTEN && !offeredGuide
+
+    fun looked(ended: Boolean): Choices = if (ended) copy(cuts = cuts + 1) else countAnew()
+
+    /** The connection stands, or someone opened the app, who may have ended it by swiping the app away. What is yet to be said stays. */
+    fun countAnew(): Choices = if (cuts < OFTEN) copy(cuts = 0) else this
 }
 
 /** Another version of the app may have had kinds that this one doesn't, which would spoil all that was chosen. */
