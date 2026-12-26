@@ -95,6 +95,13 @@ class ThreadsTest {
     }
 
     @Test
+    fun `lists narrowed to other tags are kept apart`() {
+        val narrowed = listOf(emptyList(), listOf("夏令营"), listOf("夏令营", "导师"), listOf("夏令营+导师")).map { ThreadQuery(tags = it) }
+        assertEquals(narrowed.size, narrowed.map { Keys.threads(it).name }.toSet().size)
+        assertEquals(narrowed.size, narrowed.map { Keys.narrowings(it).name }.toSet().size)
+    }
+
+    @Test
     fun `a new title is there wherever the thread is listed and changes nothing else of it, and deleted it is off the lists`() = test {
         val mine = detail.copy(read_floors = listOf(listOf(1, 9)), bookmarked = true, floor_count = 300)
         store.put(Keys.thread(THREAD), mine)

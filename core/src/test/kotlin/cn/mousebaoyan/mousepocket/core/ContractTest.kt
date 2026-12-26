@@ -25,7 +25,7 @@ import java.io.File
  */
 private class Call(val method: String, val path: String, val query: JsonObject? = null, val body: JsonObject? = null, val answer: SerialDescriptor? = null)
 
-private inline fun <reified T> get(path: String, vararg query: Pair<String, String>) = Call("GET", path, query = json(*query), answer = serializer<T>().descriptor)
+private inline fun <reified T> get(path: String, vararg query: Pair<String, Any>) = Call("GET", path, query = json(*query), answer = serializer<T>().descriptor)
 private fun tell(method: String, path: String, vararg body: Pair<String, Any>) = Call(method, path, body = json(*body))
 private inline fun <reified T> ask(method: String, path: String, vararg body: Pair<String, Any>) = Call(method, path, body = json(*body), answer = serializer<T>().descriptor)
 
@@ -83,6 +83,7 @@ private val FORUM = listOf(
     get<Items<SessionInfo>>("/me/sessions"),
     tell("DELETE", "/me/sessions/{}"),
     tell("PUT", "/me/phone", "notifies" to "boolean"),
+    ask<Proof>("PUT", "/me/phone/proof", "certificates" to listOf("string")),
     tell(
         "PUT", "/me/phone/days/{}", "version" to "string", "counts" to json("*" to "integer"), "times" to json("*" to listOf("integer")), "switches" to listOf("string"),
         "crashes" to listOf(json("at" to "integer", "frozen" to "boolean", "trace" to "string")),
@@ -113,8 +114,15 @@ private val FORUM = listOf(
         "/threads", "view" to "latest|hot|created|unread|unsolved|unanswered|unvoted|posted|bookmarked|read",
         "board?" to "string", "tag?" to "string", "since?" to "integer", "until?" to "integer", "cursor?" to "string", "lines" to "true",
     ),
+    // Several tags since 0.4.0, one up to then.
+    get<Page<Thread>>("/threads", "tag" to listOf("string")),
+    get<Narrowings>(
+        "/threads/tags", "view" to "latest|hot|created|unread|unsolved|unanswered|unvoted|posted|bookmarked|read|frequent",
+        "board?" to "string", "tag?" to listOf("string"), "since?" to "integer", "until?" to "integer",
+    ),
     get<NewThreads>("/threads/new", "since" to "integer"),
     get<Page<Frequent>>("/threads/frequent", "tag?" to "string", "cursor?" to "string"),
+    get<Page<Frequent>>("/threads/frequent", "tag" to listOf("string")),
     threadOf("discussion|question"),
     threadOf(
         "poll",
@@ -155,6 +163,7 @@ private val FORUM = listOf(
     // A form with the picture in it.
     Call("POST", "/uploads", answer = serializer<Upload>().descriptor),
     get<Page<SearchHit>>("/search", "q" to "string", "sort" to "relevance|created|last_post|hot", "since?" to "integer", "until?" to "integer", "author?" to "string", "cursor?" to "integer"),
+    get<Page<SearchHit>>("/search", "q" to "string", "board?" to "string", "tag?" to listOf("string"), "view?" to "read|posted|bookmarked"),
     get<Items<SimilarThread>>("/search/similar", "text" to "string"),
     get<Page<Writer>>("/users/search", "q" to "string"),
     get<Items<Writer>>("/users", "q" to "string"),

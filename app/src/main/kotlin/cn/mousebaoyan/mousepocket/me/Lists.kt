@@ -4,7 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,11 +25,13 @@ import cn.mousebaoyan.mousepocket.schools.FollowCollege
 import cn.mousebaoyan.mousepocket.schools.rememberFollowing
 import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Item
 import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
+import cn.mousebaoyan.mousepocket.ui.SIDE
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
 import cn.mousebaoyan.mousepocket.ui.Screen
 import cn.mousebaoyan.mousepocket.ui.Stale
@@ -77,6 +82,9 @@ fun DraftsPage() {
     }
 }
 
+/** More schools than this can be searched. */
+private const val MANY = 8
+
 /** The colleges someone follows, under their schools. Many are folded away, for the schools to be seen at once. */
 @Composable
 fun FollowsPage() {
@@ -87,13 +95,19 @@ fun FollowsPage() {
     val following = rememberFollowing()
     val refresh = rememberRefresh(Unit) { pocket.schools.refreshFollows() }
     fun last(day: String) = "最近通知 ${LocalDate.parse(day).text(year)}"
+    val typed = rememberTextFieldState()
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar("关注的学院")
         val all = follows?.value ?: return@Column Unfetched(refresh)
         LazyColumn(contentPadding = listPadding()) {
             top()
             if (all.isEmpty()) item { Blank("暂未关注学院。关注后，学院发布通知时会提醒你", action = "查看院校", onAction = { navigator.pick(Tab.SCHOOLS) }) }
-            for ((school, colleges) in all.groupBy { it.school }.toList().sortedByDescending { (_, some) -> some.mapNotNull { it.latest_notice }.maxOrNull().orEmpty() }) item(school.id) {
+            val schools = all.groupBy { it.school }.toList().sortedByDescending { (_, some) -> some.mapNotNull { it.latest_notice }.maxOrNull().orEmpty() }
+            if (schools.size > MANY || typed.text.isNotEmpty()) item("find") { Field(typed, "查找学校或学院", Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(bottom = 8.dp), back = colors.card) }
+            val words = typed.text.toString().trim()
+            val found = schools.filter { (school, colleges) -> words in school.name || colleges.any { words in it.college.name } }
+            if (found.isEmpty() && all.isNotEmpty()) item("none") { Blank("未找到「$words」", mouse = false) }
+            for ((school, colleges) in found) item(school.id) {
                 var open by rememberSaveable { mutableStateOf(all.size <= 6) }
                 Card {
                     Item(

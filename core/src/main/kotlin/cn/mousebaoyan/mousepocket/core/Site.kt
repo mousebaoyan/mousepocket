@@ -104,7 +104,7 @@ class Site(val origin: String, val holds: String, private val client: OkHttpClie
 
     fun url(path: String, vararg query: Pair<String, Any?>): HttpUrl =
         "$origin$path".toHttpUrl().newBuilder().apply {
-            for ((name, value) in query) if (value != null) addQueryParameter(name, value.toString())
+            for ((name, value) in query) for (one in value as? List<*> ?: listOfNotNull(value)) addQueryParameter(name, one.toString())
         }.build()
 
     /** [ahead]: nobody has asked for it yet, which the site is told, as browsers do of a page they fetch ahead. */

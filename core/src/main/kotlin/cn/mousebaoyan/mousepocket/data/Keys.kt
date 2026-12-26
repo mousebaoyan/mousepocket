@@ -16,6 +16,7 @@ import cn.mousebaoyan.mousepocket.core.HomeContent
 import cn.mousebaoyan.mousepocket.core.LevelProgress
 import cn.mousebaoyan.mousepocket.core.Me
 import cn.mousebaoyan.mousepocket.core.MySettings
+import cn.mousebaoyan.mousepocket.core.Narrowings
 import cn.mousebaoyan.mousepocket.core.Notification
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.Post
@@ -38,7 +39,13 @@ import kotlinx.serialization.json.JsonObject
 /** The questions asked again and again, a list of its own on the forum. */
 const val FREQUENT = "frequent"
 
-data class ThreadQuery(val view: String = "latest", val board: String? = null, val tag: String? = null, val within: Between = Between.ALL)
+/** Threads that have all of the [tags], of which none has more than [MOST_TAGS]. */
+data class ThreadQuery(val view: String = "latest", val board: String? = null, val tags: List<String> = emptyList(), val within: Between = Between.ALL) {
+    // No tag has a line break in it.
+    internal val name: String get() = listOfNotNull(view, board.orEmpty(), tags.joinToString("\n"), within.since, within.until).joinToString(":")
+}
+
+const val MOST_TAGS = 5
 
 /** Several pages in a row; [next] fetches the one after. */
 @Serializable
@@ -87,7 +94,10 @@ object Keys {
 
     /** What the names of all lists of threads start with. */
     val lists = key<ThreadList>("threads:")
-    fun threads(query: ThreadQuery) = key<ThreadList>(listOfNotNull("threads", query.view, query.board.orEmpty(), query.tag.orEmpty(), query.within.since, query.within.until).joinToString(":"))
+    fun threads(query: ThreadQuery) = key<ThreadList>("threads:${query.name}")
+    /** And of what those can be narrowed to. */
+    val allNarrowings = key<Narrowings>("narrowings:")
+    fun narrowings(query: ThreadQuery) = key<Narrowings>("narrowings:${query.name}")
     /** The last page of them by when they were begun. */
     val lately = key<List<Thread>>("lately")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")
@@ -111,6 +121,8 @@ object Keys {
 
     /** The web view was given the sessions, which it has to forget as they end. */
     val lent = key<Boolean>("lent", mine = false)
+    /** When this login was last tried to be proven to be in the app itself, and whether it was. */
+    val proof = key<Boolean>("proof")
     /** Whether the sites were last told that this phone shows what they have to say. */
     val phoneTold = key<Boolean>("phone-told")
     val notifications = key<List<Notification>>("notifications")

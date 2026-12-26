@@ -30,10 +30,10 @@ class SiteTest {
         server.enqueue(MockResponse.Builder().code(code).body(body).apply { headers.forEach { (n, v) -> addHeader(n, v) } }.build())
 
     @Test
-    fun `fields the app doesn't know are left alone, and null means the default`() = runTest {
+    fun `fields the app doesn't know are left alone, null means the default, and each of several is said`() = runTest {
         answer(200, """{"items":[{"id":1,"name":"套磁","kind":"topic","thread_count":3,"new":true}],"next_cursor":null}""")
-        assertEquals(listOf(Tag(1, "套磁", "topic", 3)), site.get<Page<Tag>>("/tags", "q" to "a b", "none" to null).items)
-        assertEquals("/api/v1/tags?q=a%20b", server.takeRequest().target)
+        assertEquals(listOf(Tag(1, "套磁", "topic", 3)), site.get<Page<Tag>>("/tags", "q" to "a b", "none" to null, "tag" to listOf("a", "b"), "no" to emptyList<String>()).items)
+        assertEquals("/api/v1/tags?q=a%20b&tag=a&tag=b", server.takeRequest().target)
     }
 
     @Test

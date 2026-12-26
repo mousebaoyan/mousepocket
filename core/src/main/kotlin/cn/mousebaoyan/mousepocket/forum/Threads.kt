@@ -7,6 +7,7 @@ import cn.mousebaoyan.mousepocket.core.FloorRef
 import cn.mousebaoyan.mousepocket.core.Frequent
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Lottery
+import cn.mousebaoyan.mousepocket.core.Narrowings
 import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Poll
 import cn.mousebaoyan.mousepocket.core.Post
@@ -81,12 +82,20 @@ class Threads(private val store: Store, private val forum: Site, private val syn
 
     private suspend fun fetch(query: ThreadQuery, cursor: String?): Page<Thread> =
         if (query.view == FREQUENT) {
-            val page = forum.get<Page<Frequent>>("/threads/frequent", "tag" to query.tag, "cursor" to cursor)
+            val page = forum.get<Page<Frequent>>("/threads/frequent", "tag" to query.tags, "cursor" to cursor)
             Page(page.items.map { it.thread.copy(line = ThreadLine(FREQUENT, listOfNotNull("${it.askers} 人问过", it.lead).joinToString("，"))) }, page.next_cursor)
         } else forum.get(
-            "/threads", "view" to query.view, "board" to query.board, "tag" to query.tag, "since" to query.within.since, "until" to query.within.until,
+            "/threads", "view" to query.view, "board" to query.board, "tag" to query.tags, "since" to query.within.since, "until" to query.within.until,
             "cursor" to cursor, "lines" to true,
         )
+
+    /** What else the list can be narrowed to. */
+    suspend fun refreshNarrowings(query: ThreadQuery) {
+        store.take(ask = {
+            forum.get<Narrowings>("/threads/tags", "view" to query.view, "board" to query.board, "tag" to query.tags, "since" to query.within.since, "until" to query.within.until)
+        }) { put(Keys.narrowings(query), it) }
+        store.trim(Keys.allNarrowings.name, LISTS_KEPT)
+    }
 
     suspend fun refreshLately() = sync.fetch(false, ask = { fetch(ThreadQuery("created"), null) }) { put(Keys.lately, it.items) }
 

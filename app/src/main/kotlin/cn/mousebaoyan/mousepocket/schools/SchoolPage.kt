@@ -121,7 +121,7 @@ fun SchoolPage(screen: Screen.School) {
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     var tag by rememberSaveable { mutableStateOf(name) }
-    val threads by rememberKept(Keys.threads(ThreadQuery(tag = tag)))
+    val threads by rememberKept(Keys.threads(ThreadQuery(tags = listOf(tag))))
     val seen by rememberKept(Keys.seen)
     val mine = remember(plan) { plan.associateBy { it.program.id } }
     val following = rememberFollowing()
@@ -136,7 +136,7 @@ fun SchoolPage(screen: Screen.School) {
         together(
             { if (school != null) pocket.schools.refreshPrograms(cohort) },
             { if (school != null && !past(cohort, now)) pocket.schools.refreshExpectedAt(cohort, school.id) },
-            { if (place.tags.isNotEmpty()) pocket.threads.refresh(ThreadQuery(tag = tag)) },
+            { if (place.tags.isNotEmpty()) pocket.threads.refresh(ThreadQuery(tags = listOf(tag))) },
         )
     }
     val list = rememberLazyListState()

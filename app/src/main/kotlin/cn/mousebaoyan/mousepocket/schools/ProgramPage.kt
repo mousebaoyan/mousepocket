@@ -150,7 +150,7 @@ fun ProgramPage(screen: Screen.Program) {
     val table = rememberKept(Keys.programs(choices.cohort ?: currentCohort(now))).value?.value.orEmpty()
     val brief = remember(program, planned, table.size) { program?.asProgram() ?: planned?.program ?: table.find { it.id == id } ?: screen.brief }
     val place = places.find { it.name == brief?.school?.name }
-    val query = place?.tag?.let { ThreadQuery(tag = it.name) }
+    val query = place?.tag?.let { ThreadQuery(tags = listOf(it.name)) }
     val threads = if (query == null) null else rememberKept(Keys.threads(query)).value
     val seen by rememberKept(Keys.seen)
     val alarms by rememberKept(Keys.alarms)
@@ -216,7 +216,7 @@ fun ProgramPage(screen: Screen.Program) {
             }
             val topics = threads?.value?.items.orEmpty().filter { it.pinned == 0 }.sortedByDescending { it.heat }.take(3)
             if (query != null && topics.isNotEmpty()) item("talk") {
-                Card(title = "${program.school.name}相关讨论", action = "全部", onAction = { navigator.open(Screen.Threads(query.tag!!, tag = query.tag)) }) {
+                Card(title = "${program.school.name}相关讨论", action = "全部", onAction = { navigator.open(Screen.Threads(query.tags.single(), tag = query.tags.single())) }) {
                     for (topic in topics) key(topic.id) { TopicRow(topic, now, seen?.value.orEmpty(), { navigator.open(topic.screen()) }) }
                 }
             }

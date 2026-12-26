@@ -97,6 +97,7 @@ import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Unfold
+import cn.mousebaoyan.mousepocket.ui.Within
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.cell
 import cn.mousebaoyan.mousepocket.ui.clickable
@@ -155,7 +156,7 @@ fun UserPage(id: Int, first: Part) {
     }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(user?.display_name.orEmpty(), titleShown = headGone) {
-            if (user != null) Tap(Icons.Search, if (self) "搜索我的帖子" else "搜索 TA 的帖子", { navigator.open(Screen.Search(by = id, name = user.display_name)) })
+            if (user != null) Tap(Icons.Search, if (self) "搜索我的帖子" else "搜索 TA 的帖子", { navigator.open(Screen.Search(within = Within("${user.display_name} 的帖子", by = id))) })
         }
         Stale(refresh, kept?.at)
         if (user == null) return@Column Unfetched(refresh)

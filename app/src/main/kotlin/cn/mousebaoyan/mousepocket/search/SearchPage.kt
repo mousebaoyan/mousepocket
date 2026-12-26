@@ -103,6 +103,7 @@ import cn.mousebaoyan.mousepocket.ui.TextAction
 import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Unfold
+import cn.mousebaoyan.mousepocket.ui.Within
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
@@ -123,8 +124,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-/** What is asked of the forum: [words], in threads from [within] a time and, with [by], one person's; in what order. */
-private data class Asked(val words: String, val within: Between = Between.ALL, val order: Order = Order.RELEVANCE, val by: Int? = null)
+/** What is asked of the forum: [words], in threads from some [time] and of one [board] or of all, or only [within] some; in what order. */
+private data class Asked(val words: String, val time: Between, val order: Order, val board: String?, val within: Within?)
 
 private enum class Order(val key: String, val label: String) { RELEVANCE("relevance", "相关度"), CREATED("created", "最新发布"), LAST_POST("last_post", "最新回复"), HOT("hot", "最热") }
 
@@ -139,7 +140,8 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
         private set
 
     private suspend fun threads(asked: Asked, cursor: String? = null) = pocket.forum.get<Page<SearchHit>>(
-        "/search", "q" to asked.words.take(100), "sort" to asked.order.key, "since" to asked.within.since, "until" to asked.within.until, "author" to asked.by, "cursor" to cursor,
+        "/search", "q" to asked.words.take(100), "sort" to asked.order.key, "since" to asked.time.since, "until" to asked.time.until, "board" to asked.board,
+        "author" to asked.within?.by, "view" to asked.within?.view, "tag" to asked.within?.tags, "cursor" to cursor,
     )
 
     suspend fun search(asked: Asked) {
@@ -152,7 +154,7 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
         trying {
             coroutineScope {
                 val known = found?.takeIf { it.asked.words == words }?.people
-                val people = async { known ?: if (asked.by == null && words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
+                val people = async { known ?: if (asked.within == null && words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
                 val page = threads(asked)
                 found = Found(asked, page.items, page.next_cursor, people.await())
             }
@@ -179,10 +181,11 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
     }
 }
 
-/** One box for schools, programs, threads and people, or for one person's threads (docs/experience.md §7). */
+/** One box for schools, programs, threads and people, or for some of the threads (docs/experience.md §7). */
 @Composable
 fun SearchPage(screen: Screen.Search) {
     val start = screen.query
+    val within = screen.within
     val context = LocalContext.current
     val pocket = context.pocket
     val navigator = LocalNavigator.current
@@ -202,11 +205,14 @@ fun SearchPage(screen: Screen.Search) {
     val follows by pocket.schools.follows.collectAsStateWithLifecycle()
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val reads = remember(content) { content.reads() }
-    val here = remember(query, places, programs, tags, reads) { find(if (screen.by == null) query else "", places, programs, tags?.value.orEmpty(), reads, now) }
+    val here = remember(query, places, programs, tags, reads) { find(if (within == null) query else "", places, programs, tags?.value.orEmpty(), reads, now) }
     val searching = viewModel(key = "search ${signIn.who}") { Searching(pocket, signIn.signedIn) }
     var period by rememberSaveable { mutableStateOf(Period.ALL) }
     var order by rememberSaveable { mutableStateOf(Order.RELEVANCE) }
     var ordering by remember { mutableStateOf(false) }
+    val boards = rememberKept(Keys.boards).value?.value.orEmpty().filter { it.can_read }
+    var board by rememberSaveable { mutableStateOf(within?.board) }
+    var boarding by remember { mutableStateOf(false) }
     val found = searching.found
     val error = searching.error
 
@@ -217,7 +223,7 @@ fun SearchPage(screen: Screen.Search) {
     }
     // What the phone has shows at each letter; the forum is asked once typing rests.
     val today = rememberToday()
-    LaunchedEffect(searching, today) { snapshotFlow { Asked(typed.text.toString().trim(), period.on(today), order, screen.by) }.collectLatest(searching::search) }
+    LaunchedEffect(searching, today) { snapshotFlow { Asked(typed.text.toString().trim(), period.on(today), order, board, within) }.collectLatest(searching::search) }
     fun remember() {
         if (query.isNotEmpty()) pocket.scope.launch { pocket.store.update(Keys.searches, emptyList()) { all -> (listOf(query) + all.filter { it != query }).take(12) } }
     }
@@ -231,12 +237,12 @@ fun SearchPage(screen: Screen.Search) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = EDGE, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(Icons.Back, "返回", { navigator.back() })
             Field(
-                typed, if (screen.by == null) "搜索学校、项目、帖子和群友" else "搜索 ${screen.name} 的帖子", Modifier.weight(1f).focusRequester(focus), minHeight = 50.dp, shape = CircleShape, back = colors.card, keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
+                typed, if (within == null) "搜索学校、项目、帖子和群友" else "在「${within.name}」中搜索", Modifier.weight(1f).focusRequester(focus), minHeight = 50.dp, shape = CircleShape, back = colors.card, keys = KeyboardOptions(imeAction = ImeAction.Search), onGo = { remember(); keyboard?.hide() },
                 trail = { if (query.isNotEmpty()) Tap(Icons.Close, "清空", { typed.clearText(); focus.requestFocus() }, size = 16.dp, color = colors.soft) },
             )
         }
-        if (query.isEmpty()) return@Column if (screen.by != null) Unit else Before(searches?.value.orEmpty(), follows.map { it.school.name }.distinct(), places, onPick = { typed.setTextAndPlaceCursorAtEnd(it) }, onSchool = { go(Screen.School(it)) })
-        val asked = Asked(query, period.on(today), order, screen.by)
+        if (query.isEmpty()) return@Column if (within != null) Unit else Before(searches?.value.orEmpty(), follows.map { it.school.name }.distinct(), places, onPick = { typed.setTextAndPlaceCursorAtEnd(it) }, onSchool = { go(Screen.School(it)) })
+        val asked = Asked(query, period.on(today), order, board, within)
         val answer = found?.takeIf { it.asked == asked }
         LazyColumn(Modifier.weight(1f), rememberListOf(query), contentPadding = listPadding()) {
             top()
@@ -250,17 +256,18 @@ fun SearchPage(screen: Screen.Search) {
             }
             // While more is typed, what the beginning of it found.
             val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.asked.words) && found.asked.copy(words = query) == asked }.orEmpty()
-            val narrowed = !period.isAll || order != Order.RELEVANCE
+            val narrowed = !period.isAll || order != Order.RELEVANCE || board != within?.board
             // The choices stay while the same is asked for in another way.
             val again = answer == null && error == null && found?.asked?.words == query
             if (threads.isNotEmpty() || answer != null && narrowed || again) {
                 item("threads") {
-                    Heading("帖子", Modifier.padding(horizontal = 24.dp))
+                    Heading(within?.name ?: "帖子", Modifier.padding(horizontal = 24.dp))
                     Filters {
                         PeriodChip(period) { period = it }
                         Chip(order.label, order != Order.RELEVANCE, { ordering = true }, icon = Icons.Down)
+                        if (within?.board == null) Chip(boards.find { it.slug == board }?.name ?: "全部版块", board != null, { boarding = true }, icon = Icons.Down)
                     }
-                    if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("所选时间内未找到相关帖子", mouse = false)
+                    if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("未找到符合条件的帖子", mouse = false)
                 }
                 sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, query, now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
             }
@@ -276,8 +283,15 @@ fun SearchPage(screen: Screen.Search) {
                     Item(read.title, onClick = { screenFor(BuildConfig.HOME + read.url)?.let(::go) }, about = listOf(read.kind, read.about).filter { it.isNotEmpty() }.joinToString("，"), lead = { Lead(Icons.Book, Tone.SUN) }, aboutLines = 1)
                 }
             }
-            if (screen.by != null) {
-                if (answer != null && threads.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
+            if (within != null) {
+                if (answer == null) return@LazyColumn
+                if (threads.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
+                item("all") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Words("未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
+                        Pill("搜索全部内容", { navigator.replace(screen, Screen.Search(query)) }, look = Look.QUIET)
+                    }
+                }
             } else item("ask") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
@@ -291,6 +305,10 @@ fun SearchPage(screen: Screen.Search) {
         }
     }
     if (ordering) Sheet({ ordering = false }, "排序") { for (one in Order.entries) SheetPick(one.label, one == order, { ordering = false; order = one }) }
+    if (boarding) Sheet({ boarding = false }, "版块") {
+        SheetPick("全部版块", board == null, { boarding = false; board = null })
+        for (one in boards) SheetPick(one.name, one.slug == board, { boarding = false; board = one.slug })
+    }
 }
 
 /** Schools, colleges, programs and tags the phone has. */

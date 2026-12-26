@@ -25,6 +25,10 @@ import kotlinx.serialization.Serializable
 /** One in a post: what the page shows of it, and all of it. */
 @Serializable data class Photo(val src: String, val large: String)
 
+/** Some of the threads, called [name]: those started [by] someone, of one of one's own lists, of a board, with all of the [tags]. */
+@Serializable
+data class Within(val name: String, val by: Int? = null, val view: String? = null, val board: String? = null, val tags: List<String> = emptyList())
+
 /** Every page there is, with what it needs to open. */
 @Serializable
 sealed interface Screen {
@@ -47,8 +51,8 @@ sealed interface Screen {
     @Serializable data class User(val id: Int, val part: Part = Part.ABOUT, val asked: Long = 0) : Screen
     /** Threads of one view, board or tag, and one's own lists: read, posted, bookmarked. */
     @Serializable data class Threads(val title: String, val view: String = "latest", val board: String? = null, val tag: String? = null) : Screen
-    /** Of everything, or only of the threads started [by] someone, called [name]. */
-    @Serializable data class Search(val query: String = "", val by: Int? = null, val name: String = "") : Screen
+    /** Of everything, or only of some threads. */
+    @Serializable data class Search(val query: String = "", val within: Within? = null) : Screen
     @Serializable data class Write(
         val tags: List<String> = emptyList(), val title: String = "", val body: String = "", val board: String? = null, val kind: String = "question", val images: List<String> = emptyList(),
     ) : Screen {

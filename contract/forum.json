@@ -144,6 +144,15 @@
       }
     },
     {
+      "call": "PUT /me/phone/proof",
+      "body": {
+        "certificates": [
+          "string"
+        ]
+      },
+      "answer": "Proof"
+    },
+    {
       "call": "PUT /me/phone/days/{}",
       "body": {
         "version": "string",
@@ -377,6 +386,33 @@
       }
     },
     {
+      "call": "GET /threads",
+      "query": {
+        "tag": [
+          "string"
+        ]
+      },
+      "answer": {
+        "items": [
+          "Thread"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /threads/tags",
+      "query": {
+        "view": "latest|hot|created|unread|unsolved|unanswered|unvoted|posted|bookmarked|read|frequent",
+        "board?": "string",
+        "tag?": [
+          "string"
+        ],
+        "since?": "integer",
+        "until?": "integer"
+      },
+      "answer": "Narrowings"
+    },
+    {
       "call": "GET /threads/new",
       "query": {
         "since": "integer"
@@ -388,6 +424,20 @@
       "query": {
         "tag?": "string",
         "cursor?": "string"
+      },
+      "answer": {
+        "items": [
+          "Frequent"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /threads/frequent",
+      "query": {
+        "tag": [
+          "string"
+        ]
       },
       "answer": {
         "items": [
@@ -676,6 +726,23 @@
       }
     },
     {
+      "call": "GET /search",
+      "query": {
+        "q": "string",
+        "board?": "string",
+        "tag?": [
+          "string"
+        ],
+        "view?": "read|posted|bookmarked"
+      },
+      "answer": {
+        "items": [
+          "SearchHit"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
       "call": "GET /search/similar",
       "query": {
         "text": "string"
@@ -835,6 +902,11 @@
       "default_kind?": "string",
       "can_read?": "boolean",
       "can_post?": "boolean"
+    },
+    "BoardCount": {
+      "slug": "string",
+      "name": "string",
+      "count": "integer"
     },
     "BoardRef": {
       "slug": "string",
@@ -1041,6 +1113,15 @@
         "*": "NotifyPref"
       }
     },
+    "Narrowings": {
+      "total": "integer",
+      "boards": [
+        "BoardCount"
+      ],
+      "tags": [
+        "TagCount"
+      ]
+    },
     "NewThreads": {
       "items": [
         "Thread"
@@ -1142,6 +1223,10 @@
         "Writer"
       ]
     },
+    "Proof": {
+      "genuine": "boolean",
+      "refused?": "string"
+    },
     "Relation": {
       "user": "Writer"
     },
@@ -1200,6 +1285,11 @@
       "name": "string",
       "kind": "string",
       "thread_count?": "integer"
+    },
+    "TagCount": {
+      "name": "string",
+      "kind": "string",
+      "count": "integer"
     },
     "Thread": {
       "id": "integer",

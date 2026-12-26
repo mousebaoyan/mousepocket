@@ -297,7 +297,7 @@ App 要的接口和字段加在网站那边，写法和文档归那边。已经�
 - **安装**：App 更新自己时，Android 12 起可以[不弹确认](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int))，用户点一下就装好；国产系统会不会另外拦，要在真机上试。
 - **更新日志**：写在仓库的 `CHANGELOG.md`，做法照 [NextTodo](https://github.com/JunieXD/NextTodo/blob/main/docs/design/updates.md#更新日志)：每个版本一节，分新功能、改进、修复，下面按方面分。它随安装包带着，不用联网；解析在 `core` 的 `Changelog.kt`。
   - 更新后第一次打开，弹出「已更新到」，把上次用的版本到现在的合在一起，按类别和方面排，跨了几个版本的，每条标出是哪个版本的。
-  - 「更新日志」一页列出全部版本，新的在前。
+  - 「更新日志」里有全部版本，一次看一个，新的在前。
   - `latest.json` 带着最近十个版本的，更新的提示里用；另有固定的几条（`notes`）给 0.1.4 和更早的版本：它们的更新提示不能滚动，条数多了会把「安装」挤出屏幕。等 `scripts/package.sh` 里的最低版本升到 6 就去掉。
 - **第一次安装**：官网放下载页，写清楚各品牌手机会弹什么提示、怎么继续；QQ 里打不开下载时，引导用浏览器打开。
 - **开发者实名**：小米、荣耀、vivo、OPPO 会给没登记的开发者的安装包[标「未验证」](https://finance.sina.com.cn/tech/roll/2026-11-15/doc-iniyvkxz3080368.shtml)，多一步确认；谷歌的开发者验证 [2027 年 1 月起推向全球](https://finance.sina.com.cn/tech/roll/2026-11-21/doc-iniznhsn9786037.shtml)。两边都由维护者本人登记。

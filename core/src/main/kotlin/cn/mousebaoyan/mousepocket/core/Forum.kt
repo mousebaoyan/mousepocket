@@ -67,6 +67,20 @@ data class Board(
 @Serializable
 data class Tag(val id: Int, val name: String, val kind: String, val thread_count: Int = 0)
 
+/** What a list of threads can be narrowed to further without coming to nothing: how many it has, in which boards and with which tags, the most common first. */
+@Serializable
+data class Narrowings(val total: Int, val boards: List<BoardCount>, val tags: List<TagCount>)
+
+@Serializable
+data class BoardCount(val slug: String, val name: String, val count: Int)
+
+@Serializable
+data class TagCount(val name: String, val kind: String, val count: Int)
+
+/** Whether the forum takes the phone's word that this login is in the app itself, and why not. */
+@Serializable
+data class Proof(val genuine: Boolean, val refused: String? = null)
+
 /** 一句话: the first sentence of an AI summary, or a reply and who said it. */
 @Serializable
 data class ThreadLine(val kind: String, val text: String, val author: Writer? = null, val floor: Int = 0)

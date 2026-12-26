@@ -99,7 +99,7 @@ import cn.mousebaoyan.mousepocket.ui.rememberRefresh
 import cn.mousebaoyan.mousepocket.ui.toggleable
 import cn.mousebaoyan.mousepocket.ui.upTo
 import cn.mousebaoyan.mousepocket.update.AboutBody
-import cn.mousebaoyan.mousepocket.update.ChangesBody
+import cn.mousebaoyan.mousepocket.update.ChangesPage
 import cn.mousebaoyan.mousepocket.update.Update
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -107,11 +107,12 @@ import kotlinx.serialization.json.JsonObject
 
 private val PAGES = mapOf(
     "profile" to "个人资料", "privacy" to "隐私", "devices" to "登录设备",
-    "remind" to "提醒", "today" to "「今天」页面", "look" to "外观", "who" to "届别和方向", "about" to "关于和更新", "changes" to "更新日志",
+    "remind" to "提醒", "today" to "「今天」页面", "look" to "外观", "who" to "届别和方向", "about" to "关于和更新",
 )
 
 @Composable
 fun SettingsPage(page: String?) {
+    if (page == "changes") return ChangesPage()
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(PAGES[page] ?: "设置")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 20.dp)) {
@@ -124,7 +125,6 @@ fun SettingsPage(page: String?) {
                 "devices" -> Devices()
                 "who" -> Who()
                 "about" -> AboutBody()
-                "changes" -> ChangesBody()
                 else -> Contents()
             }
         }

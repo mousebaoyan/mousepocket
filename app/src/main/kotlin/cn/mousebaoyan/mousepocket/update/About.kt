@@ -1,15 +1,21 @@
 package cn.mousebaoyan.mousepocket.update
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +29,6 @@ import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Cell
-import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Go
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Item
@@ -31,9 +36,10 @@ import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.LocalNavigator
 import cn.mousebaoyan.mousepocket.ui.Mouse
 import cn.mousebaoyan.mousepocket.ui.Screen
-import cn.mousebaoyan.mousepocket.ui.TextAction
+import cn.mousebaoyan.mousepocket.ui.Tabs
 import cn.mousebaoyan.mousepocket.ui.To
 import cn.mousebaoyan.mousepocket.ui.Tone
+import cn.mousebaoyan.mousepocket.ui.TopBar
 import cn.mousebaoyan.mousepocket.ui.Type
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.colors
@@ -41,7 +47,6 @@ import cn.mousebaoyan.mousepocket.ui.leaveFor
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberToday
 import cn.mousebaoyan.mousepocket.ui.share
-import cn.mousebaoyan.mousepocket.ui.upTo
 import kotlinx.coroutines.launch
 
 /** 关于和更新: which version this is and what each brought. */
@@ -93,17 +98,20 @@ fun AboutBody() {
     }
 }
 
-/** How many versions are listed before the rest is asked for. */
-private const val FEW = 8
-
-/** 更新日志: every version there has been, the newest first. */
+/** 更新日志: a version at a time, the newest first, the others by their names or a swipe. */
 @Composable
-fun ChangesBody() {
-    val pocket = LocalContext.current.pocket
+fun ChangesPage() {
+    val versions = LocalContext.current.pocket.updates.versions
     val year = rememberToday().year
-    val all = pocket.updates.versions
-    var more by rememberSaveable { mutableStateOf(false) }
-    val some = if (more) all else all.upTo(FEW)
-    for (version in some) Card(title = version.name, note = version.day.text(year)) { Cell { Changes(listOf(version)) } }
-    if (some.size < all.size) TextAction("展开更早的 ${all.size - some.size} 个版本", { more = true }, Modifier.padding(horizontal = EDGE, vertical = 6.dp))
+    val pager = rememberPagerState { versions.size }
+    Column(Modifier.fillMaxSize().background(colors.ground)) {
+        TopBar("更新日志")
+        Tabs(remember(versions) { versions.map { it.name } }, pager)
+        HorizontalPager(pager, Modifier.weight(1f)) { page ->
+            val version = versions[page]
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(vertical = 8.dp)) {
+                Card(title = version.day.text(year), note = "当前版本".takeIf { version.name == BuildConfig.VERSION_NAME }) { Cell { Changes(listOf(version)) } }
+            }
+        }
+    }
 }
