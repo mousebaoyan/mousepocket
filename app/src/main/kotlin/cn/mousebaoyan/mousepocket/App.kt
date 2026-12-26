@@ -32,6 +32,7 @@ import cn.mousebaoyan.mousepocket.forum.repliesTo
 import cn.mousebaoyan.mousepocket.inbox.Messages
 import cn.mousebaoyan.mousepocket.library.Library
 import cn.mousebaoyan.mousepocket.login.Account
+import cn.mousebaoyan.mousepocket.login.proveGenuine
 import cn.mousebaoyan.mousepocket.me.People
 import cn.mousebaoyan.mousepocket.plan.Plans
 import cn.mousebaoyan.mousepocket.remind.Alarms
@@ -245,13 +246,14 @@ class Pocket(val context: App) {
             notices.clock(news, store.get(Keys.plan)?.value.orEmpty().associateBy { it.program.id })
         }
         // Once the first page is up, which it isn't to wait for.
-        always.launch { context.visible.collect { if (it) always.launch { delay(2000); report(); updates.opened() } } }
+        always.launch { context.visible.collect { if (it) always.launch { delay(2000); report(); scope.launch { proveGenuine() }; updates.opened() } } }
         always.launch(Dispatchers.Main) { store.watch(Keys.me).map { it?.value?.id }.distinctUntilChanged().collect { signIn.know(it) } }
         account.onSignedIn = {
             always.launch { usage.forget() }
             start()
             // The plan brings its reminders, whichever page this was done on.
             scope.launch { plans.refresh() }
+            scope.launch { proveGenuine() }
         }
         account.onLeaving = { withContext(Dispatchers.Main) { papers.clear() } }
         account.onLeft = {

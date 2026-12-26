@@ -3,6 +3,8 @@ package cn.mousebaoyan.mousepocket.login
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Draft
 import cn.mousebaoyan.mousepocket.core.Me
+import cn.mousebaoyan.mousepocket.core.Proof
+import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.data.FakeSite
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.MemoryDb
@@ -26,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,8 +39,13 @@ class AccountTest {
 
     /** Whose session the forum has; nobody's when there is none. */
     @Volatile private var who: Int? = 1
+    @Volatile private var proof: () -> String = { """{"genuine":true,"refused":null}""" }
     private val forum = FakeSite("讨论") { what, _ ->
-        if (what == "GET /me") who?.let { 200 to ApiJson.encodeToString(Me(it, "鼠$it")) } ?: refused(401, "unauthorized") else 204 to ""
+        when (what) {
+            "GET /me" -> who?.let { 200 to ApiJson.encodeToString(Me(it, "鼠$it")) } ?: refused(401, "unauthorized")
+            "PUT /me/phone/proof" -> 200 to proof()
+            else -> 204 to ""
+        }
     }
     private val clock = FakeSite("院校") { _, _ -> 200 to """{"id":1,"display_name":"鼠","frozen":false}""" }
     private var forgotten = 0
@@ -120,6 +128,39 @@ class AccountTest {
         }
         assertEquals(1, rounds.get())
         clock.close()
+    }
+
+    @Test
+    fun `whether this is the app itself is known of the login it was asked for alone, and an answer that can't be read ends nothing`() = runBlocking {
+        withTimeout(10_000) {
+            account.verifyEmail(10001, "123456")
+            assertEquals(Proof(true), account.prove(listOf("certificate")))
+            assertEquals(true, store.get(Keys.proof)?.value)
+            // Another login has yet to be proven.
+            who = 2
+            account.signOut().join()
+            account.verifyEmail(10002, "123456")
+            assertNull(store.get(Keys.proof))
+            proof = { "<html>" }
+            assertThrows(Unreachable::class.java) { runBlocking { account.prove(listOf("certificate")) } }
+            assertNull(store.get(Keys.proof))
+
+            val asked = CountDownLatch(1)
+            val answered = CountDownLatch(1)
+            proof = {
+                asked.countDown()
+                answered.await(5, TimeUnit.SECONDS)
+                """{"genuine":true,"refused":null}"""
+            }
+            val late = async(Dispatchers.Default) { account.prove(listOf("certificate")) }
+            asked.await(5, TimeUnit.SECONDS)
+            who = 3
+            account.signOut().join()
+            account.verifyEmail(10003, "123456")
+            answered.countDown()
+            assertNull(late.await())
+            assertNull(store.get(Keys.proof))
+        }
     }
 
     @Test

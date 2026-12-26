@@ -6,6 +6,7 @@ import cn.mousebaoyan.mousepocket.core.ClockMe
 import cn.mousebaoyan.mousepocket.core.LoginCode
 import cn.mousebaoyan.mousepocket.core.LoginMethods
 import cn.mousebaoyan.mousepocket.core.Me
+import cn.mousebaoyan.mousepocket.core.Proof
 import cn.mousebaoyan.mousepocket.core.Site
 import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.core.together
@@ -76,6 +77,7 @@ class Account(
             // Whoever comes back after their session ended finds everything as it was; what was asked for by nobody isn't theirs.
             if (before == who.id) disown() else forgetMine()
             remove(Keys.lapsed)
+            remove(Keys.proof)
             put(Keys.me, who)
         }
         // 鼠钟 being down doesn't keep anyone out: it is opened again when first needed.
@@ -85,6 +87,16 @@ class Account(
         } catch (_: ApiException) {
         }
         onSignedIn()
+    }
+
+    /** Has the forum see by these [certificates], which the phone made out for this login, that it is in the app itself; null when someone else is here by then. */
+    suspend fun prove(certificates: List<String>): Proof? {
+        var proof: Proof? = null
+        store.take(ask = { forum.read(Proof.serializer(), forum.write("PUT", "/me/phone/proof", json("certificates" to certificates))) }) {
+            put(Keys.proof, it.genuine)
+            proof = it
+        }
+        return proof
     }
 
     /** Asks again who this is: a level gained, a mute, or a session ended elsewhere. */
