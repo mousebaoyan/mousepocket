@@ -131,8 +131,8 @@ private data class Asked(val words: String, val time: Between, val order: Order,
 
 private enum class Order(val key: String, val label: String) { RELEVANCE("relevance", "相关度"), CREATED("created", "最新发布"), LAST_POST("last_post", "最新回复"), HOT("hot", "最热") }
 
-/** What the forum answers, and the [words] it went by. */
-private data class Found(val asked: Asked, val threads: List<SearchHit>, val words: List<String>, val next: String?, val people: List<Writer>)
+/** What the forum answers, or has [near] that where it has nothing, and the [words] it went by. */
+private data class Found(val asked: Asked, val threads: List<SearchHit>, val near: List<SearchHit>, val words: List<String>, val next: String?, val people: List<Writer>)
 
 /** The forum's part of a search, still there on coming back from what was found, for whoever was shown it. */
 private class Searching(private val pocket: Pocket, private val member: Boolean) : ViewModel() {
@@ -158,7 +158,7 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
                 val known = found?.takeIf { it.asked.words == words }?.people
                 val people = async { known ?: if (asked.within == null && words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
                 val page = threads(asked)
-                found = Found(asked, page.items, page.words, page.next_cursor, people.await())
+                found = Found(asked, page.items, page.near, page.words, page.next_cursor, people.await())
             }
         }
     }
@@ -258,20 +258,22 @@ fun SearchPage(screen: Screen.Search) {
             }
             // While more is typed, what the beginning of it found.
             val threads = answer?.threads ?: found?.threads.orEmpty().takeIf { found != null && error == null && query.startsWith(found.asked.words) && found.asked.copy(words = query) == asked }.orEmpty()
+            val near = answer?.near.orEmpty()
             val narrowed = !period.isAll || order != Order.RELEVANCE || board != within?.board
             // The choices stay while the same is asked for in another way.
             val again = answer == null && error == null && found?.asked?.words == query
-            if (threads.isNotEmpty() || answer != null && narrowed || again) {
+            if (threads.isNotEmpty() || near.isNotEmpty() || answer != null && narrowed || again) {
                 item("threads") {
-                    Heading(within?.name ?: "帖子", Modifier.padding(horizontal = 24.dp))
+                    Heading(if (near.isNotEmpty()) "相近的帖子" else within?.name ?: "帖子", Modifier.padding(horizontal = 24.dp))
                     Filters {
                         PeriodChip(period) { period = it }
-                        Chip(order.label, order != Order.RELEVANCE, { ordering = true }, icon = Icons.Down)
+                        if (near.isEmpty()) Chip(order.label, order != Order.RELEVANCE, { ordering = true }, icon = Icons.Down)
                         if (within?.board == null) Chip(boards.find { it.slug == board }?.name ?: "全部版块", board != null, { boarding = true }, icon = Icons.Down)
                     }
-                    if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("未找到符合条件的帖子", mouse = false)
+                    if (near.isNotEmpty()) Words("未找到完全匹配的内容", Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp), Type.small, colors.soft)
+                    else if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("未找到符合条件的帖子", mouse = false)
                 }
-                sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, found?.words.orEmpty(), now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
+                sliced(threads + near, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, found?.words.orEmpty(), now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
             }
             if (answer?.next != null) item("more") { Unfold("加载更多帖子", false, searching::more) }
             val people = answer?.people.orEmpty()
@@ -287,7 +289,7 @@ fun SearchPage(screen: Screen.Search) {
             }
             if (within != null) {
                 if (answer == null) return@LazyColumn
-                if (threads.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
+                if (threads.isEmpty() && near.isEmpty() && !narrowed) item("nothing") { Blank("未找到相关帖子", mouse = false) }
                 item("all") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Words("未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
@@ -296,7 +298,7 @@ fun SearchPage(screen: Screen.Search) {
                 }
             } else item("ask") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Words(if (answer != null && threads.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
+                    Words(if (answer != null && threads.isEmpty() && near.isEmpty() && here.places.isEmpty()) "未找到相关内容" else "未找到所需内容？", Modifier.weight(1f), Type.small, colors.soft)
                     Pill("发帖提问", {
                         // Schools and directions recognised become the question's tags.
                         val about = places.mentioned(query).mapNotNull { it.tag?.name }.take(3)

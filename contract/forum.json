@@ -1241,6 +1241,9 @@
       "items": [
         "SearchHit"
       ],
+      "near?": [
+        "SearchHit"
+      ],
       "words?": [
         "string"
       ],

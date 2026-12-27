@@ -234,9 +234,9 @@ data class Post(
     val created_at: Long,
 )
 
-/** What a search found, by any of [words]: a school's name was looked for as all it goes by. */
+/** What a search found, or, where that is nothing, what comes [near] it, by any of [words]: a school's name was looked for as all it goes by. */
 @Serializable
-data class SearchHits(val items: List<SearchHit>, val words: List<String> = emptyList(), val next_cursor: String? = null)
+data class SearchHits(val items: List<SearchHit>, val near: List<SearchHit> = emptyList(), val words: List<String> = emptyList(), val next_cursor: String? = null)
 
 @Serializable
 data class SearchHit(val thread: Thread, val post: FloorRef, val snippet: String)
