@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.Narrowings
 import cn.mousebaoyan.mousepocket.core.Period
@@ -119,26 +120,31 @@ fun NarrowSheet(
     val found = further.narrowings
     val typed = rememberTextFieldState()
     val words = typed.text.toString().trim()
+    val called = rememberKept(Keys.tags).value?.value.orEmpty().filter { it.goesBy(words) }.mapTo(mutableSetOf()) { it.name }
+    // While a tag is typed, what is found has the little room above the keyboard.
+    val whole = words.isEmpty()
     Sheet(onClose, "筛选", foot = {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (narrowed != Narrowed()) TextAction("清除筛选", { onChange(Narrowed()) }, color = colors.soft)
             Pill(if (found != null && further.known) "查看 ${found.total} 个帖子" else "查看帖子", onClose, Modifier.weight(1f), wide = true)
         }
     }) {
+        // The sheet's own, as it is a window by itself.
+        val keyboard = LocalSoftwareKeyboardController.current
         Column(Modifier.padding(horizontal = 22.dp)) {
-            if (list.ofAll) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (whole && list.ofAll) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (view in View.entries) Chip(view.label, view == narrowed.view, {
                     val then = narrowed.copy(view = view)
                     if (view.mine) signIn.then { onChange(then) } else onChange(then)
                 })
             }
             // Those are the ones asked lately as it is.
-            if (list.view != FREQUENT) {
+            if (whole && list.view != FREQUENT) {
                 Heading("时间")
                 PeriodChips(narrowed.period) { onChange(narrowed.copy(period = it)) }
             }
             if (found == null) return@Column Unfetched(further.refresh)
-            if (boards && list.board == null && list.view != FREQUENT && (found.boards.size > 1 || narrowed.board != null)) {
+            if (whole && boards && list.board == null && list.view != FREQUENT && (found.boards.size > 1 || narrowed.board != null)) {
                 Heading("版块")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (board in found.boards) Chip("${board.name} ${board.count}", board.slug == narrowed.board, { onChange(narrowed.copy(board = board.slug.takeIf { it != narrowed.board })) })
@@ -147,12 +153,13 @@ fun NarrowSheet(
             val tags = found.telling(query.tags)
             if (tags.isEmpty() && narrowed.tags.isEmpty()) return@Column
             Heading("标签", note = "可多选")
-            if (tags.size > MANY || words.isNotEmpty()) Field(typed, "搜索标签：学校、方向、话题", Modifier.fillMaxWidth())
+            if (tags.size > MANY || !whole) Field(typed, "搜索标签：学校、方向、话题", Modifier.fillMaxWidth())
             if (narrowed.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (tag in narrowed.tags) Chip(tag, true, { onChange(narrowed.turned(tag)) }) }
             for ((kind, label) in listOf("topic" to "话题", "school" to "院校", "major" to "方向")) {
-                val some = tags.filter { it.kind == kind && it.name.contains(words, ignoreCase = true) }
-                if (some.isNotEmpty()) Tags(label, some.take(if (words.isEmpty()) SHOWN else MANY)) {
+                val some = tags.filter { it.kind == kind && (it.name in called || it.name.contains(words, ignoreCase = true)) }
+                if (some.isNotEmpty()) Tags(label, some.take(if (whole) SHOWN else MANY)) {
                     typed.clearText()
+                    keyboard?.hide()
                     onChange(narrowed.turned(it))
                 }
             }

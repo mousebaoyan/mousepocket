@@ -162,8 +162,8 @@ private val FORUM = listOf(
     ask<Rendered>("POST", "/preview", "markdown" to "string"),
     // A form with the picture in it.
     Call("POST", "/uploads", answer = serializer<Upload>().descriptor),
-    get<Page<SearchHit>>("/search", "q" to "string", "sort" to "relevance|created|last_post|hot", "since?" to "integer", "until?" to "integer", "author?" to "string", "cursor?" to "integer"),
-    get<Page<SearchHit>>("/search", "q" to "string", "board?" to "string", "tag?" to listOf("string"), "view?" to "read|posted|bookmarked"),
+    get<SearchHits>("/search", "q" to "string", "sort" to "relevance|created|last_post|hot", "since?" to "integer", "until?" to "integer", "author?" to "string", "cursor?" to "integer"),
+    get<SearchHits>("/search", "q" to "string", "board?" to "string", "tag?" to listOf("string"), "view?" to "read|posted|bookmarked"),
     get<Items<SimilarThread>>("/search/similar", "text" to "string"),
     get<Page<Writer>>("/users/search", "q" to "string"),
     get<Items<Writer>>("/users", "q" to "string"),

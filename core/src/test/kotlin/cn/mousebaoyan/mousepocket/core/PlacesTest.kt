@@ -78,6 +78,26 @@ class PlacesTest {
     }
 
     @Test
+    fun `what the forum calls a school counts too`() {
+        val known = listOf(tag("北辰大学").copy(short_names = listOf("贝壳", "ncu")), tag("云麓大学").copy(short_names = listOf("云麓", "YLU")))
+        val some = places(listOf(river), known)
+        assertEquals(listOf("北辰大学", "北辰", "NCU", "贝壳"), some[0].names)
+        assertEquals(listOf("北辰大学", "北辰", "NCU"), some[0].own)
+        assertEquals(listOf("云麓大学", "北辰大学"), some.mentioned("ylu 和贝壳怎么选").map { it.name })
+        assertEquals(listOf("云麓大学"), known.filter { it.goesBy("ylu") }.map { it.name })
+        assertEquals(listOf("云麓大学"), known.filter { it.goesBy("麓大") }.map { it.name })
+    }
+
+    @Test
+    fun `what was looked for is marked, a Latin word only where it stands by itself`() {
+        fun marked(text: String, vararg words: String) = text.marks(words.toList()).map { text.substring(it) }
+        assertEquals(listOf("北辰大学", "北辰", "NCU"), marked("北辰大学（北辰，NCU）", "北辰大学", "ncu", "北辰"))
+        assertEquals(listOf("hit"), marked("white 和hit的", "hit"))
+        assertEquals(listOf("C++"), marked("用 C++ 写", "c++"))
+        assertEquals(emptyList<String>(), marked("北辰大学"))
+    }
+
+    @Test
     fun `every word is found somewhere, the closest first and what is over last`() {
         val over = program(river, "summer_camp", 10)
         val open = program(river, "summer_camp", 200)

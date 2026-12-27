@@ -357,7 +357,7 @@ fun TagSheet(tags: List<Tag>, picked: List<String>, onClose: () -> Unit, onPick:
         Column(Modifier.padding(horizontal = 22.dp)) {
             Field(typed, "搜索标签", Modifier.fillMaxWidth())
             for ((kind, label) in listOf("school" to "院校", "major" to "方向", "topic" to "话题")) {
-                val found = tags.filter { it.kind == kind && it.name.contains(query, ignoreCase = true) }.take(if (query.isEmpty()) 15 else 30)
+                val found = tags.filter { it.kind == kind && it.goesBy(query) }.take(if (query.isEmpty()) 15 else 30)
                 if (found.isEmpty()) continue
                 Heading(label)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (tag in found) Chip(tag.name, tag.name in picked, { if (tag.name in picked || picked.size < 5) onPick(tag.name) }) }

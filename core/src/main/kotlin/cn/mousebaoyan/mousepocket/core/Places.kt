@@ -39,8 +39,8 @@ fun List<Place>.meant(typed: String): List<String> = if (typed.isBlank()) emptyL
 /** A school's name, which is broken before its last word and not in it: 中国科学院, 大学. */
 fun unbroken(school: String): String = school.replace("大学", "大\u2060学")
 
-/** The names someone may write a school by. */
-val Place.names: List<String> get() = listOf(name) + school?.short_names.orEmpty()
+/** The names someone may write a school by, as 鼠钟 and the forum have them. */
+val Place.names: List<String> get() = (listOf(name) + school?.short_names.orEmpty() + tag?.short_names.orEmpty()).distinctBy { it.lowercase() }
 
 /** What to call a school where there is little room: 国科大, or 东北 where its short name is another's too. */
 fun List<Place>.brief(school: String): String =

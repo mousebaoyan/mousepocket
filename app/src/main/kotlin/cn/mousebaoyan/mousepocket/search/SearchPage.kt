@@ -62,11 +62,13 @@ import cn.mousebaoyan.mousepocket.core.Period
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Planned
 import cn.mousebaoyan.mousepocket.core.SearchHit
+import cn.mousebaoyan.mousepocket.core.SearchHits
 import cn.mousebaoyan.mousepocket.core.Unreachable
 import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.find
+import cn.mousebaoyan.mousepocket.core.marks
 import cn.mousebaoyan.mousepocket.core.mentioned
 import cn.mousebaoyan.mousepocket.core.reads
 import cn.mousebaoyan.mousepocket.data.FREQUENT
@@ -129,8 +131,8 @@ private data class Asked(val words: String, val time: Between, val order: Order,
 
 private enum class Order(val key: String, val label: String) { RELEVANCE("relevance", "相关度"), CREATED("created", "最新发布"), LAST_POST("last_post", "最新回复"), HOT("hot", "最热") }
 
-/** What the forum answers. */
-private data class Found(val asked: Asked, val threads: List<SearchHit>, val next: String?, val people: List<Writer>)
+/** What the forum answers, and the [words] it went by. */
+private data class Found(val asked: Asked, val threads: List<SearchHit>, val words: List<String>, val next: String?, val people: List<Writer>)
 
 /** The forum's part of a search, still there on coming back from what was found, for whoever was shown it. */
 private class Searching(private val pocket: Pocket, private val member: Boolean) : ViewModel() {
@@ -139,7 +141,7 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
     var error by mutableStateOf<String?>(null)
         private set
 
-    private suspend fun threads(asked: Asked, cursor: String? = null) = pocket.forum.get<Page<SearchHit>>(
+    private suspend fun threads(asked: Asked, cursor: String? = null) = pocket.forum.get<SearchHits>(
         "/search", "q" to asked.words.take(100), "sort" to asked.order.key, "since" to asked.time.since, "until" to asked.time.until, "board" to asked.board,
         "author" to asked.within?.by, "view" to asked.within?.view, "tag" to asked.within?.tags, "cursor" to cursor,
     )
@@ -156,7 +158,7 @@ private class Searching(private val pocket: Pocket, private val member: Boolean)
                 val known = found?.takeIf { it.asked.words == words }?.people
                 val people = async { known ?: if (asked.within == null && words.length in 2..12) pocket.forum.get<Page<Writer>>("/users/search", "q" to words).items.take(3) else emptyList() }
                 val page = threads(asked)
-                found = Found(asked, page.items, page.next_cursor, people.await())
+                found = Found(asked, page.items, page.words, page.next_cursor, people.await())
             }
         }
     }
@@ -269,7 +271,7 @@ fun SearchPage(screen: Screen.Search) {
                     }
                     if (threads.isEmpty()) if (again) Loading(rows = 4) else Blank("未找到符合条件的帖子", mouse = false)
                 }
-                sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, query, now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
+                sliced(threads, { "thread ${it.thread.id}" }) { hit -> HitRow(hit, found?.words.orEmpty(), now) { go(Screen.Thread(hit.thread.id, hit.post.floor.takeIf { it > 1 }, title = hit.thread.title)) } }
             }
             if (answer?.next != null) item("more") { Unfold("加载更多帖子", false, searching::more) }
             val people = answer?.people.orEmpty()
@@ -334,31 +336,25 @@ private fun Found(title: String, onClick: () -> Unit, of: Place, about: String) 
     Item(title, onClick = onClick, about = about.ifEmpty { null }, lead = { SchoolLogo(of.name, of.school?.logo, 40.dp) }, lines = 1, aboutLines = 1) { Mark(Icons.Next, 17.dp, colors.soft.copy(alpha = 0.65f)) }
 
 @Composable
-private fun HitRow(hit: SearchHit, query: String, now: Long, onOpen: () -> Unit) {
+private fun HitRow(hit: SearchHit, words: List<String>, now: Long, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 13.dp), Arrangement.spacedBy(14.dp)) {
         Starter(hit.thread)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Text(lit(hit.thread.title, query), style = Type.item, color = colors.ink, maxLines = 2)
-            Text(lit(hit.snippet, query), style = Type.small, color = colors.soft, maxLines = 2)
+            Text(lit(hit.thread.title, words), style = Type.item, color = colors.ink, maxLines = 2)
+            Text(lit(hit.snippet, words), style = Type.small, color = colors.soft, maxLines = 2)
             Words("${hit.thread.board.name}，${hit.thread.reply_count} 条回复，${ago(hit.thread.last_post_at, now)}", style = Type.tiny, color = colors.soft, lines = 1)
         }
     }
 }
 
-/** What was searched for stands out in what was found. */
+/** What was looked for stands out in what was found. */
 @Composable
-private fun lit(text: String, query: String): AnnotatedString {
+private fun lit(text: String, words: List<String>): AnnotatedString {
     val color = colors.teal
-    return remember(text, query, color) {
+    return remember(text, words, color) {
         buildAnnotatedString {
             append(text)
-            for (word in query.split(' ').filter { it.isNotEmpty() }) {
-                var at = text.indexOf(word, ignoreCase = true)
-                while (at >= 0) {
-                    addStyle(SpanStyle(color, fontWeight = FontWeight.SemiBold), at, at + word.length)
-                    at = text.indexOf(word, at + word.length, ignoreCase = true)
-                }
-            }
+            for (at in text.marks(words)) addStyle(SpanStyle(color, fontWeight = FontWeight.SemiBold), at.first, at.last + 1)
         }
     }
 }

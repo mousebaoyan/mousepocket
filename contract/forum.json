@@ -718,12 +718,7 @@
         "author?": "string",
         "cursor?": "integer"
       },
-      "answer": {
-        "items": [
-          "SearchHit"
-        ],
-        "next_cursor?": "string"
-      }
+      "answer": "SearchHits"
     },
     {
       "call": "GET /search",
@@ -735,12 +730,7 @@
         ],
         "view?": "read|posted|bookmarked"
       },
-      "answer": {
-        "items": [
-          "SearchHit"
-        ],
-        "next_cursor?": "string"
-      }
+      "answer": "SearchHits"
     },
     {
       "call": "GET /search/similar",
@@ -1247,6 +1237,15 @@
       "post": "FloorRef",
       "snippet": "string"
     },
+    "SearchHits": {
+      "items": [
+        "SearchHit"
+      ],
+      "words?": [
+        "string"
+      ],
+      "next_cursor?": "string"
+    },
     "SessionInfo": {
       "id": "integer",
       "device": "string",
@@ -1284,7 +1283,10 @@
       "id": "integer",
       "name": "string",
       "kind": "string",
-      "thread_count?": "integer"
+      "thread_count?": "integer",
+      "short_names?": [
+        "string"
+      ]
     },
     "TagCount": {
       "name": "string",

@@ -64,8 +64,12 @@ data class Board(
     val can_post: Boolean = false,
 )
 
+/** A school's has its [short_names] too. */
 @Serializable
-data class Tag(val id: Int, val name: String, val kind: String, val thread_count: Int = 0)
+data class Tag(val id: Int, val name: String, val kind: String, val thread_count: Int = 0, val short_names: List<String> = emptyList()) {
+    /** Whether what was [typed] is in one of its names. */
+    fun goesBy(typed: String): Boolean = (short_names + name).any { it.contains(typed, ignoreCase = true) }
+}
 
 /** What a list of threads can be narrowed to further without coming to nothing: how many it has, in which boards and with which tags, the most common first. */
 @Serializable
@@ -230,8 +234,21 @@ data class Post(
     val created_at: Long,
 )
 
+/** What a search found, by any of [words]: a school's name was looked for as all it goes by. */
+@Serializable
+data class SearchHits(val items: List<SearchHit>, val words: List<String> = emptyList(), val next_cursor: String? = null)
+
 @Serializable
 data class SearchHit(val thread: Thread, val post: FloorRef, val snippet: String)
+
+/** Where the [words] of a search, the longest first, stand in what it found: one of letters and digits only as a whole. */
+fun String.marks(words: List<String>): List<IntRange> {
+    if (words.isEmpty()) return emptyList()
+    val any = words.joinToString("|") { if (LATIN.matches(it)) "(?<![A-Za-z0-9])$it(?![A-Za-z0-9])" else Regex.escape(it) }
+    return Regex(any, RegexOption.IGNORE_CASE).findAll(this).map { it.range }.toList()
+}
+
+private val LATIN = Regex("[A-Za-z0-9]+")
 
 @Serializable
 data class FloorRef(val id: Int, val floor: Int)
