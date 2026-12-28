@@ -72,9 +72,11 @@ fun TimeValue.text(thisYear: Int): String {
     return if (time != null) "$day $time" else day + (MARKS[mark] ?: "")
 }
 
+/** What its end has in common with its start isn't said again. */
 fun Window.text(thisYear: Int): String {
     val from = start?.text(thisYear)
-    val to = end?.text(thisYear)
+    val sameDay = start?.time != null && start.date == end?.date
+    val to = end?.time.takeIf { sameDay } ?: end?.text(start?.firstDay?.year ?: thisYear)
     return when {
         from != null && to != null -> if (from == to) from else "$from 至 $to"
         from != null -> "$from 起"

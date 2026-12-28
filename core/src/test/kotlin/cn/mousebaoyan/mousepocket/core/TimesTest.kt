@@ -25,6 +25,10 @@ class TimesTest {
         assertEquals("2028年1月5日前", TimeValue("2028-01-05", mark = "before").text(2027))
         assertEquals("7月上旬", TimeValue(month = "2027-07", part = "early").text(2027))
         assertEquals("7月10日 至 7月12日", Window(TimeValue("2027-07-10"), TimeValue("2027-07-12")).text(2027))
+        assertEquals("2026年7月10日 至 7月12日", Window(TimeValue("2026-07-10"), TimeValue("2026-07-12")).text(2027))
+        assertEquals("2026年12月30日 至 2027年1月2日", Window(TimeValue("2026-12-30"), TimeValue("2027-01-02")).text(2027))
+        assertEquals("7月10日 15:10 至 16:50", Window(TimeValue("2027-07-10", "15:10"), TimeValue("2027-07-10", "16:50")).text(2027))
+        assertEquals("7月10日 15:10 至 7月10日", Window(TimeValue("2027-07-10", "15:10"), TimeValue("2027-07-10")).text(2027))
     }
 
     @Test
