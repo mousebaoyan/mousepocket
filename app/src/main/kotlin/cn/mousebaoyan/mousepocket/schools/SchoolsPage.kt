@@ -68,7 +68,6 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.plan.PlanBody
 import cn.mousebaoyan.mousepocket.plan.WantButton
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Chip
@@ -342,7 +341,7 @@ fun FollowCollege(following: Following, schoolName: String, collegeId: Int, onCa
     Pill(if (on) "已关注" else "关注", {
         pocket.signIn.then {
             school?.let { pocket.scope.launch { pocket.schools.follow(listOf(it), mapOf(collegeId to !on)) } }
-            if (!on) pocket.asking.value = Kind.COLLEGE
+            if (!on) pocket.followed()
         }
     }, look = if (!on) Look.TONAL else if (onCard) Look.DONE else Look.QUIET, icon = Icons.Check.takeIf { on }, enabled = school != null)
 }

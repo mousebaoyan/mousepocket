@@ -319,6 +319,16 @@ class Pocket(val context: App) {
         listener.start()
     }
 
+    private var heldSaid = false
+    /** A college is followed for what it will have to tell: asks whether to, or says once that nothing will be told. Many follow dozens at a time. */
+    fun followed() {
+        asking.value = Kind.COLLEGE
+        val held = notices.held(Kind.COLLEGE) ?: return
+        if (heldSaid || choices.now.notify == null) return
+        heldSaid = true
+        say("已关注。$held，有新通知时不会提醒", "前往开启") { letThrough(Kind.COLLEGE) }
+    }
+
     /** Turns on what kept [kind] from being seen: the app's own switch at once, the phone's by showing where. */
     fun letThrough(kind: Kind) {
         choices.change { copy(muted = muted - kind) }

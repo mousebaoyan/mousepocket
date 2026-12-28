@@ -21,10 +21,13 @@ import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.remind.Held
+import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.schools.FollowCollege
 import cn.mousebaoyan.mousepocket.schools.rememberFollowing
 import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Folds
 import cn.mousebaoyan.mousepocket.ui.Icons
@@ -101,6 +104,7 @@ fun FollowsPage() {
         val all = follows?.value ?: return@Column Unfetched(refresh)
         LazyColumn(contentPadding = listPadding()) {
             top()
+            if (all.isNotEmpty()) item("held") { Held(setOf(Kind.COLLEGE), "学院发布通知时不会提醒") { Card { Cell { it() } } } }
             if (all.isEmpty()) item { Blank("暂未关注学院。关注后，学院发布通知时会提醒你", action = "查看院校", onAction = { navigator.pick(Tab.SCHOOLS) }) }
             val schools = all.groupBy { it.school }.toList().sortedByDescending { (_, some) -> some.mapNotNull { it.latest_notice }.maxOrNull().orEmpty() }
             if (schools.size > MANY || typed.text.isNotEmpty()) item("find") { Field(typed, "查找学校或学院", Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(bottom = 8.dp), back = colors.card) }

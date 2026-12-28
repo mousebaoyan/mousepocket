@@ -101,11 +101,13 @@ import cn.mousebaoyan.mousepocket.plan.applied
 import cn.mousebaoyan.mousepocket.plan.goApply
 import cn.mousebaoyan.mousepocket.plan.waiting
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.remind.Held
 import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.remind.openNotificationSettings
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.CARD
 import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Ends
 import cn.mousebaoyan.mousepocket.ui.Folds
@@ -283,6 +285,7 @@ fun TodayPage() {
                         Card(title = "关注的学院") {
                             val some = if (allNews) news else news.upTo(FEW)
                             for (one in some) key(one.id) { NewsRow(one, plan) }
+                            Held(setOf(Kind.COLLEGE), "有新通知时不会提醒") { Cell { it() } }
                             if (some.size < news.size) Unfold("展开其余 ${news.size - some.size} 个", false, { allNews = true })
                         }
                     }

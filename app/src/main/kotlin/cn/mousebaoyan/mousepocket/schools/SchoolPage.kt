@@ -56,7 +56,6 @@ import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.plan.WantButton
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Blank
 import cn.mousebaoyan.mousepocket.ui.Card
 import cn.mousebaoyan.mousepocket.ui.Cell
@@ -261,7 +260,7 @@ private fun FollowSheet(school: School, directions: Set<String>, onClose: () -> 
             onClose()
             val changes = school.colleges.map { it.id }.filter { (it in picked) != (it in before) }.associateWith { it in picked }
             if (changes.isNotEmpty()) pocket.scope.launch { pocket.schools.follow(listOf(school), changes) }
-            if (picked.isNotEmpty()) pocket.asking.value = Kind.COLLEGE
+            if (picked.isNotEmpty()) pocket.followed()
         }, Modifier.fillMaxWidth(), wide = true)
     }) {
         LazyColumn {

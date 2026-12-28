@@ -94,14 +94,14 @@ fun Context.openNotificationSettings(kind: Kind? = null) = go(settingsOf(kind))
 fun Context.settingsOf(kind: Kind?): Intent =
     (if (kind == null) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS) else Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id))
         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-/** Said where reminders are set while one of these [kinds] wouldn't be seen, with the way to change that. */
+/** Said where someone counts on being told while one of these [kinds] wouldn't be seen, with [what] comes of that and the way to change it; it lies in [around]. */
 @Composable
-fun Held(kinds: Set<Kind>) {
+fun Held(kinds: Set<Kind>, what: String = "届时不会响铃", around: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
     val pocket = LocalContext.current.pocket
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val look = rememberLook()
     val (kind, why) = remember(kinds, choices, look) { kinds.firstNotNullOfOrNull { kind -> pocket.notices.held(kind)?.let { kind to it } } } ?: return
-    HeldLine("$why，届时不会响铃") { pocket.letThrough(kind) }
+    around { HeldLine("$why，$what") { pocket.letThrough(kind) } }
 }
 
 @Composable

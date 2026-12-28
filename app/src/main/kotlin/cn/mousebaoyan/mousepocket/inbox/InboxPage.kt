@@ -42,8 +42,12 @@ import cn.mousebaoyan.mousepocket.core.together
 import cn.mousebaoyan.mousepocket.core.told
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
+import cn.mousebaoyan.mousepocket.remind.Held
+import cn.mousebaoyan.mousepocket.remind.Kind
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.Blank
+import cn.mousebaoyan.mousepocket.ui.Card
+import cn.mousebaoyan.mousepocket.ui.Cell
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Icons
 import cn.mousebaoyan.mousepocket.ui.Item
@@ -107,6 +111,7 @@ fun InboxPage() {
             if (kept == null && entries.isEmpty()) return@Pullable Unfetched(refresh)
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = listPadding()) {
                 top()
+                item("held") { Held(setOf(Kind.REPLY), "有新消息时不会提醒") { Card { Cell { it() } } } }
                 if (shown.isEmpty()) item { Blank(if (period.isAll) "暂无消息" else "所选时间内暂无消息") }
                 sliced(shown, { it.key }) { entry ->
                     fun read() = pocket.scope.launch { pocket.messages.markRead(entry) }
