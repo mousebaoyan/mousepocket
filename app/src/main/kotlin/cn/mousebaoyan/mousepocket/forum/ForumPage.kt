@@ -171,9 +171,9 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, narrowed: 
     val now = rememberNow()
 
     PickedAgain(Tab.FORUM, state, refresh, again)
-    // Over all boards at once, what is kept at the top takes a line, and only until it is read.
-    val brief = query.view == "latest" && query.board == null
-    val shown = remember(list, seen) { list?.value?.items?.filter { it.pinned == 0 || !brief || !it.isRead(seen) } }
+    // Of all there is, what is pinned everywhere comes first, with a line each, and only until it is read.
+    fun leads(thread: Thread) = thread.pinned > 1 && query == ThreadQuery()
+    val shown = remember(list, seen) { list?.value?.items?.filter { !leads(it) || !it.isRead(seen) } }
     val listed by rememberUpdatedState(shown)
     // Those in sight are fetched ahead; the next page as the end comes near, or once there is a network for it again.
     val network by pocket.listener.network.collectAsStateWithLifecycle()
@@ -199,10 +199,10 @@ fun ThreadListBody(query: ThreadQuery, modifier: Modifier = Modifier, narrowed: 
                 LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = if (below != null) PaddingValues(top = 6.dp, bottom = below) else listPadding(top = 6.dp)) {
                     top()
                     if (items.isEmpty()) item { Blank(if (narrowed) "未找到符合条件的帖子" else "暂无帖子") }
-                    itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, it -> brief && it.pinned > 0 }) { i, thread ->
+                    itemsIndexed(items, key = { _, it -> it.id }, contentType = { _, it -> leads(it) }) { i, thread ->
                         val open = { navigator.open(thread.screen()) }
                         Box(Modifier.animateItem().slice(i == 0, i == items.lastIndex)) {
-                            if (brief && thread.pinned > 0) PinnedRow(thread, open)
+                            if (leads(thread)) PinnedRow(thread, open)
                             // There is nothing to see ahead of what one can't open.
                             else TopicRow(thread, now, seen, open, onHold = { if (thread.author == null) open() else preview = thread }, created = created, pinned = query.board != null && thread.pinned > 0)
                         }
