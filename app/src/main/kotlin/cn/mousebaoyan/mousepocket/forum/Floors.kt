@@ -48,8 +48,9 @@ fun layOut(posts: List<Post>, title: String? = null, last: Floor? = null, next: 
     }
 }
 
+/** As everyone sees them: whoever wrote both under their name and without it is two, also for an admin who was shown that. */
 fun same(one: Writer, other: Writer) =
-    one.anonymous == other.anonymous && if (one.anonymous) one.number == other.number else one.id == other.id
+    one.number == other.number && (one.number > 0 || one.anonymous == other.anonymous && (one.anonymous || one.id == other.id))
 
 private val bodies = LruCache<String, List<Block>>(600)
 

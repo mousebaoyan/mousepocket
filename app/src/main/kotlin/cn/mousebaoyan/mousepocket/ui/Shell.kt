@@ -61,6 +61,7 @@ import cn.mousebaoyan.mousepocket.core.Version
 import cn.mousebaoyan.mousepocket.core.json
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.ForumPage
+import cn.mousebaoyan.mousepocket.forum.MergePage
 import cn.mousebaoyan.mousepocket.forum.PreviewPage
 import cn.mousebaoyan.mousepocket.forum.ThreadPage
 import cn.mousebaoyan.mousepocket.forum.ThreadsPage
@@ -70,6 +71,7 @@ import cn.mousebaoyan.mousepocket.library.LibraryPage
 import cn.mousebaoyan.mousepocket.library.ReadPage
 import cn.mousebaoyan.mousepocket.login.JoinPage
 import cn.mousebaoyan.mousepocket.login.LoginSheet
+import cn.mousebaoyan.mousepocket.manage.DutiesPage
 import cn.mousebaoyan.mousepocket.me.BadgesPage
 import cn.mousebaoyan.mousepocket.me.CoinsPage
 import cn.mousebaoyan.mousepocket.me.DraftsPage
@@ -220,6 +222,8 @@ private val pages: (Screen) -> NavEntry<Screen> = entryProvider {
     entry<Screen.Me>({ Tab.ME.name }) { MePage() }
     entry<Screen.Thread>({ it.page }) { ThreadPage(it) }
     entry<Screen.Threads> { ThreadsPage(it) }
+    entry<Screen.Merge> { MergePage(it) }
+    entry<Screen.Duties> { DutiesPage() }
     entry<Screen.School> { SchoolPage(it) }
     entry<Screen.College> { CollegeScreen(it) }
     entry<Screen.Program>({ it.page }) { ProgramPage(it) }

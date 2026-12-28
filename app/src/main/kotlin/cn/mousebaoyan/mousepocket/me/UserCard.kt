@@ -31,7 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.User
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.core.timeLeft
 import cn.mousebaoyan.mousepocket.data.Keys
+import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.forum.roleName
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.remind.Kind
@@ -121,6 +123,11 @@ fun Portrait(user: User?, name: String, avatar: String?, id: Int, standing: Stri
 @Composable
 private fun About(user: User?, onFigure: ((Part?) -> Unit)?) {
     if (user == null) return
+    // The forum tells only those who can change that.
+    user.restriction?.takeIf { (it.until ?: Long.MAX_VALUE) > now() }?.let { held ->
+        val what = if (held.type == "ban") "封禁" else "禁言"
+        Said(held.until?.let { "${what}中，${timeLeft(it, now())}后解除" } ?: "已永久$what", Type.small, color = colors.red)
+    }
     user.user_status?.let { Said("${it.emoji} ${it.text}", Type.small) }
     if (user.bio.isNotBlank()) Said(user.bio, Type.small, color = colors.soft)
     if (user.badges.isNotEmpty()) {

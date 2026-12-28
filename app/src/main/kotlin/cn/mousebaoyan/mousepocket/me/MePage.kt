@@ -28,6 +28,7 @@ import cn.mousebaoyan.mousepocket.BuildConfig
 import cn.mousebaoyan.mousepocket.core.LevelItem
 import cn.mousebaoyan.mousepocket.core.LevelProgress
 import cn.mousebaoyan.mousepocket.core.User
+import cn.mousebaoyan.mousepocket.core.isStaff
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Card
@@ -70,6 +71,7 @@ fun MePage() {
         pocket.account.refresh()
         pocket.people.open(id)
         pocket.store.take(ask = { pocket.forum.get<LevelProgress>("/users/$id/level") }) { put(Keys.level, it) }
+        pocket.moderation.refresh()
     }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         RootBar("我的") { Tap(Icons.Gear, if (update is Update.None) "设置" else "设置，有新版本", { navigator.open(Screen.Settings()) }, size = 24.dp, dot = update !is Update.None) }
@@ -100,6 +102,9 @@ fun MePage() {
                 }
             }
             Card(title = "更多") {
+                val clock by rememberKept(Keys.clockMe)
+                val left by pocket.moderation.left.collectAsStateWithLifecycle()
+                if (mine?.isStaff == true || mine != null && clock?.value?.can?.edit == true) Go("管理", { navigator.open(Screen.Duties) }, Icons.Shield, note = if (left.count > 0) "${left.count} 项待处理" else null, noteColor = colors.clay)
                 Go("保研资料", { navigator.open(Screen.Library()) }, Icons.Book, about = "经验、直播、资源和问答")
                 Go("反馈建议", { signIn.then { navigator.open(Screen.Write(board = "feedback", kind = "discussion", body = "\n\n—\n鼠兜 ${BuildConfig.VERSION_NAME}，${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}，Android ${android.os.Build.VERSION.RELEASE}")) } }, Icons.Edit, Tone.PLUM)
             }

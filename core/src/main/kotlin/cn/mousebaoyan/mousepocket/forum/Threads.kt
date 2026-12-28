@@ -1,5 +1,6 @@
 package cn.mousebaoyan.mousepocket.forum
 
+import cn.mousebaoyan.mousepocket.core.Alias
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.Board
@@ -10,15 +11,21 @@ import cn.mousebaoyan.mousepocket.core.Lottery
 import cn.mousebaoyan.mousepocket.core.Narrowings
 import cn.mousebaoyan.mousepocket.core.Page
 import cn.mousebaoyan.mousepocket.core.Poll
+import cn.mousebaoyan.mousepocket.core.PollOption
 import cn.mousebaoyan.mousepocket.core.Post
+import cn.mousebaoyan.mousepocket.core.Reaction
+import cn.mousebaoyan.mousepocket.core.Revision
 import cn.mousebaoyan.mousepocket.core.Site
+import cn.mousebaoyan.mousepocket.core.Suggestion
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.ThreadLine
 import cn.mousebaoyan.mousepocket.core.ThreadRef
 import cn.mousebaoyan.mousepocket.core.Unreachable
+import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.json
+import cn.mousebaoyan.mousepocket.core.ref
 import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Store
@@ -30,6 +37,7 @@ import cn.mousebaoyan.mousepocket.data.Write
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.switch
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -37,6 +45,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -46,11 +56,16 @@ const val PART = 100
 private const val THREADS_KEPT = 500
 private const val LISTS_KEPT = 50
 private const val WEEK = 7 * 86_400L
+/** What of a thread, once changed, has it elsewhere in the lists. */
+private val PLACING = setOf("board", "pinned", "status")
 
 /** Which part of its thread a floor is in, counting from 0. */
 fun partOf(floor: Int) = (floor - 1) / PART
 /** The thread was merged into another, where its floors now are. */
 class Merged(val threadId: Int, val floor: Int) : Exception()
+
+@Serializable
+data class MergedInto(val thread_id: Int, val floor: Int)
 
 class Threads(private val store: Store, private val forum: Site, private val sync: Sync, private val scope: CoroutineScope) {
     // ---- Lists
@@ -62,7 +77,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
             val old = get(Keys.threads(query))?.value?.takeIf { page.next_cursor != null && reading >= page.items.size }
             // Only where the two meet, or some would be missing between them; those at the top always do. What isn't there any more above that is gone.
             val met = old?.items?.indexOfLast { it.pinned == 0 && new[it.id]?.last_post_at == it.last_post_at } ?: -1
-            put(Keys.threads(query), if (met < 0) ThreadList(page.items, page.next_cursor) else ThreadList(page.items + old!!.items.drop(met + 1).filter { it.id !in new }, old.next))
+            put(Keys.threads(query), if (met < 0) ThreadList(page.items, page.next_cursor, query) else ThreadList(page.items + old!!.items.drop(met + 1).filter { it.id !in new }, old.next, query))
         }
         store.trim(Keys.lists.name, LISTS_KEPT)
     }
@@ -74,7 +89,7 @@ class Threads(private val store: Store, private val forum: Site, private val syn
                 update(Keys.threads(query)) { list ->
                     // One that moved up since is only shown where it is now.
                     val known = list.items.mapTo(HashSet()) { it.id }
-                    if (list.next != next) list else ThreadList(list.items + page.items.filter { it.id !in known }, page.next_cursor)
+                    if (list.next != next) list else list.copy(items = list.items + page.items.filter { it.id !in known }, next = page.next_cursor)
                 }
             }
         }
@@ -203,8 +218,11 @@ class Threads(private val store: Store, private val forum: Site, private val syn
 
     private val Post.key get() = Keys.posts(thread_id, partOf(floor))
 
-    private fun Store.Turn.change(post: Post, new: (Post) -> Post) =
-        update(post.key) { posts -> posts.map { if (it.id == post.id) new(it) else it } }
+    private fun Store.Turn.change(threadId: Int, post: FloorRef, new: (Post) -> Post) =
+        update(Keys.posts(threadId, partOf(post.floor))) { posts -> posts.map { if (it.id == post.id) new(it) else it } }
+
+    private fun Store.Turn.change(post: Post, new: (Post) -> Post) = change(post.thread_id, post.ref, new)
+
     /** The same emoji again takes it back. */
     suspend fun react(post: Post, emoji: String) = sync.act {
         val mine = if (post.my_reaction == emoji) null else emoji
@@ -214,9 +232,8 @@ class Threads(private val store: Store, private val forum: Site, private val syn
 
     /** From the shade, where it isn't known whether it was liked already: never takes that back. */
     suspend fun like(threadId: Int, post: FloorRef) = sync.act {
-        val key = Keys.posts(threadId, partOf(post.floor))
-        update(key) { posts -> posts.map { if (it.id == post.id && it.my_reaction == null) it.reacted("heart") else it } }
-        send(switch("/posts/${post.id}/reaction", true, json("emoji" to "heart")), key)
+        change(threadId, post) { if (it.my_reaction == null) it.reacted("heart") else it }
+        send(switch("/posts/${post.id}/reaction", true, json("emoji" to "heart")), Keys.posts(threadId, partOf(post.floor)))
     }
     suspend fun boost(post: Post, body: String?) = sync.act {
         change(post) { it.copy(my_boost = body) }
@@ -252,8 +269,17 @@ class Threads(private val store: Store, private val forum: Site, private val syn
     /** What told of these floors has been seen with them. */
     var onRead: Store.Turn.(Int, List<Pair<Int, Int>>) -> Unit = { _, _ -> }
 
+    /** How one's replies go out in a thread, as its details say; null while that can't be known. */
+    suspend fun anonymityIn(threadId: Int): String? = store.get(Keys.thread(threadId))?.value?.my_anonymity ?: try {
+        forum.get<ThreadDetail>("/threads/$threadId", ahead = true).my_anonymity
+    } catch (_: IOException) {
+        null
+    } catch (_: ApiException) {
+        null
+    }
+
     /** From the shade, where there is no draft. */
-    suspend fun reply(threadId: Int, body: String, replyTo: Int?) = sync.act { send(replyOf(threadId, body, replyTo, null)) }
+    suspend fun reply(threadId: Int, body: String, replyTo: Int?, anonymous: Boolean?) = sync.act { send(replyOf(threadId, body, replyTo, anonymous)) }
 
     /** Replies not in the thread yet: on their way, or turned down. */
     fun unsent(threadId: Int): Flow<List<Waiting>> = store.waiting.map { all -> all.filter { it.write.repliesTo() == threadId } }
@@ -265,7 +291,8 @@ class Threads(private val store: Store, private val forum: Site, private val syn
         val post = try { forum.read(Post.serializer(), answer) } catch (_: Unreachable) { return }
         // One floor is not all of a part that hasn't been fetched, unless it is its first.
         update(post.key, emptyList<Post>().takeIf { post.floor % PART == 1 }) { it.with(listOf(post)) }
-        update(Keys.thread(thread)) { it.withFloor(post.floor) }
+        // The first anonymous one brings the number they have there.
+        update(Keys.thread(thread)) { it.withFloor(post.floor).copy(my_alias = post.author.number.takeIf { number -> number > 0 } ?: it.my_alias) }
     }
 
     suspend fun vote(threadId: Int, options: List<Int>) = poll(threadId) { forum.write("PUT", "/threads/$threadId/poll/vote", json("options" to options)) }
@@ -286,39 +313,123 @@ class Threads(private val store: Store, private val forum: Site, private val syn
 
     suspend fun accept(post: Post, on: Boolean) {
         store.take(ask = { forum.write(if (on) "PUT" else "DELETE", "/threads/${post.thread_id}/answers/${post.id}") }) { answer ->
-            val new = ApiJson.decodeFromString<ThreadDetail>(answer)
-            // What someone did here themselves may still be on its way there.
-            update(Keys.thread(post.thread_id)) { new.copy(bookmarked = it.bookmarked, notify_level = it.notify_level, read_floors = it.read_floors) }
+            renew(ApiJson.decodeFromString(answer))
             change(post) { it.copy(accepted = on) }
         }
     }
 
-    /** Under its new title and tags at once wherever it is listed. */
-    suspend fun rename(id: Int, title: String, tags: List<String>) {
-        store.take(ask = { forum.write("PATCH", "/threads/$id", json("title" to title, "tags" to tags)) }) { answer ->
-            val new = ApiJson.decodeFromString<ThreadDetail>(answer)
-            update(Keys.thread(id)) { it.copy(title = new.title, tags = new.tags) }
-            relist(id) { it.copy(title = new.title, tags = new.tags) }
-            update(Keys.drafts) { all -> all.map { if (it.thread?.id == id) it.copy(thread = ThreadRef(id, new.title)) else it } }
+    /** A thread as the forum has it now; what someone did here themselves may still be on its way there. */
+    private fun Store.Turn.renew(new: ThreadDetail) {
+        val key = Keys.thread(new.id)
+        val untold = waiting.any { key.name in it.write.over }
+        update(key) { old ->
+            (if (untold) new.copy(bookmarked = old.bookmarked, notify_level = old.notify_level) else new).copy(read_floors = joined(new.read_floors, old.read_floors)).withFloor(old.floor_count)
         }
     }
 
-    /** Changes a thread wherever it is listed, or takes it off the lists. */
+    /** Its title, tags or board, or whether it is pinned, featured, locked or hidden; at once wherever it is listed. */
+    suspend fun change(id: Int, vararg change: Pair<String, Any?>) {
+        var board: String? = null
+        store.take(ask = { forum.write("PATCH", "/threads/$id", json(*change)) }) { answer ->
+            val new = ApiJson.decodeFromString<ThreadDetail>(answer)
+            renew(new)
+            // Hidden, or shown again, its first floor goes along.
+            update(Keys.posts(id)) { posts -> posts.map { if (it.floor == 1) it.copy(status = new.status) else it } }
+            relist(id) { it.copy(title = new.title, tags = new.tags, board = new.board, pinned = new.pinned, locked = new.locked).takeIf { new.status == "visible" } }
+            update(Keys.drafts) { all -> all.map { if (it.thread?.id == id) it.copy(thread = ThreadRef(id, new.title)) else it } }
+            update(Keys.duties) { it.withThread(id, new.status) }
+            board = new.board.slug
+        }
+        if (change.any { it.first in PLACING }) board?.let(::listAnew)
+    }
+
+    /** Asks whoever may to change it so. */
+    suspend fun suggest(id: Int, vararg change: Pair<String, Any?>) {
+        forum.write("POST", "/threads/$id/suggestions", json(*change))
+    }
+
+    /** Has it done as was suggested, or not. */
+    suspend fun decide(id: Int, on: Suggestion, yes: Boolean) {
+        store.take(ask = { forum.write("PATCH", "/suggestions/${on.id}", json("status" to if (yes) "accepted" else "rejected")) }) {
+            update(Keys.thread(id)) { thread -> thread.copy(suggestions = thread.suggestions.filter { it.id != on.id }) }
+            update(Keys.duties) { all -> all.copy(suggestions = all.suggestions.filter { it.id != on.id }) }
+            if (yes) {
+                update(Keys.thread(id)) { it.copy(title = on.title ?: it.title, board = on.board ?: it.board, tags = on.tags ?: it.tags) }
+                relist(id) { it.copy(title = on.title ?: it.title, board = on.board ?: it.board, tags = on.tags ?: it.tags) }
+            }
+        }
+        if (yes) on.board?.let { listAnew(it.slug) }
+    }
+
+    /** Puts all of it into another, which goes by these then; and where its first floor is there. The floors of both are numbered anew. */
+    suspend fun merge(id: Int, into: Int, title: String, board: String, tags: List<String>, kind: String): MergedInto {
+        var place: MergedInto? = null
+        val change = json("into" to into, "title" to title, "board" to board, "tags" to tags, "kind" to kind)
+        store.take(ask = { forum.read(MergedInto.serializer(), forum.write("POST", "/threads/$id/merge", change)) }) {
+            place = it
+            relist(id) { null }
+            for (one in listOf(id, into)) {
+                remove(Keys.thread(one))
+                removeAll(Keys.allPosts(one))
+            }
+        }
+        listAnew(board)
+        return place ?: throw CancellationException("Someone else is here")
+    }
+
+    /** Who the anonymous ones of it are, by their numbers. The forum keeps who asked. */
+    suspend fun aliases(id: Int): Map<Int, Writer> = forum.get<Items<Alias>>("/threads/$id/aliases").items.associate { it.number to it.user }
+
+    /** Lets others see a floor or no longer; its author is told [reason]. */
+    suspend fun show(threadId: Int, post: FloorRef, on: Boolean, reason: String = "") {
+        val change = listOfNotNull("status" to if (on) "visible" else "hidden", reason.ifEmpty { null }?.let { "reason" to it }).toTypedArray()
+        if (post.floor == 1) change(threadId, *change) else amend(threadId, post, json(*change))
+    }
+
+    /** What it was before each time it was changed, the latest first. */
+    suspend fun revisions(post: Post): List<Revision> = forum.get<Items<Revision>>("/posts/${post.id}/revisions").items
+
+    /** Who reacted to it lately. */
+    suspend fun reactions(post: Post): List<Reaction> = forum.get<Items<Reaction>>("/posts/${post.id}/reactions").items
+
+    suspend fun voters(threadId: Int, option: PollOption): List<Writer> = forum.get<Items<Writer>>("/threads/$threadId/poll/options/${option.id}/voters").items
+
+    /** Someone else's, for moderators. */
+    suspend fun removeBoost(threadId: Int, post: FloorRef, boost: Int) {
+        store.take(ask = { forum.write("DELETE", "/boosts/$boost", json()) }) {
+            change(threadId, post) { it.copy(boosts = it.boosts.filter { one -> one.id != boost }, boost_count = it.boost_count - 1) }
+            // What was said against it goes along.
+            update(Keys.duties) { all -> all.copy(reports = all.reports.filter { it.boost?.id != boost }) }
+        }
+    }
+
+    suspend fun reportBoost(boost: Int, reason: String) {
+        forum.write("POST", "/boosts/$boost/report", json("reason" to reason))
+    }
+
+    /** Changes a thread wherever it is listed, or takes it off, as it is off those narrowed to what it isn't any more. */
     private fun Store.Turn.relist(id: Int, change: (Thread) -> Thread?) {
-        fun List<Thread>.changed() = mapNotNull { if (it.id == id) change(it) else it }
-        updateAll(Keys.lists) { it.copy(items = it.items.changed()) }
-        update(Keys.lately) { it.changed() }
+        fun List<Thread>.changed(of: ThreadQuery) = mapNotNull { if (it.id == id) change(it)?.takeIf { new -> of.keeps(it, new) } else it }
+        updateAll(Keys.lists) { it.copy(items = it.items.changed(it.of)) }
+        update(Keys.lately) { it.changed(ThreadQuery()) }
     }
 
-    /** It is out, and at the top of the lists it was written from, which stay as far as they went. */
-    suspend fun published(thread: ThreadDetail) {
-        for (query in listOf(ThreadQuery(), ThreadQuery(board = thread.board.slug))) if (store.get(Keys.threads(query)) != null) refresh(query, reading = Int.MAX_VALUE)
+    /** Fetches the lists a thread new to a [board], or to its place there, is at the top of; they stay as far as they went. */
+    fun listAnew(board: String) = scope.launch {
+        try {
+            for (query in listOf(ThreadQuery(), ThreadQuery(board = board))) if (store.get(Keys.threads(query)) != null) refresh(query, reading = Int.MAX_VALUE)
+        } catch (_: IOException) {
+        } catch (_: ApiException) {
+        }
     }
 
-    suspend fun edit(post: Post, markdown: String) {
-        store.take(ask = { forum.write("PATCH", "/posts/${post.id}", json("content" to json("markdown" to markdown))) }) { answer ->
+    suspend fun edit(post: Post, markdown: String) = amend(post.thread_id, post.ref, json("content" to json("markdown" to markdown)))
+
+    private suspend fun amend(threadId: Int, post: FloorRef, change: JsonObject) {
+        store.take(ask = { forum.write("PATCH", "/posts/${post.id}", change) }) { answer ->
             val new = ApiJson.decodeFromString<Post>(answer)
-            change(post) { new.copy(reactions = it.reactions, my_reaction = it.my_reaction, like_count = it.like_count, my_boost = it.my_boost) }
+            update(Keys.duties) { it.withFloor(post.id, new.status) }
+            change(threadId, post) { new.copy(reactions = it.reactions, my_reaction = it.my_reaction, like_count = it.like_count, my_boost = it.my_boost) }
         }
     }
 
@@ -351,6 +462,9 @@ private val REPLY = Regex("/threads/(\\d+)/posts")
 
 /** What a reply says. */
 fun Write.markdown(): String = body?.jsonObject?.get("content")?.jsonObject?.get("markdown")?.jsonPrimitive?.content.orEmpty()
+
+/** Whether a reply is to go out so; null where that isn't theirs to say. */
+val Write.anonymous: Boolean? get() = body?.jsonObject?.get("anonymous")?.jsonPrimitive?.boolean
 
 fun replyOf(threadId: Int, body: String, replyTo: Int?, anonymous: Boolean?) = Write(
     method = "POST", path = "/threads/$threadId/posts",

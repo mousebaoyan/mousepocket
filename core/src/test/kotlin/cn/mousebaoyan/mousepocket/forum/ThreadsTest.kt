@@ -3,14 +3,18 @@ package cn.mousebaoyan.mousepocket.forum
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.ApiJson
 import cn.mousebaoyan.mousepocket.core.BoardRef
+import cn.mousebaoyan.mousepocket.core.Boost
 import cn.mousebaoyan.mousepocket.core.Frequent
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Me
 import cn.mousebaoyan.mousepocket.core.Page
+import cn.mousebaoyan.mousepocket.core.Suggestion
 import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.Thread
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.core.nobody
+import cn.mousebaoyan.mousepocket.core.ref
 import cn.mousebaoyan.mousepocket.data.FREQUENT
 import cn.mousebaoyan.mousepocket.data.FakeSite
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -22,6 +26,7 @@ import cn.mousebaoyan.mousepocket.data.ThreadList
 import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.data.now
 import cn.mousebaoyan.mousepocket.data.quiet
+import cn.mousebaoyan.mousepocket.data.switch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,17 +48,20 @@ class ThreadsTest {
     private var hidden = 60
     /** Happens as floors are asked for the next time, before they are given. */
     private var meanwhile: (() -> Unit)? = null
-    private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, Writer(1, "阿岚"), html = "<p>$floor$body</p>", created_at = floor.toLong())
+    private var writer = Writer(1, "阿岚")
+    private fun post(floor: Int, body: String = "") = Post(1000 + floor, THREAD, floor, writer, html = "<p>$floor$body</p>", created_at = floor.toLong())
     private val detail get() = ThreadDetail(THREAD, BoardRef("qa", "保研问答", "#000"), title = "能去吗", author = Writer(1, "阿岚"), url = "/t/5", floor_count = floors, reply_count = floors - 1)
+    private var changed: (String) -> ThreadDetail = { if ("hidden" in it) detail.copy(status = "hidden") else detail.copy(title = "还能去吗") }
     private var closed = false
     private var listed = Page<Thread>(emptyList(), null)
     /** The forum has moved on from what the app knows of a floor. */
     private var ahead = false
-    private val forum = FakeSite("讨论") { what, _ ->
+    private val forum = FakeSite("讨论") { what, body ->
         when {
             closed -> 401 to """{"error":{"code":"login_required","message":"仅成员可查看，请先登录"}}"""
             what == "GET /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail)
-            what == "PATCH /threads/$THREAD" -> 200 to ApiJson.encodeToString(detail.copy(title = "还能去吗"))
+            what == "PATCH /threads/$THREAD" -> 200 to ApiJson.encodeToString(changed(body))
+            what == "POST /threads/$THREAD/merge" -> 200 to """{"thread_id":6,"floor":4}"""
             what.startsWith("GET /threads?") -> 200 to ApiJson.encodeToString(listed)
             what == "GET /threads/frequent" -> 200 to ApiJson.encodeToString(Page(listOf(Frequent(Thread(THREAD, detail.board, title = detail.title), 4, "先看名额")), null))
             what.startsWith("GET /threads/$THREAD/posts") -> {
@@ -103,15 +111,68 @@ class ThreadsTest {
 
     @Test
     fun `a new title is there wherever the thread is listed and changes nothing else of it, and deleted it is off the lists`() = test {
-        val mine = detail.copy(read_floors = listOf(listOf(1, 9)), bookmarked = true, floor_count = 300)
+        val mine = detail.copy(read_floors = listOf(listOf(1, 9)), floor_count = 300, reply_count = 299)
         store.put(Keys.thread(THREAD), mine)
         val lists = listOf(ThreadQuery(), ThreadQuery("hot", board = "qa")).map(Keys::threads)
         for (list in lists) store.put(list, ThreadList(listOf(Thread(THREAD, mine.board, title = mine.title), Thread(6, mine.board, title = "另一个")), null))
-        threads.rename(THREAD, "还能去吗", emptyList())
+        threads.change(THREAD, "title" to "还能去吗", "tags" to emptyList<String>())
         assertEquals(mine.copy(title = "还能去吗"), store.get(Keys.thread(THREAD))!!.value)
         for (list in lists) assertEquals(listOf("还能去吗", "另一个"), store.get(list)!!.value.items.map { it.title })
         threads.delete(post(1))
         for (list in lists) assertEquals(listOf("另一个"), store.get(list)!!.value.items.map { it.title })
+    }
+
+    @Test
+    fun `moved, a thread is off the lists it has no place in any more, and those it leads are fetched anew`() = test {
+        val chat = BoardRef("chat", "日常闲聊", "#111")
+        val (all, board, tag, both) = listOf(ThreadQuery(), ThreadQuery(board = "qa"), ThreadQuery(tags = listOf("夏令营")), ThreadQuery("hot", "qa", listOf("导师")))
+        val was = Thread(THREAD, detail.board, title = detail.title, tags = listOf("夏令营", "导师"))
+        for (query in listOf(all, board, tag, both)) store.put(Keys.threads(query), ThreadList(listOf(was, Thread(6, detail.board, title = "另一个")), null, query))
+        store.put(Keys.thread(THREAD), detail)
+        suspend fun shown(query: ThreadQuery) = store.get(Keys.threads(query))!!.value.items.map { it.id }
+        changed = { detail.copy(tags = listOf("导师")) }
+        threads.change(THREAD, "tags" to listOf("导师"))
+        assertEquals(listOf(listOf(THREAD, 6), listOf(THREAD, 6), listOf(6), listOf(THREAD, 6)), listOf(all, board, tag, both).map { shown(it) })
+        assertEquals(emptyList<String>(), forum.heard.filter { "/threads?" in it })
+        changed = { detail.copy(board = chat) }
+        listed = Page(listOf(Thread(7, chat, title = "新的")), null)
+        threads.change(THREAD, "board" to "chat")
+        assertEquals(listOf(listOf(6), listOf(6)), listOf(board, both).map { shown(it) })
+        stay.quiet()
+        // The board it went to was never looked at.
+        assertEquals(1, forum.heard.count { "/threads?" in it })
+        assertEquals(listOf(7), shown(all))
+    }
+
+    @Test
+    fun `what the forum says of a thread as it is changed is the latest, but for what it wasn't told of yet`() = test {
+        store.put(Keys.thread(THREAD), detail.copy(read_floors = listOf(listOf(1, 2)), notify_level = "normal"))
+        changed = { detail.copy(read_floors = listOf(listOf(2, 10)), bookmarked = true, notify_level = "watching") }
+        threads.change(THREAD, "locked" to true)
+        store.get(Keys.thread(THREAD))!!.value.run { assertEquals(Triple(listOf(listOf(1, 10)), true, "watching"), Triple(read_floors, bookmarked, notify_level)) }
+        store.turn { send(switch("/threads/$THREAD/bookmark", false), Keys.thread(THREAD)); update(Keys.thread(THREAD)) { it.copy(bookmarked = false) } }
+        threads.change(THREAD, "locked" to true)
+        assertEquals(false, store.get(Keys.thread(THREAD))!!.value.bookmarked)
+    }
+
+    @Test
+    fun `merged into another, nothing is kept of either under its old numbers`() = test {
+        threads.open(THREAD)
+        threads.refreshFloors(THREAD, 1)
+        // Of the other only what comes after what was read elsewhere is here.
+        store.put(Keys.posts(6, 1), listOf(post(101)))
+        store.put(Keys.threads(ThreadQuery()), ThreadList(listOf(Thread(THREAD, detail.board, title = detail.title)), null))
+        assertEquals(MergedInto(6, 4), threads.merge(THREAD, 6, "能去吗", "qa", emptyList(), "discussion"))
+        assertEquals(emptyList<Thread>(), store.get(Keys.threads(ThreadQuery()))!!.value.items)
+        assertEquals(listOf(null, null, null, null), listOf(Keys.thread(THREAD), Keys.posts(THREAD, 0), Keys.posts(THREAD, 1), Keys.posts(6, 1)).map { store.get(it) })
+    }
+
+    @Test
+    fun `someone's remark is gone also where an admin sees who that was`() = test {
+        val (one, other) = listOf(3, 4).map { Boost(it, nobody(it), "同意") }
+        store.put(Keys.posts(THREAD), listOf(post(1).copy(boosts = listOf(one, other), boost_count = 2)))
+        threads.removeBoost(THREAD, post(1).ref, one.id)
+        assertEquals(listOf(other) to 1, store.get(Keys.posts(THREAD))!!.value.single().run { boosts to boost_count })
     }
 
     @Test
@@ -191,14 +252,25 @@ class ThreadsTest {
     }
 
     @Test
+    fun `the first anonymous reply brings the number one has there, which one under one's name doesn't change`() = test {
+        store.put(Keys.thread(THREAD), detail)
+        for (who in listOf(nobody(3), Writer(1, "阿岚"))) {
+            writer = who
+            threads.reply(THREAD, "我也想问", null, who.anonymous)
+            stay.quiet()
+            assertEquals(3, store.get(Keys.thread(THREAD))!!.value.my_alias)
+        }
+    }
+
+    @Test
     fun `one's own reply isn't taken for all of a part that wasn't fetched`() = test {
         threads.open(THREAD)
-        threads.reply(THREAD, "同问", null)
+        threads.reply(THREAD, "同问", null, null)
         stay.quiet()
         assertNull(kept(2))
         assertEquals(251, store.get(Keys.thread(THREAD))!!.value.floor_count)
         threads.refreshFloors(THREAD, 2)
-        threads.reply(THREAD, "谢谢", null)
+        threads.reply(THREAD, "谢谢", null, null)
         stay.quiet()
         assertEquals((201..252).toList(), kept(2))
     }
@@ -208,7 +280,7 @@ class ThreadsTest {
     @Test
     fun `a reply is sent also when what comes back to it can't be read`() = test {
         ahead = true
-        threads.reply(THREAD, "我也想问", null)
+        threads.reply(THREAD, "我也想问", null, null)
         assertTrue(sync.flush())
         assertEquals(emptyList<Any>(), store.waiting.value)
         assertEquals(1, forum.heard.count { it.startsWith("POST") })
@@ -234,5 +306,36 @@ class ThreadsTest {
         threads.look(quiet)
         stay.quiet()
         assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun `hidden, a thread is off the lists, and it and its first floor say so`() = test {
+        threads.open(THREAD)
+        val list = Keys.threads(ThreadQuery())
+        store.put(list, ThreadList(listOf(Thread(THREAD, detail.board, title = detail.title)), null))
+        threads.show(THREAD, post(1).ref, false, "重复了")
+        assertEquals(emptyList<Thread>(), store.get(list)!!.value.items)
+        assertEquals("hidden", store.get(Keys.thread(THREAD))!!.value.status)
+        assertEquals(listOf("hidden", "visible"), store.get(Keys.posts(THREAD))!!.value.take(2).map { it.status })
+    }
+
+    @Test
+    fun `what was suggested is done at once, or only gone`() = test {
+        val (one, other) = listOf("换个标题", "再换一个").mapIndexed { i, title -> Suggestion(i + 1, Writer(2, "小满"), title = title, created_at = 0) }
+        store.put(Keys.thread(THREAD), detail.copy(tags = listOf("夏令营"), suggestions = listOf(one, other)))
+        threads.decide(THREAD, one, false)
+        assertEquals(detail.title to listOf(other), store.get(Keys.thread(THREAD))!!.value.run { title to suggestions })
+        threads.decide(THREAD, other, true)
+        val now = store.get(Keys.thread(THREAD))!!.value
+        assertEquals("再换一个" to listOf("夏令营"), now.title to now.tags)
+    }
+
+    @Test
+    fun `how a reply goes out is asked where it isn't known, and not guessed`() = test {
+        assertNull(threads.anonymityIn(THREAD))
+        store.put(Keys.thread(THREAD), detail.copy(my_anonymity = "optional"))
+        closed = true
+        assertEquals("optional", threads.anonymityIn(THREAD))
+        assertNull(threads.anonymityIn(6))
     }
 }

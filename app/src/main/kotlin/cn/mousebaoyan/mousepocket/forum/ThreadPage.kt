@@ -1,9 +1,16 @@
 package cn.mousebaoyan.mousepocket.forum
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +18,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -24,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -43,11 +54,16 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +76,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Block
+import cn.mousebaoyan.mousepocket.core.Boost
 import cn.mousebaoyan.mousepocket.core.DraftReplyTo
 import cn.mousebaoyan.mousepocket.core.Place
+import cn.mousebaoyan.mousepocket.core.PollOption
 import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.Program
 import cn.mousebaoyan.mousepocket.core.Status
@@ -71,11 +89,14 @@ import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.near
+import cn.mousebaoyan.mousepocket.core.nobody
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.core.reaches
+import cn.mousebaoyan.mousepocket.core.reveal
 import cn.mousebaoyan.mousepocket.core.status
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.timeLeft
+import cn.mousebaoyan.mousepocket.core.toOthers
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.Waiting
 import cn.mousebaoyan.mousepocket.me.UserCard
@@ -102,6 +123,7 @@ import cn.mousebaoyan.mousepocket.ui.Unfetched
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.quick
 import cn.mousebaoyan.mousepocket.ui.rememberKept
 import cn.mousebaoyan.mousepocket.ui.rememberNow
 import cn.mousebaoyan.mousepocket.ui.rememberRefresh
@@ -221,7 +243,10 @@ fun ThreadPage(screen: Screen.Thread) {
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
     val places by pocket.schools.places.collectAsStateWithLifecycle()
     val unsent by remember(id) { pocket.threads.unsent(id) }.collectAsStateWithLifecycle(emptyList())
-    val thread = detail?.value
+    // Who the anonymous ones are, for an admin who asked; on this page alone, and until it is left.
+    var who by remember(id) { mutableStateOf<Map<Int, Writer>?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val thread = remember(detail, who) { detail?.value?.let { it.copy(author = it.author.reveal(who.orEmpty())) } }
     // Before anything is asked for, which the effects below do.
     SideEffect { screen.pass?.let { pocket.forum.passes[id] = it } }
     var named by rememberSaveable(id) { mutableStateOf(screen.title) }
@@ -233,13 +258,7 @@ fun ThreadPage(screen: Screen.Thread) {
             e.details["title"]?.jsonPrimitive?.contentOrNull?.let { named = it }
             throw e
         } catch (e: Merged) {
-            // What was being written goes along; should that fail, it does as this is opened next.
-            if (signIn.signedIn) try {
-                pocket.drafts.move(id, e.threadId)
-                pocket.papers.draft(id)?.end()
-            } catch (_: IOException) {
-            } catch (_: ApiException) {
-            }
+            if (signIn.signedIn) pocket.papers.move(id, e.threadId)
             navigator.replace(screen, Screen.Thread(e.threadId, e.floor))
         }
     }
@@ -255,7 +274,7 @@ fun ThreadPage(screen: Screen.Thread) {
     var refused by remember(id) { mutableStateOf(emptySet<Int>()) }
     var onlyAsker by rememberSaveable { mutableStateOf(false) }
     val kept = wanted.sorted().mapNotNull { part -> key(part) { rememberKept(Keys.posts(id, part)).value?.let { part to it } } }.toMap()
-    val parts = kept.mapValues { it.value.value }
+    val parts = remember(kept, who) { kept.mapValues { (_, part) -> who?.let { part.value.map { post -> post.reveal(it) } } ?: part.value } }
     val count = maxOf(thread?.floor_count ?: 0, parts.values.maxOfOrNull { it.lastOrNull()?.floor ?: 0 } ?: 0)
     val counted by rememberUpdatedState(count)
     LaunchedEffect(start, onlyAsker, partOf(count.coerceAtLeast(1))) { wanted += if (onlyAsker) (0..partOf(count.coerceAtLeast(1))).toSet() else setOf(partOf(start)) }
@@ -301,6 +320,8 @@ fun ThreadPage(screen: Screen.Thread) {
     val floors = remember(laid) { laid?.parts?.values?.flatten().orEmpty() }
     val best = laid?.best
     fun mine(writer: Writer) = if (writer.anonymous) writer.number == thread?.my_alias else writer.id == me?.id && me != null
+    /** Whoever is here, as others see them in this thread. */
+    fun self(anonymous: Boolean): Writer? = me?.let { if (anonymous) nobody(thread?.my_alias ?: 0) else Writer(it.id, it.display_name, it.avatar_url, it.role, it.level) }
     val newFrom = remember(lastRead, laid?.parts?.containsKey(partOf(start))) { lastRead?.let { last -> floors.firstOrNull { it.post.floor > last && !mine(it.post.author) }?.post?.floor } }
     val school = remember(thread?.tags, places) { places.find { place -> place.school != null && place.tags.any { it.name in thread?.tags.orEmpty() } } }
     val cohort = choices.cohort ?: currentCohort(now)
@@ -354,7 +375,6 @@ fun ThreadPage(screen: Screen.Thread) {
         onPauseOrDispose { pocket.listener.openThread = null }
     }
     // Someone answering while it is open: at the end it comes in by itself, elsewhere it is said.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val seenLast = remember(id) { mutableStateOf<Int?>(null) }
     val atEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
     LaunchedEffect(id, signIn.who) {
@@ -401,7 +421,10 @@ fun ThreadPage(screen: Screen.Thread) {
     val focus = remember { FocusRequester() }
     var following by remember { mutableStateOf(false) }
     val mayHide = thread?.my_anonymity == "optional"
+    val hides = if (mayHide) paper.anonymous else thread?.my_anonymity == "anonymous"
+    var expanded by rememberSaveable { mutableStateOf(false) }
     fun send() = signIn.then {
+        expanded = false
         paper.send(mayHide)
         keyboard?.hide()
         following = true
@@ -421,6 +444,24 @@ fun ThreadPage(screen: Screen.Thread) {
     var more by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var stuck by remember { mutableStateOf<Waiting?>(null) }
+    var remark by remember { mutableStateOf<Pair<Post, Boost>?>(null) }
+    var asked by remember { mutableStateOf<PollOption?>(null) }
+    var managing by remember { mutableStateOf(false) }
+    var revealing by remember { mutableStateOf<Job?>(null) }
+    var looked by remember { mutableStateOf(false) }
+    if (looked) Unpictured()
+    LifecycleResumeEffect(id) {
+        looked = false
+        onPauseOrDispose {
+            revealing?.cancel()
+            if (who != null) {
+                who = null
+                // These have the names as well.
+                card = null
+                remark = null
+            }
+        }
+    }
     var drawing by remember { mutableStateOf(false) }
     var voting by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(voting) {
@@ -434,8 +475,10 @@ fun ThreadPage(screen: Screen.Thread) {
         "reply" !in thread.can -> if (thread.locked) "帖子已锁定，无法回复" else "本帖暂时无法回复"
         else -> null
     }
-    val actions = remember(id, me != null, rows, blocked) {
+    val full = expanded && blocked == null
+    val actions = remember(id, me, rows, blocked, thread?.my_alias, thread?.my_anonymity) {
         object : FloorActions {
+            override val self = self(thread?.my_anonymity == "anonymous")
             override fun react(post: Post, emoji: String) = signIn.then {
                 if (mine(post.author)) pocket.say("不能给自己点赞") else pocket.scope.launch { pocket.threads.react(post, emoji) }
             }
@@ -459,103 +502,134 @@ fun ThreadPage(screen: Screen.Thread) {
             override fun conversation(post: Post) { talk = post }
             override fun card(writer: Writer) { if (!writer.anonymous) signIn.then { card = writer } }
             override fun accept(post: Post) { pocket.act { pocket.threads.accept(post, !post.accepted) } }
+            override fun remark(post: Post, boost: Boost) { remark = post to boost }
         }
     }
 
     val headGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    Column(Modifier.fillMaxSize()) {
-        TopBar(title, titleShown = headGone) { if (thread != null) Tap(Icons.More, "更多", { more = true }) }
-        Stale(refresh, kept.values.minOfOrNull { it.at })
-        Box(Modifier.weight(1f)) {
-            if (!ready) Column {
-                if (title.isNotEmpty()) ThreadHead(title, null, now)
-                Unfetched(refresh)
-            } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list, paper.ready), contentPadding = PaddingValues(bottom = 18.dp)) {
-                    items(rows, key = { it.key }, contentType = { it::class }) { row ->
-                        when (row) {
-                            Piece.Head -> ThreadHead(title, thread, now) { navigator.open(it) }
-                            Piece.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
-                            Piece.Top -> best?.let { BestCard(it, actions::jump) }
-                            is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }
-                            Piece.New -> NewLine()
-                            Piece.Card -> {
-                                thread?.poll?.let { poll ->
-                                    PollCard(
-                                        poll, now, places, canVote = me == null || "vote" in thread.can, canClose = "close_poll" in thread.can,
-                                        voting = voting != null,
-                                        onVote = { signIn.then { voting = pocket.act { pocket.threads.vote(id, it) } } },
-                                        onClose = { pocket.act { pocket.threads.closePoll(id) } },
+    val focused = LocalFocusManager.current
+    val answering = paper.to?.let { to -> "${to.name}：${floors.find { it.post.id == to.id }?.blocks.orEmpty().plain().take(40)}" }
+    val onAnonymous = if (mayHide) ({ on: Boolean -> paper.anonymous = on }) else null
+    val risen = remember { MutableTransitionState(full) }
+    risen.targetState = full
+    Box(Modifier.fillMaxSize()) {
+        // What is under the whole page to write on isn't there for a screen reader, nor drawn once all of it is covered: Android 10 lets some of it through.
+        Column(Modifier.fillMaxSize().drawWithContent { if (!risen.isIdle || !risen.currentState) drawContent() }.then(if (full) Modifier.clearAndSetSemantics { } else Modifier)) {
+            if (isCramped()) Spacer(Modifier.statusBarsPadding()) else TopBar(title, titleShown = headGone) { if (thread != null) Tap(Icons.More, "更多", { more = true }) }
+            Stale(refresh, kept.values.minOfOrNull { it.at })
+            Box(Modifier.weight(1f)) {
+                if (!ready) Column {
+                    if (title.isNotEmpty()) ThreadHead(title, null, now)
+                    Unfetched(refresh)
+                } else CompositionLocalProvider(LocalTextScale provides choices.textScale) {
+                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().standsOnItsFoot(list, paper.ready), contentPadding = PaddingValues(bottom = 18.dp)) {
+                        items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                            when (row) {
+                                Piece.Head -> Column {
+                                    ThreadHead(title, thread, now) { navigator.open(it) }
+                                    for (one in thread?.suggestions.orEmpty()) key(one.id) { SuggestionCard(one, thread!!, now) }
+                                }
+                                Piece.Strip -> SchoolStrip(school, open, now) { navigator.open(Screen.School(school!!.name)) }
+                                Piece.Top -> best?.let { BestCard(it, actions::jump) }
+                                is Piece.Replies -> RepliesLine(row.count, row.only) { onlyAsker = false }
+                                Piece.New -> NewLine()
+                                Piece.Card -> {
+                                    thread?.poll?.let { poll ->
+                                        PollCard(
+                                            poll, now, places, canVote = me == null || "vote" in thread.can, canClose = "close_poll" in thread.can,
+                                            voting = voting != null,
+                                            onVote = { signIn.then { voting = pocket.act { pocket.threads.vote(id, it) } } },
+                                            onClose = { pocket.act { pocket.threads.closePoll(id) } },
+                                            onVoters = { asked = it },
+                                        )
+                                    }
+                                    thread?.lottery?.let { lottery ->
+                                        LotteryCard(
+                                            lottery, now,
+                                            barred = when {
+                                                me == null || "enter_lottery" in thread.can && me!!.reaches(lottery.min_level) -> null
+                                                mine(thread.author) -> "发起人不能参与自己的抽奖"
+                                                !me!!.reaches(lottery.min_level) -> "参与需要 L${lottery.min_level}，你目前是 L${me!!.level}"
+                                                else -> "暂时无法参与"
+                                            },
+                                            onEnter = { enter ->
+                                                signIn.then {
+                                                    pocket.act { pocket.threads.enterLottery(id, enter) }
+                                                    if (enter) pocket.asking.value = Kind.WON
+                                                }
+                                            },
+                                            onUser = { navigator.open(Screen.User(it)) },
+                                            onDetails = { drawing = true },
+                                            onCancel = if ("cancel_lottery" in thread.can) ({ pocket.act { pocket.threads.cancelLottery(id) } }) else null,
+                                        )
+                                    }
+                                }
+                                is Piece.Said -> {
+                                    val post = row.floor.post
+                                    val gone = post.gone()
+                                    val standing = Standing(
+                                        asker = post.floor > 1 && thread != null && same(thread.author, post.author),
+                                        mine = mine(post.author), iAsked = thread != null && mine(thread.author),
                                     )
+                                    when {
+                                        gone != null -> GoneLine(gone)
+                                        choices.byFloor || post.floor == 1 -> ArticleFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem(), numbered = choices.byFloor)
+                                        else -> ChatFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem())
+                                    }
                                 }
-                                thread?.lottery?.let { lottery ->
-                                    LotteryCard(
-                                        lottery, now,
-                                        barred = when {
-                                            me == null || "enter_lottery" in thread.can && me!!.reaches(lottery.min_level) -> null
-                                            mine(thread.author) -> "发起人不能参与自己的抽奖"
-                                            !me!!.reaches(lottery.min_level) -> "参与需要 L${lottery.min_level}，你目前是 L${me!!.level}"
-                                            else -> "暂时无法参与"
-                                        },
-                                        onEnter = { enter ->
-                                            signIn.then {
-                                                pocket.act { pocket.threads.enterLottery(id, enter) }
-                                                if (enter) pocket.asking.value = Kind.WON
-                                            }
-                                        },
-                                        onUser = { navigator.open(Screen.User(it)) },
-                                        onDetails = { drawing = true },
-                                        onCancel = if ("cancel_lottery" in thread.can) ({ pocket.act { pocket.threads.cancelLottery(id) } }) else null,
-                                    )
-                                }
+                                is Piece.Missing -> MissingFloor()
+                                is Piece.Unsent -> UnsentFloor(row.waiting, self(row.waiting.write.anonymous ?: (thread?.my_anonymity == "anonymous")), id) { stuck = row.waiting }
                             }
-                            is Piece.Said -> {
-                                val post = row.floor.post
-                                val gone = post.gone()
-                                val standing = Standing(
-                                    asker = post.floor > 1 && thread != null && same(thread.author, post.author),
-                                    mine = mine(post.author), iAsked = thread != null && mine(thread.author),
-                                )
-                                when {
-                                    gone != null -> GoneLine(gone)
-                                    choices.byFloor || post.floor == 1 -> ArticleFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem(), numbered = choices.byFloor)
-                                    else -> ChatFloor(row.floor, standing, lit == post.floor, actions, Modifier.animateItem())
-                                }
-                            }
-                            is Piece.Missing -> MissingFloor()
-                            is Piece.Unsent -> UnsentFloor(row.waiting, signIn.signedIn) { stuck = row.waiting }
+                        }
+                    }
+                    FloorBar(list, rows, count, now, { held = it }, Modifier.align(Alignment.CenterEnd))
+                }
+                // Down where a thumb is: back to where one was, or on to what just came.
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                    val came = (last ?: 0) - (seenLast.value ?: last ?: 0)
+                    AnimatedVisibility(came > 0 && !atEnd, enter = fadeIn(), exit = fadeOut()) {
+                        Bubble("$came 条新回复") { jump((seenLast.value ?: 0) + 1, false) }
+                    }
+                    AnimatedVisibility(cameFrom != null, enter = fadeIn(), exit = fadeOut()) {
+                        Bubble("返回原位置") {
+                            cameFrom?.let { jump(it, false) }
+                            cameFrom = null
                         }
                     }
                 }
-                FloorBar(list, rows, count, now, { held = it }, Modifier.align(Alignment.CenterEnd))
             }
-            // Down where a thumb is: back to where one was, or on to what just came.
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                val came = (last ?: 0) - (seenLast.value ?: last ?: 0)
-                AnimatedVisibility(came > 0 && !atEnd, enter = fadeIn(), exit = fadeOut()) {
-                    Bubble("$came 条新回复") { jump((seenLast.value ?: 0) + 1, false) }
-                }
-                AnimatedVisibility(cameFrom != null, enter = fadeIn(), exit = fadeOut()) {
-                    Bubble("返回原位置") {
-                        cameFrom?.let { jump(it, false) }
-                        cameFrom = null
-                    }
-                }
-            }
+            // Nothing to answer where there is no such thread.
+            if (!ready) return@Column
+            ReplyBar(paper.composer, self(hides), id, answering, { paper.to = null }, ::send, focus, blocked, start = screen.reply, onAnonymous, covered = full) { expanded = true; pocket.usage.count("use.expand") }
         }
-        // Nothing to answer where there is no such thread.
-        if (!ready) return@Column
-        ReplyBar(
-            paper.composer, paper.to?.let { to -> "${to.name}：${floors.find { it.post.id == to.id }?.blocks.orEmpty().plain().take(40)}" }, { paper.to = null }, ::send, focus,
-            blocked, start = screen.reply,
-            anonymous = when (thread?.my_anonymity) { "anonymous" -> true; "optional" -> paper.anonymous; else -> null },
-            canChoose = mayHide, onAnonymous = { paper.anonymous = it },
-        )
+        val typing = WindowInsets.isImeVisible
+        fun shrink() {
+            // The keyboard goes on with the line at the foot, where it was up.
+            if (typing) focus.requestFocus() else focused.clearFocus()
+            expanded = false
+        }
+        AnimatedVisibility(risen, enter = slideInVertically(quick()) { it }, exit = slideOutVertically(quick()) { it }) {
+            BackHandler(onBack = ::shrink)
+            FullEditor(
+                paper.composer, if (hides) "匿名回复" else "回复", ::shrink, Modifier.pointerInput(Unit) { detectTapGestures() }, about = answering?.let { "回复 $it" },
+                trail = { Anonymity(self(hides), onAnonymous) }, onSend = ::send,
+            )
+        }
     }
 
     menu?.let { floor ->
         FloorMenu(floor, thread, mine(floor.post.author), actions, onClose = { menu = null }, onRefresh = refresh::go)
     }
+    remark?.let { (post, boost) -> RemarkSheet(post, boost) { remark = null } }
+    asked?.let { option -> PeopleSheet("投给「${option.label}」的人", { asked = null }) { pocket.threads.voters(id, option).map { it to null } } }
+    if (managing && thread != null) ManageSheet(thread, who != null, onReveal = { on ->
+        revealing?.cancel()
+        if (!on) who = null
+        else revealing = pocket.act {
+            who = pocket.threads.aliases(id)
+            looked = true
+        }
+    }) { managing = false }
     talk?.let { from ->
         Sheet({ talk = null }, "对话", lazy = true) {
             // Any part may have what it answers, or what answers it.
@@ -572,8 +646,9 @@ fun ThreadPage(screen: Screen.Thread) {
         }
     }
     card?.let { writer -> UserCard(writer, onClose = { card = null }) }
-    if (more) ThreadMenu(id, thread, onlyAsker, { onlyAsker = it }, onShare = { more = false; sharing = true }, onJump = { more = false; jump(it) }, count, onClose = { more = false })
-    if (sharing) ShareSheet(thread, floors, onClose = { sharing = false })
+    if (more) ThreadMenu(id, thread, onlyAsker, { onlyAsker = it }, onShare = { more = false; sharing = true }, onJump = { more = false; jump(it) }, onManage = { more = false; managing = true }, count, onClose = { more = false })
+    // A picture is for others, who aren't to learn from it what an admin was shown.
+    if (sharing) ShareSheet(detail?.value, floors.map { it.copy(post = it.post.toOthers()) }, onClose = { sharing = false })
     thread?.lottery?.takeIf { drawing }?.let { DrawSheet(id, it, onUser = { user -> drawing = false; navigator.open(Screen.User(user)) }) { drawing = false } }
     stuck?.let { waiting ->
         Sheet({ stuck = null }, "发送失败") {
@@ -589,6 +664,16 @@ fun ThreadPage(screen: Screen.Thread) {
             }, Icons.Edit)
             SheetItem("放弃发送", { stuck = null; pocket.scope.launch { pocket.sync.drop(waiting.id) } }, Icons.Trash, danger = true)
         }
+    }
+}
+
+/** While this is there, the system keeps no picture of the app for its list of what was open lately. Before Android 13 it can't be told that without letting nobody take one. */
+@Composable
+private fun Unpictured() {
+    val activity = LocalActivity.current ?: return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) DisposableEffect(activity) {
+        activity.setRecentsScreenshotEnabled(false)
+        onDispose { activity.setRecentsScreenshotEnabled(true) }
     }
 }
 
@@ -626,13 +711,18 @@ fun ThreadHead(title: String, thread: ThreadDetail?, now: Long, onOpen: ((Screen
         // Room for the board and tags until they come, so nothing moves when they do.
         if (thread == null) return@Column Spacer(Modifier.height(40.dp))
         FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            val state = when {
-                thread.status == "pending" -> "待审核，通过后他人可见"
-                thread.status == "hidden" -> "已隐藏"
-                thread.solved -> "已解决"
-                else -> thread.bounty_until?.let { "悬赏中，${timeLeft(it, now)}后结束" }
-            }
-            state?.let { Words(it, Modifier.background(if (thread.solved) colors.tealWash else colors.clayWash, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), Type.tiny, if (thread.solved) colors.teal else colors.clay, weight = FontWeight.Medium) }
+            @Composable
+            fun State(text: String, ink: Color, ground: Color) = Words(text, Modifier.background(ground, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), Type.tiny, ink, weight = FontWeight.Medium)
+            (heldBack(thread.status) ?: thread.bounty_until?.let { "悬赏中，${timeLeft(it, now)}后结束" })?.let { State(it, colors.clay, colors.clayWash) }
+            for (state in listOfNotNull(
+                "已解决".takeIf { thread.solved }, listOf(null, "置顶", "全站置顶").getOrNull(thread.pinned), "精华".takeIf { thread.featured }, "已锁定".takeIf { thread.locked },
+                when {
+                    thread.author_anonymous && thread.anonymous_replies -> "全部匿名"
+                    thread.author_anonymous -> "楼主匿名"
+                    thread.anonymous_replies -> "回复匿名"
+                    else -> null
+                },
+            )) State(state, colors.teal, colors.tealWash)
             About(thread.board.name, onOpen?.let { { it(Screen.Threads(thread.board.name, board = thread.board.slug)) } })
             for (tag in thread.tags) About("#$tag", onOpen?.let { { it(Screen.Threads(tag, tag = tag)) } })
         }
@@ -701,4 +791,5 @@ private fun BestCard(best: Best, onJump: (Int) -> Unit) {
     }
 }
 
-private fun Post.answered() = DraftReplyTo(id, floor, author.display_name)
+/** As everyone sees it, for this is kept with what is written. */
+private fun Post.answered() = DraftReplyTo(id, floor, author.toOthers().display_name)

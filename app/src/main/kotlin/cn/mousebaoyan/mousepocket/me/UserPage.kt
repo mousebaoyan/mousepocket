@@ -64,6 +64,7 @@ import cn.mousebaoyan.mousepocket.core.UserStats
 import cn.mousebaoyan.mousepocket.core.WonBadge
 import cn.mousebaoyan.mousepocket.core.ago
 import cn.mousebaoyan.mousepocket.core.beijingDay
+import cn.mousebaoyan.mousepocket.core.isStaff
 import cn.mousebaoyan.mousepocket.core.runsOf
 import cn.mousebaoyan.mousepocket.core.text
 import cn.mousebaoyan.mousepocket.core.together
@@ -71,6 +72,7 @@ import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.forum.BodyView
 import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.forum.bodyOf
+import cn.mousebaoyan.mousepocket.manage.PersonSheet
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Avatar
 import cn.mousebaoyan.mousepocket.ui.Blank
@@ -137,6 +139,7 @@ fun UserPage(id: Int, first: Part) {
     var part by rememberSaveable { mutableStateOf(first) }
     var period by rememberSaveable { mutableStateOf(Period.ALL) }
     var badge by remember { mutableStateOf<WonBadge?>(null) }
+    var managing by remember { mutableStateOf(false) }
     val refresh = rememberRefresh(id) { together({ pocket.people.open(id) }, { pocket.people.look(id) }) }
     val user = kept?.value
     val self = me?.id == id
@@ -156,6 +159,7 @@ fun UserPage(id: Int, first: Part) {
     }
     Column(Modifier.fillMaxSize().background(colors.ground)) {
         TopBar(user?.display_name.orEmpty(), titleShown = headGone) {
+            if (user != null && me?.isStaff == true && !self && user.role !in setOf("bot", "owner")) Tap(Icons.Shield, "管理成员", { managing = true })
             if (user != null) Tap(Icons.Search, if (self) "搜索我的帖子" else "搜索 TA 的帖子", { navigator.open(Screen.Search(within = Within("${user.display_name} 的帖子", by = id))) })
         }
         Stale(refresh, kept?.at)
@@ -213,6 +217,7 @@ fun UserPage(id: Int, first: Part) {
             }
         }
     }
+    if (managing && user != null) me?.let { PersonSheet(user, about?.value?.showcase?.showcase_html, it) { managing = false } }
     badge?.let { BadgeSheet(it.name, it.tier, it.description, it.count, "${it.granted_at.beijingDay().text(today.year)}获得", onClose = { badge = null }) }
 }
 

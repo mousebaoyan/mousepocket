@@ -156,21 +156,26 @@ class Drafts(private val store: Store, private val forum: Site, private val sync
 
     /** The thread went into another: what was being written in it goes on in that one. */
     suspend fun move(from: Int, into: Int) {
-        // Where there was nothing written in that one yet, the forum has moved it itself.
-        val before = store.get(Keys.heard(from))?.value?.said
         store.turn {
             for (reply in waiting) if (reply.write.repliesTo() == from) redirect(reply.id, "/threads/$into/posts")
             waiting.find { it.write.slot == at(from) }?.let { drop(it.id) }
+            // The forum may be asked for it this moment, and has none any more: that doesn't mean it is done with.
+            update(Keys.draft(from)) { it.copy(updated_at = 0) }
         }
         look(into)
-        look(from)
-        sync.act {
-            get(Keys.draft(from))?.value?.copy(thread_id = into)?.let { half ->
-                keep(into, get(Keys.draft(into))?.value?.let { half.with(it, before) } ?: half)
-            }
+        // It may be on a page still, and have been written on up to now.
+        onLook(from)
+        val moved = sync.act {
+            val half = get(Keys.draft(from))?.value?.copy(thread_id = into)
+            val said = get(Keys.heard(from))?.value?.said
+            // The forum has moved its own there, unless there was one already: then it let go of it, and the two have nothing in common.
+            val there = get(Keys.draft(into))?.value
+            if (half != null) keep(into, there?.let { half.with(it, said.takeIf { _ -> there.toSave() == said }) } ?: half)
             drop(from)
             remove(Keys.heard(from))
+            half != null
         }
+        if (moved) onNews(into, here(into))
     }
 
     // ---- A new thread

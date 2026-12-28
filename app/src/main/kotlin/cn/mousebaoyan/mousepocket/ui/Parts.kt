@@ -81,6 +81,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -562,7 +564,7 @@ fun Chip(text: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Mo
     val back by animateColorAsState(if (on) colors.tealWash else colors.tealWash.copy(alpha = 0f), quick(), label = "back")
     val line by animateColorAsState(if (on) colors.edge.copy(alpha = 0f) else colors.edge, quick(), label = "line")
     val shape = RoundedCornerShape(11.dp)
-    Press(onClick, shape, modifier, role = Role.Checkbox, height = 44.dp, inside = Modifier.background(back).border(1.dp, line, shape).heightIn(min = 34.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
+    Press(onClick, shape, modifier.semantics { toggleableState = ToggleableState(on) }, role = Role.Checkbox, height = 44.dp, inside = Modifier.background(back).border(1.dp, line, shape).heightIn(min = 34.dp).padding(horizontal = 13.dp, vertical = 5.dp)) {
         // One of its own says what it does, in place of the tick.
         if (icon != null) Mark(icon, 16.dp, if (on) colors.teal else colors.soft)
         else AnimatedVisibility(on, enter = expandHorizontally(quick()) + fadeIn(quick()), exit = shrinkHorizontally(quick()) + fadeOut(quick())) { Mark(Icons.Check, 16.dp, colors.teal) }

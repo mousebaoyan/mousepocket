@@ -44,7 +44,8 @@ class ActionReceiver : BroadcastReceiver() {
                 "reply" -> {
                     val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()?.trim().orEmpty()
                     if (text.isNotEmpty() && thread != null && post != null) {
-                        threads.reply(thread, text, post)
+                        // Where they may choose, and here can't, as they would unless they said otherwise.
+                        threads.reply(thread, text, post, true.takeIf { intent.getStringExtra("anonymity") == "optional" })
                         notices.answered(tag)
                         messages.readThread(thread)
                     }

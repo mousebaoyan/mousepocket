@@ -58,6 +58,8 @@ data class Choices(
     val theme: Theme = Theme.SYSTEM,
     val textScale: Float = 1f,
     val byFloor: Boolean = false,
+    /** The emoji used last, for the next time. */
+    val emoji: List<String> = emptyList(),
     val hidden: Set<TodayBlock> = emptySet(),
     val hearing: Hearing = Hearing.LIVE,
     /** Whether they want to be told of anything; null until asked, which is once there may be something to tell. */

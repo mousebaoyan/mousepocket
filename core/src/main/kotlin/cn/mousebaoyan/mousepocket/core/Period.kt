@@ -4,6 +4,7 @@ import java.time.LocalDate
 import kotlinx.serialization.Serializable
 
 /** From the moment [since] up to but not at [until], or without the one or the other. */
+@Serializable
 data class Between(val since: Long? = null, val until: Long? = null) {
     operator fun contains(at: Long): Boolean = at >= (since ?: 0) && at < (until ?: Long.MAX_VALUE)
 

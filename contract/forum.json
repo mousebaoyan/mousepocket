@@ -548,12 +548,70 @@
     {
       "call": "PATCH /threads/{}",
       "body": {
-        "title": "string",
-        "tags": [
+        "title?": "string",
+        "tags?": [
           "string"
         ]
       },
       "answer": "ThreadDetail"
+    },
+    {
+      "call": "PATCH /threads/{}",
+      "body": {
+        "board?": "string",
+        "pinned?": "0..2",
+        "featured?": "boolean",
+        "locked?": "boolean",
+        "status?": "visible|hidden",
+        "reason?": "string"
+      },
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "POST /threads/{}/suggestions",
+      "body": {
+        "title?": "string",
+        "board?": "string",
+        "tags?": [
+          "string"
+        ],
+        "reason?": "string"
+      }
+    },
+    {
+      "call": "PATCH /suggestions/{}",
+      "body": {
+        "status": "accepted|rejected"
+      }
+    },
+    {
+      "call": "POST /threads/{}/merge",
+      "body": {
+        "into": "integer",
+        "title": "string",
+        "board": "string",
+        "tags": [
+          "string"
+        ],
+        "kind": "discussion|question"
+      },
+      "answer": "MergedInto"
+    },
+    {
+      "call": "GET /threads/{}/aliases",
+      "answer": {
+        "items": [
+          "Alias"
+        ]
+      }
+    },
+    {
+      "call": "GET /threads/{}/poll/options/{}/voters",
+      "answer": {
+        "items": [
+          "Writer"
+        ]
+      }
     },
     {
       "call": "DELETE /threads/{}"
@@ -665,6 +723,30 @@
       "answer": "Post"
     },
     {
+      "call": "PATCH /posts/{}",
+      "body": {
+        "status": "visible|hidden",
+        "reason?": "string"
+      },
+      "answer": "Post"
+    },
+    {
+      "call": "GET /posts/{}/revisions",
+      "answer": {
+        "items": [
+          "Revision"
+        ]
+      }
+    },
+    {
+      "call": "GET /posts/{}/reactions",
+      "answer": {
+        "items": [
+          "Reaction"
+        ]
+      }
+    },
+    {
       "call": "DELETE /posts/{}"
     },
     {
@@ -690,6 +772,15 @@
       "body": {
         "reason": "string"
       }
+    },
+    {
+      "call": "POST /boosts/{}/report",
+      "body": {
+        "reason": "string"
+      }
+    },
+    {
+      "call": "DELETE /boosts/{}"
     },
     {
       "call": "PUT /posts/{}/archive-flag"
@@ -857,9 +948,97 @@
     },
     {
       "call": "DELETE /users/{}/endorsement"
+    },
+    {
+      "call": "PUT /users/{}/restriction",
+      "body": {
+        "type": "mute|ban",
+        "until": "integer|null",
+        "reason": "string"
+      }
+    },
+    {
+      "call": "DELETE /users/{}/restriction"
+    },
+    {
+      "call": "PATCH /users/{}",
+      "body": {
+        "role": "user|moderator|admin|null"
+      }
+    },
+    {
+      "call": "PUT /users/{}/level",
+      "body": {
+        "level": "0..5",
+        "locked": "boolean"
+      }
+    },
+    {
+      "call": "DELETE /users/{}/customization/{}",
+      "body": {
+        "reason": "string"
+      }
+    },
+    {
+      "call": "GET /admin/reports",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "Report"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "PATCH /admin/reports/{}",
+      "body": {
+        "status": "resolved|dismissed"
+      }
+    },
+    {
+      "call": "GET /admin/content",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "Held"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /admin/suggestions",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "Suggested"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /admin/archive-flags",
+      "answer": {
+        "items": [
+          "Flagged"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "DELETE /admin/archive-flags/{}"
     }
   ],
   "types": {
+    "Alias": {
+      "number": "integer",
+      "user": "Writer"
+    },
     "Background": {
       "preset?": "string",
       "card_url?": "string"
@@ -1004,6 +1183,19 @@
       "user": "Writer",
       "count": "integer"
     },
+    "Flagged": {
+      "post": "FloorOf",
+      "count": "integer",
+      "flagged_at": "integer"
+    },
+    "FloorOf": {
+      "id": "integer",
+      "floor": "integer",
+      "thread": "ThreadRef",
+      "author": "Writer",
+      "excerpt?": "string",
+      "deleted?": "boolean"
+    },
     "FloorRef": {
       "id": "integer",
       "floor": "integer"
@@ -1016,6 +1208,15 @@
       "thread": "Thread",
       "askers": "integer",
       "lead?": "string"
+    },
+    "Held": {
+      "id": "integer",
+      "floor": "integer",
+      "thread_id": "integer",
+      "title": "string",
+      "author": "Writer",
+      "excerpt?": "string",
+      "created_at": "integer"
     },
     "LevelItem": {
       "key": "string",
@@ -1073,6 +1274,10 @@
       "restriction?": "Restriction",
       "coins?": "integer",
       "counts?": "MyCounts"
+    },
+    "MergedInto": {
+      "thread_id": "integer",
+      "floor": "integer"
     },
     "MyCounts": {
       "posted?": "integer",
@@ -1217,6 +1422,10 @@
       "genuine": "boolean",
       "refused?": "string"
     },
+    "Reaction": {
+      "user": "Writer",
+      "emoji": "string"
+    },
     "Relation": {
       "user": "Writer"
     },
@@ -1228,9 +1437,25 @@
       "floor": "integer",
       "author": "Writer"
     },
+    "Report": {
+      "id": "integer",
+      "reason": "string",
+      "held?": "boolean",
+      "reporter": "Writer",
+      "post": "FloorOf",
+      "boost?": "Boost",
+      "created_at": "integer"
+    },
     "Restriction": {
       "type": "string",
       "until?": "integer"
+    },
+    "Revision": {
+      "rev": "integer",
+      "title?": "string",
+      "body": "string",
+      "editor": "Writer",
+      "created_at": "integer"
     },
     "SearchHit": {
       "thread": "Thread",
@@ -1268,6 +1493,29 @@
     },
     "Source": {
       "body?": "string"
+    },
+    "Suggested": {
+      "id": "integer",
+      "user": "Writer",
+      "title?": "string",
+      "board?": "BoardRef",
+      "tags?": [
+        "string"
+      ],
+      "reason?": "string",
+      "created_at": "integer",
+      "thread": "Thread"
+    },
+    "Suggestion": {
+      "id": "integer",
+      "user": "Writer",
+      "title?": "string",
+      "board?": "BoardRef",
+      "tags?": [
+        "string"
+      ],
+      "reason?": "string",
+      "created_at": "integer"
     },
     "Summary": {
       "lead": "string",
@@ -1328,6 +1576,8 @@
       "tags?": [
         "string"
       ],
+      "pinned?": "integer",
+      "featured?": "boolean",
       "locked?": "boolean",
       "solved?": "boolean",
       "bounty_until?": "integer",
@@ -1353,7 +1603,10 @@
       "can?": [
         "string"
       ],
-      "summary?": "Summary"
+      "summary?": "Summary",
+      "suggestions?": [
+        "Suggestion"
+      ]
     },
     "ThreadLine": {
       "kind": "string",
@@ -1400,7 +1653,8 @@
       "badges?": [
         "BadgeRef"
       ],
-      "stats?": "UserStats"
+      "stats?": "UserStats",
+      "restriction?": "Restriction"
     },
     "UserPost": {
       "id": "integer",

@@ -48,7 +48,22 @@ data class Writer(
     val frame: Frame? = null,
     val anonymous: Boolean = false,
     val number: Int = 0,
-)
+) {
+    /** One an admin was shown who they are: to everyone else they are anonymous still, which their number says. */
+    val revealed: Boolean get() = !anonymous && number > 0
+
+    /** As everyone else sees them. */
+    fun toOthers(): Writer = if (revealed) nobody(number) else this
+}
+
+/** Someone anonymous, by their [number] in the thread. */
+fun nobody(number: Int) = Writer(display_name = if (number > 0) "匿名鼠 $number" else "匿名鼠", anonymous = true, number = number)
+
+/** Who an anonymous one is; with [who] an admin was told that. */
+@Serializable
+data class Alias(val number: Int, val user: Writer)
+
+fun Writer.reveal(who: Map<Int, Writer>): Writer = if (anonymous) who[number]?.copy(number = number) ?: this else this
 
 @Serializable
 data class BoardRef(val slug: String, val name: String, val color: String)
@@ -172,6 +187,12 @@ data class SummaryPoint(val text: String, val floors: List<Int> = emptyList())
 @Serializable
 data class Summary(val lead: String, val points: List<SummaryPoint> = emptyList(), val replies: Int = 0)
 
+/** What someone who may not change a thread themselves would have changed of it; null what is to stay. */
+@Serializable
+data class Suggestion(
+    val id: Int, val user: Writer, val title: String? = null, val board: BoardRef? = null, val tags: List<String>? = null, val reason: String? = null, val created_at: Long,
+)
+
 @Serializable
 data class ThreadDetail(
     val id: Int,
@@ -180,6 +201,9 @@ data class ThreadDetail(
     val title: String,
     val author: Writer,
     val tags: List<String> = emptyList(),
+    /** 1 in its board, 2 everywhere. */
+    val pinned: Int = 0,
+    val featured: Boolean = false,
     val locked: Boolean = false,
     val solved: Boolean = false,
     val bounty_until: Long? = null,
@@ -200,6 +224,8 @@ data class ThreadDetail(
     val notify_level: String = "normal",
     val can: List<String> = emptyList(),
     val summary: Summary? = null,
+    /** For its author and those who may decide on them. */
+    val suggestions: List<Suggestion> = emptyList(),
 )
 
 @Serializable
@@ -207,6 +233,19 @@ data class ReplyTo(val id: Int, val floor: Int, val author: Writer)
 
 @Serializable
 data class Boost(val id: Int, val user: Writer, val body: String)
+
+/** With everyone on it as an admin who asked is shown them, or as everyone else sees them. */
+fun Post.reveal(who: Map<Int, Writer>) = seen { it.reveal(who) }
+fun Post.toOthers() = seen(Writer::toOthers)
+private fun Post.seen(look: (Writer) -> Writer) = copy(author = look(author), reply_to = reply_to?.let { it.copy(author = look(it.author)) }, boosts = boosts.map { it.copy(user = look(it.user)) })
+
+/** A floor before it was changed for the [rev]th time, and by whom that was. */
+@Serializable
+data class Revision(val rev: Int, val title: String? = null, val body: String, val editor: Writer, val created_at: Long)
+
+/** Someone who reacted to a floor, and how. */
+@Serializable
+data class Reaction(val user: Writer, val emoji: String)
 
 @Serializable
 data class Post(
@@ -253,6 +292,8 @@ private val LATIN = Regex("[A-Za-z0-9]+")
 @Serializable
 data class FloorRef(val id: Int, val floor: Int)
 
+val Post.ref: FloorRef get() = FloorRef(id, floor)
+
 @Serializable
 data class ThreadRef(val id: Int, val title: String)
 
@@ -290,7 +331,12 @@ data class Me(
 )
 
 /** Whether they have what a level gives; moderators and up aren't held by levels. */
-fun Me.reaches(level: Int): Boolean = this.level >= level || role in setOf("moderator", "admin", "owner")
+fun Me.reaches(level: Int): Boolean = this.level >= level || isStaff
+
+/** What isn't said of each thing in its `can` goes by these. */
+val Me.isStaff: Boolean get() = role in STAFF
+val Me.isAdmin: Boolean get() = role in setOf("admin", "owner")
+val STAFF = setOf("moderator", "admin", "owner")
 
 @Serializable
 data class BadgeRef(val id: Int, val name: String, val tier: String)
@@ -362,6 +408,8 @@ data class User(
     val endorsed: Boolean? = null,
     val badges: List<BadgeRef> = emptyList(),
     val stats: UserStats = UserStats(),
+    /** For themselves and moderators. */
+    val restriction: Restriction? = null,
 )
 
 @Serializable

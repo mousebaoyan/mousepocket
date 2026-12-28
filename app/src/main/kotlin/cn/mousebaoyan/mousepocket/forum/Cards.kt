@@ -40,6 +40,7 @@ import cn.mousebaoyan.mousepocket.core.LotteryEntry
 import cn.mousebaoyan.mousepocket.core.Place
 import cn.mousebaoyan.mousepocket.core.Poll
 import cn.mousebaoyan.mousepocket.core.PollOption
+import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.core.moment
 import cn.mousebaoyan.mousepocket.core.timeLeft
 import cn.mousebaoyan.mousepocket.pocket
@@ -49,7 +50,6 @@ import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Ends
 import cn.mousebaoyan.mousepocket.ui.Heading
 import cn.mousebaoyan.mousepocket.ui.Icons
-import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
 import cn.mousebaoyan.mousepocket.ui.SchoolLogo
@@ -73,7 +73,7 @@ private fun ends(at: Long?, closed: Boolean, now: Long) = when {
 
 /** A vote: bars that can be tapped, and grow to what everyone chose once that may be seen. */
 @Composable
-fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canClose: Boolean, voting: Boolean, onVote: (List<Int>) -> Unit, onClose: () -> Unit) {
+fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canClose: Boolean, voting: Boolean, onVote: (List<Int>) -> Unit, onClose: () -> Unit, onVoters: ((PollOption) -> Unit)? = null) {
     val mine = poll.my_votes.orEmpty()
     var picked by remember(mine) { mutableStateOf(mine) }
     val closed = poll.closed || poll.closes_at?.let { it <= now } == true
@@ -83,7 +83,7 @@ fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canCl
     Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp).background(colors.bubble, RoundedCornerShape(18.dp)).padding(16.dp), Arrangement.spacedBy(9.dp)) {
         Ends {
             Words(
-                (if (poll.preset == "positioning") "保研定位" else if (poll.multiple) "多选" + (poll.max_choices?.let { "，最多 $it 项" } ?: "") else "单选") + if (poll.anonymous) "，匿名" else "",
+                (if (poll.preset == "positioning") "保研定位" else if (poll.multiple) "多选" + (poll.max_choices?.let { "，最多 $it 项" } ?: "") else "单选") + if (poll.anonymous) "，匿名投票" else "，实名投票",
                 style = Type.section,
             )
             Words("${poll.voter_count} 人已投票，${ends(poll.closes_at, closed, now)}", style = Type.tiny, color = colors.soft)
@@ -96,7 +96,7 @@ fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canCl
                     val total = poll.options.sumOf { it.votes ?: 0 }.coerceAtLeast(1)
                     for (option in poll.options) {
                         val on = option.id in picked
-                        Choice(option, if (option.votes == null) null else option.votes!! / total.toFloat(), on, open) {
+                        Choice(option, if (option.votes == null) null else option.votes!! / total.toFloat(), on, open, onVoters.takeIf { !poll.anonymous && (option.votes ?: 0) > 0 }) {
                             if (poll.multiple) picked = if (on) picked - option.id else (picked + option.id).takeLast(poll.max_choices ?: Int.MAX_VALUE)
                             else onVote(if (on) emptyList() else listOf(option.id))
                         }
@@ -118,7 +118,7 @@ fun PollCard(poll: Poll, now: Long, places: List<Place>, canVote: Boolean, canCl
 }
 
 @Composable
-private fun Choice(option: PollOption, share: Float?, on: Boolean, enabled: Boolean, onTap: () -> Unit) {
+private fun Choice(option: PollOption, share: Float?, on: Boolean, enabled: Boolean, onVoters: ((PollOption) -> Unit)?, onTap: () -> Unit) {
     val grown by animateFloatAsState(share ?: 0f, label = "share")
     val shape = RoundedCornerShape(14.dp)
     Box(
@@ -130,6 +130,7 @@ private fun Choice(option: PollOption, share: Float?, on: Boolean, enabled: Bool
             Words(option.label, Modifier.weight(1f), weight = if (on) FontWeight.SemiBold else null)
             if (on) Mark(Icons.Check, 18.dp, colors.teal, "我的选择")
             if (share != null) Words("${(share * 100).roundToInt()}%", style = Type.small, color = colors.soft)
+            if (onVoters != null) TextAction("${option.votes} 人", { onVoters(option) }, to = To.ON)
         }
     }
 }
@@ -222,10 +223,11 @@ fun LotteryCard(lottery: Lottery, now: Long, barred: String?, onEnter: (Boolean)
         if (lottery.drawn_at == null && !lottery.cancelled) {
             if (lottery.entry == "reply") Words("开奖前回复本帖即可参与" + if (lottery.min_level > 0) "，需要 L${lottery.min_level}" else "", style = Type.small, color = colors.soft)
             else if (barred != null) Words(barred, style = Type.small, color = colors.soft)
-            else Pill(
-                if (lottery.entered == true) "已参与，点击退出" else "参与抽奖",
-                { onEnter(lottery.entered != true) }, Modifier.fillMaxWidth(), if (lottery.entered == true) Look.TONAL else Look.FILLED, wide = true,
-            )
+            else if (lottery.entered == true) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Mark(Icons.Check, 18.dp, colors.teal)
+                Words("已参与", Modifier.weight(1f), color = colors.teal, weight = FontWeight.Medium)
+                TextAction("退出抽奖", { onEnter(false) }, color = colors.soft)
+            } else Pill("参与抽奖", { onEnter(true) }, Modifier.fillMaxWidth(), wide = true)
             if (onCancel != null) TextAction("取消抽奖", { cancelling = true }, color = colors.soft)
         }
     }
@@ -248,12 +250,17 @@ fun DrawSheet(threadId: Int, lottery: Lottery, onUser: (Int) -> Unit, onClose: (
             val all = entries
             if (all == null) item("loading") { if (pocket.signIn.signedIn) Unfetched(refresh) else Words("登录后可查看参与名单", style = Type.small, color = colors.soft) }
             items(all.orEmpty(), { it.user.id }) { (user, prize) ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onUser(user.id) }.padding(vertical = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-                    Avatar(user, 32.dp)
-                    Words(user.display_name, Modifier.weight(1f), lines = 1)
-                    prize?.let { lottery.prizes.getOrNull(it) }?.let { Words(it.name, style = Type.small, color = colors.clay, weight = FontWeight.Medium, lines = 1) }
-                }
+                PersonRow(user, prize?.let { lottery.prizes.getOrNull(it) }?.name) { onUser(user.id) }
             }
         }
     }
 }
+
+/** Someone, and what is [said] of them. */
+@Composable
+fun PersonRow(user: Writer, said: String?, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 7.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+        Avatar(user, 32.dp)
+        Words(user.display_name, Modifier.weight(1f), lines = 1)
+        said?.let { Words(it, style = Type.small, color = colors.clay, weight = FontWeight.Medium, lines = 1) }
+    }

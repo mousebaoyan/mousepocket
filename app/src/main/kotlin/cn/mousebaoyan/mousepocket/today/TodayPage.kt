@@ -75,6 +75,7 @@ import cn.mousebaoyan.mousepocket.core.beijingDay
 import cn.mousebaoyan.mousepocket.core.currentCohort
 import cn.mousebaoyan.mousepocket.core.daysAway
 import cn.mousebaoyan.mousepocket.core.exact
+import cn.mousebaoyan.mousepocket.core.isStaff
 import cn.mousebaoyan.mousepocket.core.newest
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.core.quote
@@ -95,6 +96,7 @@ import cn.mousebaoyan.mousepocket.forum.TopicRow
 import cn.mousebaoyan.mousepocket.forum.bodyOf
 import cn.mousebaoyan.mousepocket.forum.unreadCount
 import cn.mousebaoyan.mousepocket.forum.words
+import cn.mousebaoyan.mousepocket.manage.DutiesCard
 import cn.mousebaoyan.mousepocket.plan.SettleCard
 import cn.mousebaoyan.mousepocket.plan.WantButton
 import cn.mousebaoyan.mousepocket.plan.applied
@@ -176,6 +178,7 @@ fun TodayPage() {
     val plan by pocket.plans.plan.collectAsStateWithLifecycle()
     val entries by pocket.messages.entries.collectAsStateWithLifecycle()
     val unread by pocket.messages.unread.collectAsStateWithLifecycle()
+    val me by pocket.account.me.collectAsStateWithLifecycle()
     val lately by rememberKept(Keys.lately)
     val asked by rememberKept(Keys.threads(UNANSWERED))
     val goOn by rememberKept(Keys.threads(UNREAD))
@@ -210,6 +213,7 @@ fun TodayPage() {
             { pocket.messages.refreshClock() },
             { pocket.plans.refresh() },
             { pocket.schools.refreshFollows() },
+            { if (pocket.account.me.value?.isStaff == true) pocket.moderation.refresh() },
         )
         if (pocket.account.signedIn()) together(*anyone, *mine) else together(*anyone)
     }
@@ -251,6 +255,7 @@ fun TodayPage() {
                     TodayBlock.TODO -> {
                         todo(agenda, now, today, onOpen = { pocket.used(block); navigator.open(Screen.Program(it)) })
                         if (waiting.isNotEmpty()) item("waiting") { SettleCard(waiting) }
+                        if (me?.isStaff == true) item("duties") { DutiesCard { pocket.used(block); navigator.open(Screen.Duties) } }
                         if (calls.isNotEmpty()) item("calls") {
                             Card(title = "与我相关", action = "全部消息", onAction = { navigator.open(Screen.Inbox) }) {
                                 for (entry in calls.take(3)) key(entry.key) {

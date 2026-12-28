@@ -2,12 +2,14 @@ package cn.mousebaoyan.mousepocket.data
 
 import cn.mousebaoyan.mousepocket.core.About
 import cn.mousebaoyan.mousepocket.core.Badge
+import cn.mousebaoyan.mousepocket.core.Between
 import cn.mousebaoyan.mousepocket.core.Board
 import cn.mousebaoyan.mousepocket.core.ClockMe
 import cn.mousebaoyan.mousepocket.core.ClockMessage
 import cn.mousebaoyan.mousepocket.core.CollegePage
 import cn.mousebaoyan.mousepocket.core.Draft
 import cn.mousebaoyan.mousepocket.core.DraftBrief
+import cn.mousebaoyan.mousepocket.core.Duties
 import cn.mousebaoyan.mousepocket.core.EmailSettings
 import cn.mousebaoyan.mousepocket.core.Expected
 import cn.mousebaoyan.mousepocket.core.ExtraAlarm
@@ -26,7 +28,6 @@ import cn.mousebaoyan.mousepocket.core.ProgramVersion
 import cn.mousebaoyan.mousepocket.core.Recording
 import cn.mousebaoyan.mousepocket.core.School
 import cn.mousebaoyan.mousepocket.core.Story
-import cn.mousebaoyan.mousepocket.core.Between
 import cn.mousebaoyan.mousepocket.core.Subscriptions
 import cn.mousebaoyan.mousepocket.core.Tag
 import cn.mousebaoyan.mousepocket.core.Thread
@@ -40,16 +41,20 @@ import kotlinx.serialization.json.JsonObject
 const val FREQUENT = "frequent"
 
 /** Threads that have all of the [tags], of which none has more than [MOST_TAGS]. */
+@Serializable
 data class ThreadQuery(val view: String = "latest", val board: String? = null, val tags: List<String> = emptyList(), val within: Between = Between.ALL) {
     // No tag has a line break in it.
     internal val name: String get() = listOfNotNull(view, board.orEmpty(), tags.joinToString("\n"), within.since, within.until).joinToString(":")
+
+    /** Whether one that is among them stays, as it is [now]. */
+    fun keeps(was: Thread, now: Thread): Boolean = (board != was.board.slug || board == now.board.slug) && (was.tags - now.tags.toSet()).none(tags::contains)
 }
 
 const val MOST_TAGS = 5
 
-/** Several pages in a row; [next] fetches the one after. */
+/** Several pages in a row of what was asked for; [next] fetches the one after. */
 @Serializable
-data class ThreadList(val items: List<Thread>, val next: String?)
+data class ThreadList(val items: List<Thread>, val next: String?, val of: ThreadQuery = ThreadQuery())
 
 /** Reminders someone turned off, by [cn.mousebaoyan.mousepocket.core.Alarm.key], and those they added. */
 @Serializable
@@ -85,6 +90,8 @@ object Keys {
     fun story(path: String) = key<Story>("read:$path", mine = false)
     fun tool(path: String) = key<Tool>("read:$path", mine = false)
     fun recording(path: String) = key<Recording>("read:$path", mine = false)
+    /** What the names of those of all cohorts start with. */
+    val allPrograms = key<List<Program>>("programs:", mine = false)
     fun programs(cohort: Int) = key<List<Program>>("programs:$cohort", mine = false)
     fun expected(cohort: Int) = key<List<Expected>>("expected:$cohort", mine = false)
     fun expectedAt(cohort: Int, school: Int) = key<List<Expected>>("expected:$cohort:$school", mine = false)
@@ -101,6 +108,8 @@ object Keys {
     /** The last page of them by when they were begun. */
     val lately = key<List<Thread>>("lately")
     fun thread(id: Int) = key<ThreadDetail>("thread:$id")
+    /** What the names of all parts of its floors start with. */
+    fun allPosts(id: Int) = key<List<Post>>("posts:$id:")
     fun posts(id: Int, part: Int = 0) = key<List<Post>>("posts:$id:$part")
     fun user(id: Int) = key<User>("user:$id")
     fun about(id: Int) = key<About>("about:$id")
@@ -110,6 +119,9 @@ object Keys {
     val attempt = key<Attempt>("attempt")
     /** Only here, as the forum has no drafts of these. */
     fun edit(postId: Int) = key<Edit>("edit:$postId")
+
+    /** What waits for those who look after the sites. */
+    val duties = key<Duties>("duties")
 
     val plan = key<List<Planned>>("plan")
     /** What someone went off to apply to, to be asked how it went when they come back. */

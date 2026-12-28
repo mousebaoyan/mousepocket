@@ -1,5 +1,7 @@
 package cn.mousebaoyan.mousepocket.core
 
+import cn.mousebaoyan.mousepocket.forum.MergedInto
+import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -12,7 +14,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.io.File
 
 // What the app needs of the sites, written to contract/ for them to check their own API documents
 // against (docs/design.md §9): phones that don't update go on asking for these.
@@ -131,7 +132,13 @@ private val FORUM = listOf(
     threadOf("poll", "poll" to json("preset" to "positioning", "rows" to listOf("string"))),
     threadOf("lottery", "lottery" to json("prizes" to PRIZES, "entry" to "button|reply", "min_level" to "0..5", "draws_at" to "integer")),
     get<ThreadDetail>("/threads/{}"),
-    ask<ThreadDetail>("PATCH", "/threads/{}", "title" to "string", "tags" to listOf("string")),
+    ask<ThreadDetail>("PATCH", "/threads/{}", "title?" to "string", "tags?" to listOf("string")),
+    ask<ThreadDetail>("PATCH", "/threads/{}", "board?" to "string", "pinned?" to "0..2", "featured?" to "boolean", "locked?" to "boolean", "status?" to "visible|hidden", "reason?" to "string"),
+    tell("POST", "/threads/{}/suggestions", "title?" to "string", "board?" to "string", "tags?" to listOf("string"), "reason?" to "string"),
+    tell("PATCH", "/suggestions/{}", "status" to "accepted|rejected"),
+    ask<MergedInto>("POST", "/threads/{}/merge", "into" to "integer", "title" to "string", "board" to "string", "tags" to listOf("string"), "kind" to "discussion|question"),
+    get<Items<Alias>>("/threads/{}/aliases"),
+    get<Items<Writer>>("/threads/{}/poll/options/{}/voters"),
     tell("DELETE", "/threads/{}"),
     get<Items<Post>>("/threads/{}/posts", "after" to "integer", "limit" to "500"),
     ask<Post>("POST", "/threads/{}/posts", "content" to MARKDOWN, "reply_to_id?" to "integer", "anonymous?" to "boolean"),
@@ -151,12 +158,17 @@ private val FORUM = listOf(
     ask<ThreadDetail>("DELETE", "/threads/{}/answers/{}"),
     get<Source>("/posts/{}", "body" to "markdown"),
     ask<Post>("PATCH", "/posts/{}", "content" to MARKDOWN),
+    ask<Post>("PATCH", "/posts/{}", "status" to "visible|hidden", "reason?" to "string"),
+    get<Items<Revision>>("/posts/{}/revisions"),
+    get<Items<Reaction>>("/posts/{}/reactions"),
     tell("DELETE", "/posts/{}"),
     tell("PUT", "/posts/{}/reaction", "emoji" to REACTIONS.keys.joinToString("|")),
     tell("DELETE", "/posts/{}/reaction"),
     tell("PUT", "/posts/{}/boost", "body" to "string"),
     tell("DELETE", "/posts/{}/boost"),
     tell("POST", "/posts/{}/report", "reason" to "string"),
+    tell("POST", "/boosts/{}/report", "reason" to "string"),
+    tell("DELETE", "/boosts/{}"),
     tell("PUT", "/posts/{}/archive-flag"),
     tell("DELETE", "/posts/{}/archive-flag"),
     ask<Rendered>("POST", "/preview", "markdown" to "string"),
@@ -180,6 +192,17 @@ private val FORUM = listOf(
     tell("DELETE", "/users/{}/follow"),
     tell("PUT", "/users/{}/endorsement"),
     tell("DELETE", "/users/{}/endorsement"),
+    tell("PUT", "/users/{}/restriction", "type" to "mute|ban", "until" to "integer|null", "reason" to "string"),
+    tell("DELETE", "/users/{}/restriction"),
+    tell("PATCH", "/users/{}", "role" to "user|moderator|admin|null"),
+    tell("PUT", "/users/{}/level", "level" to "0..5", "locked" to "boolean"),
+    tell("DELETE", "/users/{}/customization/{}", "reason" to "string"),
+    get<Page<Report>>("/admin/reports", "cursor?" to "integer"),
+    tell("PATCH", "/admin/reports/{}", "status" to "resolved|dismissed"),
+    get<Page<Held>>("/admin/content", "cursor?" to "integer"),
+    get<Page<Suggested>>("/admin/suggestions", "cursor?" to "integer"),
+    get<Page<Flagged>>("/admin/archive-flags"),
+    tell("DELETE", "/admin/archive-flags/{}"),
 )
 
 private val CLOCK = listOf(
@@ -222,6 +245,15 @@ private val CLOCK = listOf(
     tell("PUT", "/programs/{}/subscription"),
     tell("DELETE", "/programs/{}/subscription"),
     tell("POST", "/programs/{}/feedback", "kind" to "problem", "field" to "string|null", "reason" to "string", "basis" to "string|null"),
+    get<Findings>(
+        "/review-items",
+        "reason?" to "unparsed_date|no_deadline|conflicts_edit|implausible|evidence_not_found|evidence_in_picture|low_confidence|unknown_program|unknown_college|implausible_cohort|possible_duplicate",
+        "page?" to "integer", "per_page" to "100",
+    ),
+    tell("POST", "/review-items/{}/accept", "program_id?" to "integer"),
+    tell("POST", "/review-items/{}/reject"),
+    tell("POST", "/programs/{}/verify"),
+    tell("DELETE", "/programs/{}", "reason" to "string"),
     get<Snapshot>("/snapshots/{}"),
     Call("GET", "/snapshots/{}/attachments/{}"),
 )

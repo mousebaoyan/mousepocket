@@ -71,6 +71,7 @@ import cn.mousebaoyan.mousepocket.data.AlarmChoices
 import cn.mousebaoyan.mousepocket.data.Keys
 import cn.mousebaoyan.mousepocket.data.ThreadQuery
 import cn.mousebaoyan.mousepocket.forum.TopicRow
+import cn.mousebaoyan.mousepocket.manage.ProgramSheet
 import cn.mousebaoyan.mousepocket.plan.StageSheet
 import cn.mousebaoyan.mousepocket.plan.goApply
 import cn.mousebaoyan.mousepocket.plan.want
@@ -144,6 +145,8 @@ fun ProgramPage(screen: Screen.Program) {
     var ringing by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(emptyList<Moment>()) }
     var more by remember { mutableStateOf(false) }
+    var managing by remember { mutableStateOf(false) }
+    val can = rememberKept(Keys.clockMe).value?.value?.can
     val program = kept?.value
     // What a list had of it is there at once; the rest comes with the details.
     val choices by pocket.choices.flow.collectAsStateWithLifecycle()
@@ -237,9 +240,11 @@ fun ProgramPage(screen: Screen.Program) {
     if (staging && planned != null) StageSheet(planned) { staging = false }
     if (ringing && planned != null) AlarmSheet(planned) { ringing = false }
     if (about.isNotEmpty() && planned != null) MomentSheet(planned, about) { about = emptyList() }
+    if (managing && can != null) ProgramSheet(id, can) { managing = false }
     if (more && program != null) Sheet({ more = false }) {
         SheetItem("在浏览器中查看原文", { more = false; context.leaveFor(program.notice.url) }, Icons.Out)
         SheetItem("反馈信息有误", { more = false; signIn.then { reporting = true } }, Icons.Flag)
+        if (can?.edit == true) SheetItem("管理", { more = false; managing = true }, Icons.Shield)
         SheetItem("分享", {
             more = false
             context.share("${program.school.name} ${program.college.name} ${KINDS[program.kind].orEmpty()}\n${BuildConfig.CLOCK}/programs/$id")
@@ -311,7 +316,7 @@ private fun Times(planned: Planned, program: ProgramDetail, now: Long, year: Int
                     }
                     Words(window.text(year), style = Type.small, color = colors.soft)
                 }
-                if (ahead.isNotEmpty()) Tap(Icons.Bell, if (set) "$label，提醒已设置" else "设置${label}提醒", { onRemind(ahead) }, color = if (set) colors.teal else colors.soft.copy(alpha = 0.6f), size = 19.dp)
+                if (ahead.isNotEmpty()) Tap(if (set) Icons.BellFilled else Icons.Bell, if (set) "$label，提醒已设置" else "设置${label}提醒", { onRemind(ahead) }, color = if (set) colors.teal else colors.soft.copy(alpha = 0.6f), size = 19.dp)
             }
         }
     } }
@@ -342,7 +347,7 @@ private fun Materials(id: Int, field: ProgramField, versions: List<ProgramVersio
 }
 
 /** Its items as people say them. */
-private val ProgramField.said: List<String>
+val ProgramField.said: List<String>
     get() = when (field) {
         "degrees" -> listOf(texts.joinToString("、") { DEGREES[it] ?: it })
         "event:mode" -> texts.map { MODES[it] ?: it }

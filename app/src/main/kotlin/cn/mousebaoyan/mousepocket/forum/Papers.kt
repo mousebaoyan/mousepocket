@@ -25,7 +25,6 @@ import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.isEmpty
 import cn.mousebaoyan.mousepocket.core.toSave
-import cn.mousebaoyan.mousepocket.core.together
 import cn.mousebaoyan.mousepocket.core.with
 import cn.mousebaoyan.mousepocket.data.Edit
 import cn.mousebaoyan.mousepocket.data.Keys
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -146,6 +144,16 @@ class Papers(private val pocket: Pocket) {
         }
     }
 
+    /** A thread went into another, and what was being written in it goes along; should that fail, it does as the old one is opened next. */
+    suspend fun move(from: Int, into: Int) {
+        try {
+            pocket.drafts.move(from, into)
+            draft(from)?.end()
+        } catch (_: IOException) {
+        } catch (_: ApiException) {
+        }
+    }
+
     /** Whoever wrote on them leaves. */
     fun clear() {
         all.values.forEach(Paper<*>::end)
@@ -207,7 +215,8 @@ abstract class DraftPaper(pocket: Pocket, protected val threadId: Int?) : Paper<
 
 class ReplyPaper(pocket: Pocket, threadId: Int) : DraftPaper(pocket, threadId) {
     var to by mutableStateOf<DraftReplyTo?>(null)
-    var anonymous by mutableStateOf(false)
+    /** Where that is theirs to say, nobody is named who doesn't ask to be, as on the forum's own page. */
+    var anonymous by mutableStateOf(true)
 
     override fun now() = Draft(threadId, body = composer.markdown(), author_anonymous = anonymous, reply_to = to)
 
@@ -215,7 +224,7 @@ class ReplyPaper(pocket: Pocket, threadId: Int) : DraftPaper(pocket, threadId) {
 
     override fun show(draft: Draft?) {
         composer.show(draft?.body.orEmpty())
-        anonymous = draft?.author_anonymous == true
+        anonymous = draft?.author_anonymous != false
         to = draft?.reply_to
     }
 
@@ -240,7 +249,7 @@ class ReplyPaper(pocket: Pocket, threadId: Int) : DraftPaper(pocket, threadId) {
     /** One that was turned down goes before what is on it now, with the floor it was [to]. */
     fun putBack(reply: Write, to: DraftReplyTo?) {
         composer.show(listOf(reply.markdown(), composer.markdown()).filter { it.isNotEmpty() }.joinToString("\n\n"))
-        reply.body!!.jsonObject["anonymous"]?.let { anonymous = it.jsonPrimitive.boolean }
+        reply.anonymous?.let { anonymous = it }
         this.to = to
     }
 }
@@ -303,7 +312,8 @@ class NewPaper(pocket: Pocket) : DraftPaper(pocket, null) {
                 if (pages > 0) became = thread else pocket.published(thread)
                 pocket.asking.value = Kind.REPLY
                 // A question has cost a coin.
-                pocket.scope.launch { together({ pocket.account.refresh() }, { pocket.threads.published(thread) }) }
+                pocket.scope.launch { pocket.account.refresh() }
+                pocket.threads.listAnew(thread.board.slug)
             } catch (_: IOException) {
                 pocket.say("网络未连接，内容已保存为草稿")
             } catch (_: Drafts.Changed) {

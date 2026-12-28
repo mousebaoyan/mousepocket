@@ -29,6 +29,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -291,16 +294,38 @@ class DraftsTest {
         drafts.move(5, 6)
         assertEquals("abc", drafts.here(6)?.body)
         assertNull(drafts.here(5))
+        // Also while the other is being asked for.
+        drafts.onLook = { if (it == 7) drafts.keep(6, Draft(6, body = "abcd")) }
+        drafts.move(6, 7)
+        assertEquals("abcd", drafts.here(7)?.body)
     }
 
     @Test
     fun `written in both threads before they were one, both go on`() = test {
-        there["5"] = Draft(5, body = "in the one", updated_at = 1)
-        there["6"] = Draft(6, body = "in the other", updated_at = 1)
+        both(5, Draft(5, body = "in the one"))
+        both(6, Draft(6, body = "in the other"))
+        // The forum keeps only that of the thread that stays.
+        there.remove("5")
         drafts.move(5, 6)
         stay.quiet()
         assertEquals("in the other\n\nin the one", there["6"]?.body)
-        assertNull(there["5"])
+        assertEquals("in the other\n\nin the one", drafts.here(6)?.body)
+        assertNull(drafts.here(5))
+    }
+
+    @Test
+    fun `that the forum has it no more, as is heard while it moves, doesn't end it`() = test {
+        both(5, Draft(5, body = "in the one"))
+        there.remove("5")
+        val held = CountDownLatch(1)
+        instead = { if (it == "GET /me/drafts/5") held.await(); false to null }
+        val asked = always.launch { drafts.look(5) }
+        while ("GET /me/drafts/5" !in forum.heard) delay(5)
+        val moved = always.launch { drafts.move(5, 6) }
+        while (drafts.here(5)?.updated_at != 0L) delay(5)
+        held.countDown()
+        joinAll(asked, moved)
+        assertEquals("in the one", drafts.here(6)?.body)
     }
 
     @Test
@@ -310,6 +335,11 @@ class DraftsTest {
         offline { drafts.keep(5, Draft(5, body = "rk3/60，有国奖")) }
         drafts.move(5, 6)
         assertEquals("rk3/60，有国奖", drafts.here(6)?.body)
+        // Nothing was: it is there once all the same.
+        stay.quiet()
+        there["7"] = there.remove("6")!!.copy(thread_id = 7)
+        drafts.move(6, 7)
+        assertEquals("rk3/60，有国奖", drafts.here(7)?.body)
     }
 
     @Test

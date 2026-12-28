@@ -42,6 +42,10 @@ sealed interface Screen {
      * known, to be there at once; [pass] the end of a link the bot sent, which opens it to someone signed out.
      */
     @Serializable data class Thread(val id: Int, val floor: Int? = null, val reply: Boolean = false, val title: String = "", val floors: Int = 0, val pass: String? = null) : Screen
+    /** To put a thread, by its [title], and another into one. */
+    @Serializable data class Merge(val id: Int, val title: String) : Screen
+    /** What waits for those who look after the sites. */
+    @Serializable data object Duties : Screen
     /** [cohort] is the one that was being looked at, where that isn't one's own. */
     @Serializable data class School(val name: String, val cohort: Int? = null) : Screen
     @Serializable data class College(val id: Int, val cohort: Int? = null) : Screen
@@ -105,6 +109,8 @@ val Screen.kind: String get() = when (this) {
     Screen.Schools -> "schools"
     Screen.Me -> "me"
     is Screen.Thread -> "thread"
+    is Screen.Merge -> "merge"
+    Screen.Duties -> "duties"
     is Screen.School -> "school"
     is Screen.College -> "college"
     is Screen.Program -> "program"
@@ -182,6 +188,9 @@ class Navigator(
             pages.withIndex().find { (i, it) -> i != at && it.page == screen.page }?.let { pages.removeAt(it.index) }
         }
     }
+
+    /** What [left] shows is gone. */
+    fun close(left: Screen) = stacks.values.forEach { pages -> pages.removeAll { it.page == left.page } }
 
     /** What was being written is a thread now, which takes the place of its page and of its preview; false where those were left meanwhile. */
     fun published(thread: Screen.Thread): Boolean {

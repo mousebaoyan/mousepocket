@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.InputTransformation
@@ -29,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -111,7 +110,10 @@ fun WritePage(screen: Screen.Write) {
     var tagging by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val text = remember { FocusRequester() }
     val focused = LocalFocusManager.current
+    var titled by remember { mutableStateOf(true) }
+    val place = rememberKeyboardPlace(onText = { if (titled) text.requestFocus() }) { (if (titled) focus else text).requestFocus() }
 
     // What this was opened with is put on it once. There is only one for what is new: with something half written on it, that is asked.
     var begun by rememberSaveable { mutableStateOf(screen.blank) }
@@ -196,7 +198,7 @@ fun WritePage(screen: Screen.Write) {
         }
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(WRITINGS.toMap()[kind].orEmpty()) {
             // Apart from what goes on, not to be hit in its place; and only with something there to give up.
             if (!paper.going && !paper.isBlank) TextAction("放弃", { dropping = true }, Modifier.padding(end = 26.dp), colors.soft)
@@ -208,10 +210,11 @@ fun WritePage(screen: Screen.Write) {
                 navigator.open(Screen.Preview(board!!.let { BoardRef(it.slug, it.name, it.color) }, shown))
             }, Modifier.padding(end = EDGE - 4.dp), enabled = !paper.going)
         }
-        Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
+        val cramped = isCramped()
+        if (!cramped) Still(paper.going || !begun) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { for ((key, label) in WRITINGS) Chip(label, key == kind, { turnInto(key) }) } }
         Still(paper.going || !begun, Modifier.weight(1f)) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
             Field(
-                title, if (kind == "positioning") "标题（非必填）" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus),
+                title, if (kind == "positioning") "标题（非必填）" else if (kind == "question") "标题，请写明问题" else "标题", Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) titled = true },
                 Type.page.copy(fontSize = 20.sp), lines = 3, filled = false, only = InputTransformation.maxLengthTrim(80),
             )
             AnimatedVisibility(similar.isNotEmpty() && kind == "question") {
@@ -235,22 +238,30 @@ fun WritePage(screen: Screen.Write) {
             if (kind in listOf("poll", "lottery", "positioning")) Rule(Modifier.padding(top = 16.dp))
             Field(
                 composer.text, if (kind == "question") "补充背景信息，便于他人回答（非必填）" else if (kind == "positioning") "补充说明（非必填）" else "正文",
-                Modifier.fillMaxWidth().padding(vertical = 12.dp).takesPictures(composer), lines = Int.MAX_VALUE, filled = false, minHeight = 120.dp,
+                Modifier.fillMaxWidth().padding(vertical = 12.dp).focusRequester(text).onFocusChanged { if (it.isFocused) titled = false }.takesPictures(composer),
+                lines = Int.MAX_VALUE, filled = false, minHeight = 120.dp, only = GoesOn,
             )
             Mentions(composer)
             Pictures(composer)
         } }
         // What goes with it, above the keyboard where a thumb is.
-        Still(paper.going || !begun) { Column(Modifier.navigationBarsPadding()) {
-            if (barred != null) Words(barred, Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.small, colors.red)
-            else if (kind == "question") Words("消耗 1 鼠币，余额 $coins", Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.tiny, colors.soft)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-                Chip(board?.name ?: "选择版块", false, { boarding = true }, icon = Icons.Down)
-                // Who wins is told to all, so nobody in a lottery is anonymous.
-                if (kind != "lottery") Chip("匿名", draft.author_anonymous || draft.anonymous_replies, { masks = true }, icon = Icons.EyeOff)
-                TagChips(shown, { tag -> if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag }) { tagging = true }
+        Still(paper.going || !begun) { Column {
+            if (!cramped) {
+                if (barred != null) Words(barred, Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.small, colors.red)
+                else if (kind == "question") Words("消耗 1 鼠币，余额 $coins", Modifier.padding(horizontal = EDGE).padding(bottom = 4.dp), Type.tiny, colors.soft)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+                    Chip(board?.name ?: "选择版块", false, { boarding = true }, icon = Icons.Down)
+                    // Who wins is told to all, so nobody in a lottery is anonymous.
+                    if (kind != "lottery") Chip(
+                        if (draft.author_anonymous && draft.anonymous_replies) "全部匿名" else if (draft.author_anonymous) "匿名发布" else if (draft.anonymous_replies) "回复匿名" else "不匿名",
+                        draft.author_anonymous || draft.anonymous_replies, { masks = true }, icon = Icons.Down,
+                    )
+                    TagChips(shown, { tag -> if (tag in draft.tags) draft = draft.copy(tags = draft.tags - tag); paper.let += tag }) { tagging = true }
+                }
+                Rule()
+                Tools(composer, place, roomy = true)
             }
-            FormatBar(composer)
+            KeyboardRoom(place, composer, into = if (titled) title else composer.text)
         } }
     }
     if (asking) Ask(

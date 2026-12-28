@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.mousebaoyan.mousepocket.core.Block
+import cn.mousebaoyan.mousepocket.core.Boost
 import cn.mousebaoyan.mousepocket.core.Post
 import cn.mousebaoyan.mousepocket.core.REACTIONS
 import cn.mousebaoyan.mousepocket.core.Style
@@ -79,6 +81,8 @@ import kotlinx.coroutines.delay
 /** What can be done to a floor, by the page it is on. */
 @Stable
 interface FloorActions {
+    /** As whom someone's short remarks here are seen; null signed out. */
+    val self: Writer?
     fun react(post: Post, emoji: String)
     fun menu(floor: Floor)
     fun reply(post: Post)
@@ -86,6 +90,7 @@ interface FloorActions {
     fun conversation(post: Post)
     fun card(writer: Writer)
     fun accept(post: Post)
+    fun remark(post: Post, boost: Boost)
 }
 
 /** Who wrote a floor, towards the thread and whoever reads it, who may have asked. */
@@ -122,6 +127,15 @@ private fun Stamp(text: String, strong: Boolean = false) {
     )
 }
 
+/** What is said of who wrote something beside their name. Only they see of an anonymous floor that it is theirs, and only an admin who asked whose another is. */
+@Composable
+private fun Stamps(writer: Writer, standing: Standing) {
+    if (standing.asker) Stamp("楼主", strong = true)
+    if (writer.anonymous && standing.mine) Stamp("我")
+    if (writer.revealed) Stamp("匿名")
+    roleName(writer)?.let { Stamp(it) }
+}
+
 fun roleName(writer: Writer): String? = when (writer.role) {
     "moderator" -> "版主"
     "admin" -> "管理员"
@@ -130,7 +144,7 @@ fun roleName(writer: Writer): String? = when (writer.role) {
     else -> null
 }
 
-/** What someone answered, in a bubble as in a chat, one's own on the right. Tapped, it says to the minute when. */
+/** What someone answered, in a bubble as in a chat. Tapped, it says to the minute when. */
 @Composable
 fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActions, modifier: Modifier = Modifier) {
     val post = floor.post
@@ -142,31 +156,27 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
     }
     Slidable(Slide("回复", Icons.Reply) { actions.reply(post) }, modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = if (standing.mine) EDGE + FACE else EDGE, end = EDGE, top = if (floor.follows) 4.dp else 12.dp),
-            Arrangement.spacedBy(9.dp, if (standing.mine) Alignment.End else Alignment.Start),
+            Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = if (floor.follows) 4.dp else 12.dp),
+            Arrangement.spacedBy(9.dp),
         ) {
-            if (!standing.mine) {
-                if (floor.follows) Spacer(Modifier.width(FACE))
-                else Avatar(post.author, FACE, Modifier.clip(CircleShape).clickable(onClickLabel = "资料卡") { actions.card(post.author) }, seed = post.thread_id)
-            }
-            Column(Modifier.widthIn(max = if (floor.wide) 620.dp else 300.dp).weight(1f, fill = false), horizontalAlignment = if (standing.mine) Alignment.End else Alignment.Start) {
+            if (floor.follows) Spacer(Modifier.width(FACE))
+            else Avatar(post.author, FACE, Modifier.clip(CircleShape).clickable(onClickLabel = "资料卡") { actions.card(post.author) }, seed = post.thread_id)
+            Column(Modifier.widthIn(max = if (floor.wide) 620.dp else 300.dp).weight(1f, fill = false)) {
                 if (!floor.follows || exact) Row(Modifier.padding(bottom = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-                    if (!standing.mine && !floor.follows) {
+                    if (!floor.follows) {
                         Words(post.author.display_name, Modifier.weight(1f, fill = false), Type.tiny, colors.soft, lines = 1)
-                        if (standing.asker) Stamp("楼主", strong = true)
-                        roleName(post.author)?.let { Stamp(it) }
+                        Stamps(post.author, standing)
                     }
                     val at = if (exact) moment(post.created_at, now()) else if (floor.timed) ago(post.created_at, now()) else null
                     Words(listOfNotNull("${post.floor} 楼", at).joinToString("  "), style = Type.tiny.copy(fontSize = 11.sp), color = colors.soft.copy(alpha = 0.75f), lines = 1)
                 }
-                val first = if (floor.follows) 16.dp else 5.dp
-                val shape = if (standing.mine) RoundedCornerShape(16.dp, first, 16.dp, 16.dp) else RoundedCornerShape(first, 16.dp, 16.dp, 16.dp)
+                val shape = RoundedCornerShape(if (floor.follows) 16.dp else 5.dp, 16.dp, 16.dp, 16.dp)
                 // Pictures alone need nothing around them.
                 val bare = !floor.quotes && floor.blocks.all { it is Block.Image }
-                val back by animateColorAsState(if (lit) colors.clayWash else if (bare) colors.paper else if (standing.mine) colors.tealWash else colors.bubble, label = "lit")
+                val back by animateColorAsState(if (lit) colors.clayWash else if (bare) colors.paper else colors.bubble, label = "lit")
                 CompositionLocalProvider(LocalInset provides colors.paper, LocalHold provides { actions.menu(floor) }) {
                     Column(
-                        Modifier.clip(shape).background(back)
+                        Modifier.faded(post).clip(shape).background(back)
                             .combinedClickable(onDoubleClick = like, onLongClick = { actions.menu(floor) }, onLongClickLabel = "更多") { exact = !exact }
                             .spokenAs(floor, standing, actions, like)
                             .then(if (bare) Modifier else Modifier.padding(horizontal = 13.dp, vertical = if (floor.wide) 11.dp else 8.dp)),
@@ -183,6 +193,9 @@ fun ChatFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorActi
 }
 
 private val FACE = 34.dp
+
+/** What only its author and moderators see is paler. */
+private fun Modifier.faded(post: Post) = if (post.status == "visible") this else alpha(0.55f)
 
 /** Whom it answers and what they said; the arrow shows the whole of what those two said. */
 @Composable
@@ -219,32 +232,42 @@ private fun Under(floor: Floor, actions: FloorActions, modifier: Modifier = Modi
             Small("${REACTIONS[key]} $count", if (mine) colors.clay else colors.soft, if (mine) colors.sun else colors.line, Role.Checkbox) { actions.react(post, key) }
         }
         if (floor.answers > 0) Small("${floor.answers} 条回复", colors.teal, colors.line, Role.Button, "查看对话") { actions.conversation(post) }
-        val mine = post.my_boost
-        val others = post.boosts.filter { mine == null || it.body != mine }
-        for (boost in others) Remark(boost.user, boost.body)
-        if (mine != null) Remark(null, mine)
+        val self = actions.self
+        val mine = if (self == null) null else post.my_boost?.let { body ->
+            // One's number in the thread may not be known here yet: then it is the latest that says so.
+            post.boosts.findLast { it.body == body && (same(it.user, self) || self.anonymous && self.number == 0 && it.user.anonymous) } ?: Boost(0, self, body)
+        }
+        for (boost in post.boosts) if (boost != mine) Remark(boost, false) { actions.remark(post, boost) }
+        mine?.let { Remark(it, true) { actions.menu(floor) } }
         val more = post.boost_count - post.boosts.size
         if (more > 0) Words("还有 $more 条短评", Modifier.padding(2.dp), Type.tiny, colors.soft)
     }
 }
 
-/** Names here are often longer than what was said, so a face stands for them; null is oneself. */
+/** Names here are often longer than what was said, so a face stands for them. */
 @Composable
-private fun Remark(who: Writer?, text: String) {
+private fun Remark(boost: Boost, mine: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.clip(CircleShape).background(colors.paper).border(1.dp, if (who == null) colors.sun else colors.line, CircleShape)
-            .padding(start = if (who == null) 9.dp else 3.dp, end = 9.dp, top = 2.dp, bottom = 2.dp).said("${who?.display_name ?: "我"}：$text"),
+        Modifier.clip(CircleShape).background(colors.paper).border(1.dp, if (mine) colors.sun else colors.line, CircleShape).clickable(role = Role.Button, onClickLabel = "更多", onClick = onClick)
+            .padding(start = 3.dp, end = 9.dp, top = 2.dp, bottom = 2.dp).said("${if (mine) "我" else boost.user.display_name}的短评：${boost.body}"),
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
     ) {
-        who?.let { Avatar(it, 17.dp) }
-        Words(text, style = Type.tiny, color = if (who == null) colors.clay else colors.soft, lines = 1)
+        Avatar(boost.user, 17.dp)
+        Words(boost.body, style = Type.tiny, color = if (mine) colors.clay else colors.soft, lines = 1)
     }
+}
+
+/** What keeps others from seeing something, for its author and moderators. */
+fun heldBack(status: String): String? = when (status) {
+    "pending" -> "待审核，通过后他人可见"
+    "hidden" -> "已隐藏，仅作者和版主可见"
+    else -> null
 }
 
 /** Whether it answered the question, or could. */
 @Composable
 private fun Said(post: Post, standing: Standing, actions: FloorActions) {
-    if (post.status == "pending") Words("待审核，通过后他人可见", style = Type.tiny, color = colors.clay)
+    heldBack(post.status)?.let { Words(it, style = Type.tiny, color = colors.clay) }
     if (post.accepted) {
         Row(Modifier.padding(vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Mark(Icons.Check, 15.dp, colors.teal)
@@ -266,17 +289,18 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
             .padding(top = 12.dp),
     ) {
         val at = moment(post.created_at, now()) + if (post.edited_at != null) "，已编辑" else ""
-        Byline(post.author, at, Modifier.clickable(shows = false, onClickLabel = "资料卡") { actions.card(post.author) }, post.thread_id, standing.asker) {
+        Byline(post.author, at, Modifier.clickable(shows = false, onClickLabel = "资料卡") { actions.card(post.author) }, post.thread_id, standing) {
             if (numbered) Words("${post.floor} 楼", style = Type.tiny, color = colors.soft)
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = 11.dp), Arrangement.spacedBy(10.dp)) {
             if (post.reply_to != null) QuoteLine(floor, actions)
-            CompositionLocalProvider(LocalHold provides { actions.menu(floor) }) { BodyView(floor.blocks) }
+            CompositionLocalProvider(LocalHold provides { actions.menu(floor) }) { BodyView(floor.blocks, Modifier.faded(post)) }
             Said(post, standing, actions)
         }
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Under(floor, actions, Modifier.padding(vertical = 8.dp)) }
-            Tap(Icons.Heart, "赞", { actions.react(post, "heart") }, color = if (post.my_reaction == "heart") colors.clay else colors.soft, size = 20.dp)
+            val liked = post.my_reaction == "heart"
+            Tap(if (liked) Icons.HeartFilled else Icons.Heart, if (liked) "已赞" else "赞", { actions.react(post, "heart") }, color = if (liked) colors.clay else colors.soft, size = 20.dp)
             Tap(Icons.Reply, "回复", { actions.reply(post) }, color = colors.soft, size = 20.dp)
             Tap(Icons.More, "更多", { actions.menu(floor) }, color = colors.soft, size = 20.dp)
         }
@@ -285,14 +309,13 @@ fun ArticleFloor(floor: Floor, standing: Standing, lit: Boolean, actions: FloorA
 
 /** Who wrote something, and [at] when. */
 @Composable
-fun Byline(writer: Writer, at: String, modifier: Modifier = Modifier, seed: Int = 0, asker: Boolean = false, trail: @Composable () -> Unit = {}) =
+fun Byline(writer: Writer, at: String, modifier: Modifier = Modifier, seed: Int = 0, standing: Standing = Standing(asker = false, mine = false), trail: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).then(modifier), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Avatar(writer, 38.dp, seed = seed)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Words(writer.display_name, Modifier.weight(1f, fill = false), Type.small.copy(fontSize = 14.sp), weight = FontWeight.SemiBold, lines = 1)
-                if (asker) Stamp("楼主", strong = true)
-                roleName(writer)?.let { Stamp(it) }
+                Stamps(writer, standing)
                 if (!writer.anonymous && writer.role != "bot") Stamp("L${writer.level}")
             }
             Words(at, style = Type.tiny, color = colors.soft)
@@ -300,25 +323,28 @@ fun Byline(writer: Writer, at: String, modifier: Modifier = Modifier, seed: Int 
         trail()
     }
 
-/** A reply not in the thread yet. */
+/** A reply not in the thread yet, by [who] they will be there. */
 @Composable
-fun UnsentFloor(waiting: Waiting, signedIn: Boolean, onTap: () -> Unit) {
+fun UnsentFloor(waiting: Waiting, who: Writer?, seed: Int, onTap: () -> Unit) {
     val pocket = LocalContext.current.pocket
     val (text, pictures) = remember(waiting.write) { splitPictures(waiting.write.markdown()) }
     val error = waiting.error
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp).clickable(shows = false, enabled = error != null, onClick = onTap), Arrangement.spacedBy(3.dp), Alignment.End) {
-        if (text.isNotEmpty()) Words(
-            text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp, 5.dp, 16.dp, 16.dp)).background(colors.tealWash).padding(horizontal = 13.dp, vertical = 8.dp),
-            color = colors.soft,
-        )
-        for (picture in pictures) AsyncImage(
-            pocket.pictures.source(picture), "图片", Modifier.size(120.dp).clip(RoundedCornerShape(12.dp)).background(colors.bubble), alpha = 0.6f, contentScale = ContentScale.Crop,
-        )
-        val waits by produceState(false) { delay(4000); value = true }
-        Words(
-            if (error != null) "发送失败：$error。点击处理" else if (!signedIn) "登录后自动发送" else if (waits) "联网后自动发送" else "正在发送",
-            style = Type.tiny, color = if (error != null) colors.red else colors.soft,
-        )
+    Row(Modifier.fillMaxWidth().clickable(shows = false, enabled = error != null, onClick = onTap).padding(start = EDGE, end = EDGE, top = 12.dp), Arrangement.spacedBy(9.dp)) {
+        Face(who, seed, FACE)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            val waits by produceState(false) { delay(4000); value = true }
+            Words(
+                if (error != null) "发送失败：$error。点击处理" else if (who == null) "登录后自动发送" else if (waits) "联网后自动发送" else "正在发送",
+                style = Type.tiny, color = if (error != null) colors.red else colors.soft,
+            )
+            if (text.isNotEmpty()) Words(
+                text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(5.dp, 16.dp, 16.dp, 16.dp)).background(colors.bubble).padding(horizontal = 13.dp, vertical = 8.dp),
+                color = colors.soft,
+            )
+            for (picture in pictures) AsyncImage(
+                pocket.pictures.source(picture), "图片", Modifier.size(120.dp).clip(RoundedCornerShape(12.dp)).background(colors.bubble), alpha = 0.6f, contentScale = ContentScale.Crop,
+            )
+        }
     }
 }
 

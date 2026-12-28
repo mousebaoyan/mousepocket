@@ -43,7 +43,7 @@ import cn.mousebaoyan.mousepocket.Journal
 import cn.mousebaoyan.mousepocket.core.ThreadDetail
 import cn.mousebaoyan.mousepocket.core.plain
 import cn.mousebaoyan.mousepocket.pocket
-import cn.mousebaoyan.mousepocket.ui.Chip
+import cn.mousebaoyan.mousepocket.remind.Toggle
 import cn.mousebaoyan.mousepocket.ui.Code
 import cn.mousebaoyan.mousepocket.ui.Look
 import cn.mousebaoyan.mousepocket.ui.Mouse
@@ -104,7 +104,7 @@ fun ShareSheet(thread: ThreadDetail?, floors: List<Floor>, onClose: () -> Unit) 
                 }
             }
         } else {
-            Row(Modifier.padding(horizontal = 22.dp)) { Chip("显示名字", names, { names = !names }) }
+            Toggle("显示名字", null, names, padding = 22.dp) { names = it }
             Box(Modifier.padding(horizontal = 22.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(16.dp)).drawWithContent {
                     most = drawContext.canvas.nativeCanvas.maximumBitmapHeight

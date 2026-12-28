@@ -1,8 +1,9 @@
 package cn.mousebaoyan.mousepocket.forum
 
 import android.net.Uri
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,9 +15,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
 import cn.mousebaoyan.mousepocket.Pocket
 import cn.mousebaoyan.mousepocket.core.ApiException
+import cn.mousebaoyan.mousepocket.core.Format
 import cn.mousebaoyan.mousepocket.core.HERE
 import cn.mousebaoyan.mousepocket.core.Items
 import cn.mousebaoyan.mousepocket.core.Writer
+import cn.mousebaoyan.mousepocket.core.Written
+import cn.mousebaoyan.mousepocket.core.text
+import cn.mousebaoyan.mousepocket.core.wentOn
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -28,6 +33,29 @@ data class Attached(val source: Any, val address: String? = null, val going: Boo
 
 /** Pictures added at one time. */
 const val AT_ONCE = 9
+
+/** What it says and where the cursor is, made into another. */
+fun TextFieldState.change(new: Written.() -> Written) = edit { become(Written(asCharSequence().toString(), selection.min, selection.max).new()) }
+
+/** Only what is another is replaced, for the keyboard to go on with the rest. */
+private fun TextFieldBuffer.become(new: Written) {
+    val old = asCharSequence().toString()
+    val start = old.commonPrefixWith(new.text).length
+    val end = old.substring(start).commonSuffixWith(new.text.substring(start)).length
+    replace(start, old.length - end, new.text.substring(start, new.text.length - end))
+    selection = TextRange(new.from, new.to)
+}
+
+/** A list goes on by itself where a line of it is broken. */
+object GoesOn : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val at = selection.min
+        if (hasSelection || at == 0 || length != originalText.length + 1 || charAt(at - 1) != '\n') return
+        val now = asCharSequence().toString()
+        // Typed there, and not brought along by something else.
+        if (now.removeRange(at - 1, at) == originalText.toString()) Written(now, at).wentOn()?.let { become(it) }
+    }
+}
 
 private val MENTION = Regex("""\[@([^\]]+)]\(/u/(\d+)\)""")
 /**
@@ -92,18 +120,13 @@ class Composer(private val pocket: Pocket) {
         suggested = emptyList()
     }
 
-    /** Puts [before] and [after] around what is selected, or at the cursor. */
-    fun wrap(before: String, after: String = before) = text.edit {
-        val (from, to) = selection.min to selection.max
-        insert(to, after)
-        insert(from, before)
-        selection = TextRange(from + before.length, to + before.length)
+    fun format(format: Format) {
+        pocket.usage.count("use.format")
+        text.change { format(this) }
     }
 
-    /** Starts the line the cursor is on with [mark]. */
-    fun startLine(mark: String) = text.edit {
-        insert(asCharSequence().toString().lastIndexOf('\n', selection.start - 1) + 1, mark)
-    }
+    /** Begins to name someone. An @ right after a letter would be one of an address. */
+    fun callOut() = text.change { put(if (text.getOrNull(from - 1)?.isLetterOrDigit() == true) " @" else "@") }
 
     fun attach(uris: List<Uri>) {
         // Phones without the system's own picker let someone choose any number.

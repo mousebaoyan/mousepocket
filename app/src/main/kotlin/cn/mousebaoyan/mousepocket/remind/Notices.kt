@@ -52,6 +52,7 @@ import coil3.request.allowHardware
 import coil3.request.transformations
 import coil3.toBitmap
 import coil3.transform.CircleCropTransformation
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Each kind is a channel of the system's, given another sound there, and turned off there or in the
@@ -328,9 +329,12 @@ class Notices(private val pocket: Pocket) {
         val asking = items.lastOrNull { kindOf(it.type) == Kind.REPLY && it.post != null }
         if (asking != null) {
             val post = "post" to "${asking.post!!.id}"
-            val input = RemoteInput.Builder("text").setLabel("回复 ${asking.actor?.display_name.orEmpty()}").build()
-            built.addAction(
-                NotificationCompat.Action.Builder(0, "回复", act("reply", tag, "thread" to "$thread", post, mutable = true)).addRemoteInput(input)
+            // Whether they are named is said before they write; where that isn't known, they write in the thread.
+            val anonymity = withTimeoutOrNull(3000) { pocket.threads.anonymityIn(thread) }
+            val reply = if (anonymity == "named") "回复" else "匿名回复"
+            if (anonymity != null) built.addAction(
+                NotificationCompat.Action.Builder(0, reply, act("reply", tag, "thread" to "$thread", post, "anonymity" to anonymity, mutable = true))
+                    .addRemoteInput(RemoteInput.Builder("text").setLabel("$reply ${asking.actor?.display_name.orEmpty()}").build())
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build(),
             )
             built.addAction(0, "赞", act("like", tag, "thread" to "$thread", post, "floor" to "${asking.post!!.floor}"))

@@ -5,20 +5,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.content.MediaType
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,29 +52,33 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.mousebaoyan.mousepocket.core.ApiException
 import cn.mousebaoyan.mousepocket.core.Block
+import cn.mousebaoyan.mousepocket.core.Writer
 import cn.mousebaoyan.mousepocket.pocket
 import cn.mousebaoyan.mousepocket.ui.Avatar
+import cn.mousebaoyan.mousepocket.ui.Chip
 import cn.mousebaoyan.mousepocket.ui.EDGE
 import cn.mousebaoyan.mousepocket.ui.Field
 import cn.mousebaoyan.mousepocket.ui.Icons
-import cn.mousebaoyan.mousepocket.ui.Look
+import cn.mousebaoyan.mousepocket.ui.Lead
 import cn.mousebaoyan.mousepocket.ui.Mark
 import cn.mousebaoyan.mousepocket.ui.Pill
-import cn.mousebaoyan.mousepocket.ui.Press
 import cn.mousebaoyan.mousepocket.ui.Rule
 import cn.mousebaoyan.mousepocket.ui.Still
+import cn.mousebaoyan.mousepocket.ui.Tabs
 import cn.mousebaoyan.mousepocket.ui.Tap
+import cn.mousebaoyan.mousepocket.ui.Tone
 import cn.mousebaoyan.mousepocket.ui.Type
-import cn.mousebaoyan.mousepocket.ui.Whole
 import cn.mousebaoyan.mousepocket.ui.Words
 import cn.mousebaoyan.mousepocket.ui.ask
 import cn.mousebaoyan.mousepocket.ui.clickable
 import cn.mousebaoyan.mousepocket.ui.colors
+import cn.mousebaoyan.mousepocket.ui.quick
 import cn.mousebaoyan.mousepocket.ui.rememberSignIn
+import cn.mousebaoyan.mousepocket.ui.said
 import coil3.compose.AsyncImage
 import java.io.IOException
 
@@ -147,20 +156,30 @@ fun Mentions(composer: Composer) {
     }
 }
 
+/** As whom something is written, for whoever writes it to see: their own face, or a mouse where nobody is to know. */
+@Composable
+fun Face(who: Writer?, seed: Int, size: Dp, modifier: Modifier = Modifier) {
+    val said = if (who == null) "未登录" else if (who.anonymous) "匿名" else "以「${who.display_name}」的身份"
+    Crossfade(who, modifier.said(said), quick(), label = "face") {
+        if (it == null) Lead(Icons.Person, Tone.TEAL, size, colors.bubble) else Avatar(it, size, seed = seed)
+    }
+}
+
 /**
- * The line at the foot of a thread, ready at any time. [blocked] is why this person can't reply;
- * [start] has the keyboard up as it opens. A null [anonymous] is nobody's to say here.
+ * The line at the foot of a thread, ready at any time: [who] is as whom it goes out. [blocked] is why this person can't reply;
+ * [start] has the keyboard up as it opens. [onAnonymous] is there where it is theirs to say whether they are named, and [onFull] has a whole page for it,
+ * under which this lies [covered].
  */
 @Composable
 fun ReplyBar(
-    composer: Composer, replyingTo: String?, onForget: () -> Unit, onSend: () -> Unit, focus: FocusRequester,
-    blocked: String?, start: Boolean, anonymous: Boolean?, canChoose: Boolean, onAnonymous: (Boolean) -> Unit,
+    composer: Composer, who: Writer?, seed: Int, replyingTo: String?, onForget: () -> Unit, onSend: () -> Unit, focus: FocusRequester,
+    blocked: String?, start: Boolean, onAnonymous: ((Boolean) -> Unit)?, covered: Boolean, onFull: () -> Unit,
 ) {
-    var full by remember { mutableStateOf(false) }
-    val pick = rememberPicturePicker(composer)
     val signIn = rememberSignIn()
     val focusManager = LocalFocusManager.current
-    Column(Modifier.fillMaxWidth().background(colors.paper).imePadding().navigationBarsPadding()) {
+    val place = rememberKeyboardPlace { focus.requestFocus() }
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(colors.paper)) {
         Rule()
         AnimatedVisibility(replyingTo != null) {
             Row(Modifier.fillMaxWidth().padding(start = EDGE, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +188,7 @@ fun ReplyBar(
             }
         }
         if (blocked != null) {
-            Words(blocked, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 15.dp), Type.small, colors.soft)
+            Words(blocked, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = EDGE, vertical = 15.dp), Type.small, colors.soft)
             return@Column
         }
         var started by rememberSaveable { mutableStateOf(!start) }
@@ -181,53 +200,70 @@ fun ReplyBar(
             Mentions(composer)
             Pictures(composer)
         }
-        if (canChoose && !composer.isBlank) {
-            Row(Modifier.padding(horizontal = 10.dp)) {
-                Pill(if (anonymous == true) "匿名回复" else "实名回复", { onAnonymous(anonymous != true) }, look = if (anonymous == true) Look.TONAL else Look.QUIET, icon = if (anonymous == true) Icons.EyeOff else Icons.Eye)
-            }
+        fun send() {
+            // What was sent is to be seen.
+            place.close()
+            focusManager.clearFocus()
+            onSend()
         }
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
-            Tap(Icons.Image, "添加图片", { signIn.then(pick) }, color = colors.soft)
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+            Box(Modifier.height(48.dp), Alignment.Center) { Face(who, seed, 34.dp) }
             Field(
-                composer.text, if (anonymous == true) "匿名回复" else "回复内容",
-                Modifier.weight(1f).focusRequester(focus).takesPictures(composer).onFocusChanged {
+                composer.text, if (who?.anonymous == true) "匿名回复" else "回复内容",
+                Modifier.weight(1f).padding(vertical = 2.dp).focusRequester(focus).takesPictures(composer).onFocusChanged {
+                    focused = it.isFocused
                     if (it.isFocused && !signIn.signedIn) {
                         focusManager.clearFocus()
                         signIn.then { focus.requestFocus() }
                     }
                 },
-                lines = 6,
-                trail = {
-                    if (composer.text.text.length > 40 || '\n' in composer.text.text) Tap(Icons.Open, "全屏编辑", { full = true }, size = 18.dp, color = colors.soft)
-                },
+                lines = 6, only = GoesOn,
             )
             Box(Modifier.size(48.dp), Alignment.Center) {
                 Box(
                     Modifier.size(38.dp).clip(CircleShape).background(if (composer.ready) colors.teal else colors.bubble)
-                        .clickable(enabled = composer.ready, role = Role.Button, onClickLabel = "发送", onClick = onSend),
+                        .clickable(enabled = composer.ready, role = Role.Button, onClickLabel = "发送", onClick = ::send),
                     Alignment.Center,
                 ) { Mark(Icons.Send, 20.dp, if (composer.ready) colors.onTeal else colors.soft, "发送") }
             }
         }
-    }
-    if (full) Whole({ full = false }) {
-        FullEditor(composer, "回复", if (anonymous == true) "匿名回复" else "回复", { full = false }) { full = false; onSend() }
+        AnimatedVisibility((focused || place.panel != null) && !isCramped(), enter = expandVertically(quick()) + fadeIn(quick()), exit = shrinkVertically(quick()) + fadeOut(quick())) {
+            Tools(composer, place, roomy = false) {
+                Anonymity(who, onAnonymous)
+                Tap(Icons.Grow, "展开编辑", { place.close(); onFull() }, color = colors.soft, size = 20.dp)
+            }
+        }
+        KeyboardRoom(place, composer, leaves = !covered)
     }
 }
 
-/** The whole screen to write on, with what formats it and a look at how it comes out. */
+/** Whether they are named, where that is theirs to say. */
 @Composable
-fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> Unit, error: String? = null, busy: Boolean = false, onSend: () -> Unit) {
+fun Anonymity(who: Writer?, onAnonymous: ((Boolean) -> Unit)?) {
+    if (onAnonymous != null) Chip("匿名", who?.anonymous == true, { onAnonymous(who?.anonymous != true) })
+}
+
+/** The whole page to write on; how it comes out is a tab away. [about] is what this is, and [trail] is at the end of its tools. */
+@Composable
+fun FullEditor(
+    composer: Composer, send: String, onClose: () -> Unit, modifier: Modifier = Modifier, about: String? = null, error: String? = null, busy: Boolean = false,
+    trail: @Composable RowScope.() -> Unit = {}, onSend: () -> Unit,
+) {
     val pocket = LocalContext.current.pocket
+    val focused = LocalFocusManager.current
     var preview by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<List<Block>?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
+    val place = rememberKeyboardPlace { focus.requestFocus() }
     LaunchedEffect(preview, busy) { if (!preview && !busy) focus.requestFocus() }
     LaunchedEffect(preview) {
         if (!preview) return@LaunchedEffect
+        place.close()
+        focused.clearFocus()
         shown = null
         failed = null
+        if (composer.isBlank) return@LaunchedEffect run { failed = "暂无内容" }
         try {
             shown = bodyOf(pocket.threads.preview(pocket.pictures.settle(composer.markdown())))
         } catch (_: IOException) {
@@ -236,18 +272,18 @@ fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> U
             failed = e.message
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.paper).statusBarsPadding().imePadding().navigationBarsPadding()) {
+    Column(modifier.fillMaxSize().background(colors.paper).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tap(Icons.Close, "收起", onClose)
-            Words(title, Modifier.weight(1f), Type.title.copy(fontWeight = FontWeight.SemiBold))
-            Pill(if (preview) "编辑" else "预览", { preview = !preview }, look = Look.QUIET, enabled = !composer.isBlank)
+            Tap(Icons.Shrink, "收起", onClose, size = 20.dp)
+            Tabs(remember { listOf("编辑", "预览") }, if (preview) 1 else 0, { preview = it == 1 }, Modifier.weight(1f), ground = colors.paper)
             Pill(send, onSend, Modifier.padding(start = 12.dp, end = EDGE - 4.dp), enabled = composer.ready && !busy)
         }
+        about?.takeUnless { isCramped() }?.let { Words(it, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp), Type.small, colors.soft, lines = 1) }
         // What is said in passing would be under this.
         error?.let { Words(it, Modifier.fillMaxWidth().background(colors.clayWash).padding(horizontal = EDGE, vertical = 6.dp), Type.small, colors.clay) }
         if (preview) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(EDGE)) {
-                failed?.let { Words(it, color = colors.clay) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(EDGE)) {
+                failed?.let { Words(it, color = colors.soft) }
                 shown?.let { BodyView(it) } ?: if (failed == null) CircularProgressIndicator(Modifier.size(28.dp), colors.teal, 3.dp) else Unit
             }
         } else {
@@ -255,7 +291,7 @@ fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> U
             Still(busy, Modifier.weight(1f)) {
                 Field(
                     composer.text, if (busy) "" else "请输入内容", Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 8.dp).focusRequester(focus).takesPictures(composer),
-                    lines = Int.MAX_VALUE, filled = false, minHeight = 200.dp,
+                    lines = Int.MAX_VALUE, filled = false, minHeight = 200.dp, only = GoesOn,
                 )
             }
             Still(busy) {
@@ -264,31 +300,11 @@ fun FullEditor(composer: Composer, title: String, send: String, onClose: () -> U
                         Mentions(composer)
                         Pictures(composer)
                     }
-                    FormatBar(composer)
+                    Rule()
+                    if (!isCramped()) Tools(composer, place, roomy = true, trail = trail)
+                    KeyboardRoom(place, composer)
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun FormatBar(composer: Composer, modifier: Modifier = Modifier) {
-    val pick = rememberPicturePicker(composer)
-    val shoot = rememberCamera(composer)
-    Rule()
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tap(Icons.Image, "添加图片", pick)
-        Tap(Icons.Camera, "拍照", shoot)
-        for ((label, act) in listOf<Pair<String, () -> Unit>>(
-            "粗体" to { composer.wrap("**") },
-            "标题" to { composer.startLine("## ") },
-            "引用" to { composer.startLine("> ") },
-            "列表" to { composer.startLine("- ") },
-            "剧透" to { composer.wrap("||") },
-            "代码" to { composer.wrap("```\n", "\n```") },
-            "链接" to { composer.wrap("[", "](https://)") },
-        )) {
-            Press(act, RoundedCornerShape(10.dp), inside = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) { Words(label, style = Type.small) }
         }
     }
 }

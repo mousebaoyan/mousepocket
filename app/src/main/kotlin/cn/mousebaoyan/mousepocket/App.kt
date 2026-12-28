@@ -33,6 +33,7 @@ import cn.mousebaoyan.mousepocket.inbox.Messages
 import cn.mousebaoyan.mousepocket.library.Library
 import cn.mousebaoyan.mousepocket.login.Account
 import cn.mousebaoyan.mousepocket.login.proveGenuine
+import cn.mousebaoyan.mousepocket.manage.Moderation
 import cn.mousebaoyan.mousepocket.me.People
 import cn.mousebaoyan.mousepocket.plan.Plans
 import cn.mousebaoyan.mousepocket.remind.Alarms
@@ -217,6 +218,7 @@ class Pocket(val context: App) {
     }
     val plans = Plans(store, clock, account, sync, scope)
     val messages = Messages(store, forum, clock, account, sync, scope)
+    val moderation = Moderation(store, forum, clock, account, threads, scope, always)
     val notices = Notices(this)
     val alarms = Alarms(this)
     val listener by lazy { Listener(this) }
@@ -255,6 +257,7 @@ class Pocket(val context: App) {
             scope.launch { plans.refresh() }
             scope.launch { proveGenuine() }
         }
+        moderation.onLost = { say("网络未连接，操作未完成") }
         account.onLeaving = { withContext(Dispatchers.Main) { papers.clear() } }
         account.onLeft = {
             always.launch(Dispatchers.Main) { signIn.leave() }
