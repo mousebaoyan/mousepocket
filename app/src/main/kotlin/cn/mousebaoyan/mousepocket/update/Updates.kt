@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
-/** latest.json beside each release's package. Versions before [oldest] no longer work with the sites; [log] is the changelog of the last ones. */
+/** latest.json beside each release's package. Versions before [oldest] have to be updated before they go on; [log] is the changelog of the last ones. */
 @Serializable
 data class Release(val code: Int, val version: String, val file: String, val size: Long, val oldest: Int = 0, val log: String = "") {
     /** The versions someone gets by it, the newest first. */
@@ -171,6 +171,6 @@ class Updates(private val pocket: Pocket) {
         return if (seen in 1..<BuildConfig.VERSION_CODE) versions.take(BuildConfig.VERSION_CODE - seen) else emptyList()
     }
 
-    /** The sites have moved on past this version. */
+    /** There is no going on with this version (docs/design.md §9). */
     val tooOld: Boolean get() = (latest.value?.oldest ?: 0) > BuildConfig.VERSION_CODE
 }

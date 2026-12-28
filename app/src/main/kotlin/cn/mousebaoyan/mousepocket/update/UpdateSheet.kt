@@ -103,7 +103,7 @@ fun UpdateSheet(update: Update, onLater: (() -> Unit)?) {
         UpdateButton(update)
         if (onLater != null) TextAction("暂不更新", onLater, Modifier.align(Alignment.CenterHorizontally), colors.soft)
     }) {
-        Words(if (onLater == null) "网站已更新，当前版本不再兼容" else "当前版本 ${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 22.dp).padding(bottom = 14.dp), Type.small, colors.soft)
+        Words("当前版本 ${BuildConfig.VERSION_NAME}" + if (onLater == null) " 已停用" else "", Modifier.padding(horizontal = 22.dp).padding(bottom = 14.dp), Type.small, colors.soft)
         if (release != null) Changes(release.brings(), Modifier.padding(horizontal = 22.dp))
     }
 }

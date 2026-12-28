@@ -6,12 +6,17 @@ cd "$(dirname "$0")/.."
 
 # Of the certificate every release has: a phone takes no update signed with another.
 SIGNER=$(<scripts/signer.sha256)
-# Versions before this one no longer work with the sites, and have to be updated before they go on.
-OLDEST=2
+# Versions before this one have to be updated before they go on (docs/design.md §9). 8 is 0.3.1: the two before it end on
+# Android 14 and older once someone has signed in, and then can't update themselves.
+OLDEST=8
 
 value() { sed -n "s/^ *$1 = \"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" app/build.gradle.kts; }
 code=$(value versionCode)
 version=$(value versionName)
+if ((OLDEST > code)); then
+  echo "OLDEST 是 ${OLDEST}，比这一版的 versionCode ${code} 还大：所有人都会被要求更新，又没有可以装的" >&2
+  exit 1
+fi
 if [[ $(sed -n '/^## /{p;q;}' CHANGELOG.md) != "## $version · "* ]]; then
   echo "CHANGELOG.md 最上面一节不是 ${version}，先把「未发布」换成版本号和日期" >&2
   exit 1
@@ -40,16 +45,8 @@ if [[ $signer != "$SIGNER" ]]; then
   echo "签名不对：安装包是 ${signer}，应当是 $SIGNER" >&2
   exit 1
 fi
-# The changelog of the last ten versions, and for those up to 0.1.4, which read `notes`, a few lines on what leaving them
-# changes: the sheet they show it on doesn't scroll, and more would push its button off the screen.
+# With the changelog of the last ten versions.
 log=$(awk '/^## / && ++n > 10 {exit} n' CHANGELOG.md)
-jq -n --argjson code "$code" --arg version "$version" --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" --argjson oldest "$OLDEST" --arg log "$log" '
-  {code: $code, version: $version, file: $file, size: $size, oldest: $oldest, log: $log, notes: [{code: $code, version: $version, changes: [
-    "修复安卓 16 上，通知栏中留有提醒时，新提醒静音的问题",
-    "截止提醒未处理时，可以每 30 分钟再次提醒，或持续响铃",
-    "回复的时间显示在楼层号旁，点击回复查看具体时间",
-    "移除桌面小组件、每日话题提醒、定时检查消息和跟随壁纸配色",
-    "发送使用情况，用于改进鼠兜，不含个人内容",
-    "安装包减小一半"
-  ]}]}' > build/release/latest.json
+jq -n --argjson code "$code" --arg version "$version" --arg file "$file" --argjson size "$(wc -c < "build/release/$file")" --argjson oldest "$OLDEST" --arg log "$log" \
+  '{code: $code, version: $version, file: $file, size: $size, oldest: $oldest, log: $log}' > build/release/latest.json
 echo "打好了：build/release/$file，$(jq .size build/release/latest.json) 字节"
